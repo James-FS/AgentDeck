@@ -7,7 +7,7 @@ import { diskOnly, inventoryAgent, inventoryScope } from '../../classification';
 import { mcpGroupState, publicGroupState } from '../../resource-entities';
 import {
   agentName, bindingCategoryLabel, capabilityAreaLabel, capabilityStatusLabel, categoryLabel, classificationLabel, discoveryAgent,
-  originLabel, publicDisabledLabel, resourceName, scopeLabel, sourceLabel, stateLabel, timeLabel,
+  bindingSourceLabel, originLabel, publicDisabledLabel, resourceName, scopeLabel, sourceLabel, stateLabel, timeLabel,
 } from '../../labels';
 import { useAppStore } from '../../store';
 import { useUiStore } from '../../ui-store';
@@ -63,7 +63,9 @@ const selectedCapabilityEvidence = computed(() => selectedBinding.value ? capabi
       <div><small>配置状态</small><b class="config-state" :class="selectedConfigurationState?.tone">{{ selectedConfigurationState?.label }}</b></div>
       <div class="wide"><small>配置状态依据与限制</small><b>{{ selectedConfigurationState?.reason }}</b></div>
       <div><small>索引来源</small><b>{{ originLabel(selectedBinding) || '来源类型未知' }}</b></div>
-      <div><small>来源</small><b>{{ sourceLabel(selectedBinding.sourceKind) }}</b></div>
+      <div><small>来源</small><b>{{ bindingSourceLabel(selectedBinding) }}</b></div>
+      <div v-if="selectedBinding.provenance" class="wide"><small>{{ selectedBinding.provenance.reason }}</small><code>{{ selectedBinding.provenance.path }}</code></div>
+      <div v-if="selectedBinding.provenance?.publisher"><small>清单声明的发布者</small><b>{{ selectedBinding.provenance.publisher }}</b></div>
       <div><small>配置/使用范围</small><b>{{ classificationLabel(selectedBinding) }}</b></div>
       <div v-if="selectedBinding.classification?.discoveredByAgentId"><small>发现适配器（不代表客户端已加载）</small><b>{{ selectedPublicMembers.length ? [...new Set(selectedPublicMembers.map(discoveryAgent))].join("、") : agentName(selectedBinding.classification.discoveredByAgentId) }}</b></div><div class="wide"><small>资源归类</small><b>{{ bindingCategoryLabel(selectedBinding) }}</b></div>
       <div class="wide"><small>实际存放范围与依据</small><b>{{ categoryLabel(selectedBinding.classification?.location?.category ?? 'unknown') }} · {{ selectedBinding.classification?.location?.reason ?? '旧索引缺少存放证据，请重新扫描' }}</b><code>{{ selectedBinding.classification?.location?.rootPath ?? '根目录未确定' }}</code><code v-if="selectedBinding.classification?.location?.evidencePath">{{ selectedBinding.classification.location.evidencePath }}</code></div>

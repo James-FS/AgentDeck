@@ -36,11 +36,13 @@ export function deriveSkillAvailability(input: {
   projectId: string;
   workdir: string;
   files: Record<string, SkillFileStatus>;
+  profile?: string;
 }): SkillAvailabilityRow[] {
   const project = input.projects.find(item => item.id === input.projectId);
   const selectedWorkdir = input.workdir.trim() || project?.rootPath || '';
   const rows = input.bindings.filter(item => item.kind === 'skill' && item.instanceId === input.instanceId);
   const isInScope = (binding: Binding): boolean => {
+    if (input.profile && binding.dshSkillProfiles && !binding.dshSkillProfiles.includes(input.profile)) return false;
     if (binding.scope === 'project' || binding.scope === 'project-directory') {
       if (!project || binding.projectId !== project.id) return false;
       if (selectedWorkdir && project.rootPath && !containsPath(selectedWorkdir, project.rootPath)) return false;
@@ -50,6 +52,7 @@ export function deriveSkillAvailability(input: {
     return true;
   };
   const duplicateGroups = new Map<string, Map<string, boolean | null>>();
+  const rankedGroups = new Map<string, Map<string, number | null>>();
   for (const binding of rows.filter(isInScope)) {
     const file = input.files[binding.id];
     if (binding.enabled === false || file?.disk !== 'present' || file.format !== 'valid') continue;
@@ -58,10 +61,14 @@ export function deriveSkillAvailability(input: {
     const sources = duplicateGroups.get(name) ?? new Map<string, boolean | null>();
     sources.set(source, binding.enabled);
     duplicateGroups.set(name, sources);
+    const ranks = rankedGroups.get(name) ?? new Map<string, number | null>();
+    ranks.set(source, binding.dshSkillRank ?? null);
+    rankedGroups.set(name, ranks);
   }
   return rows.map(binding => {
     const file = input.files[binding.id] ?? { disk: 'unknown', format: 'unknown', reason: '当前文件状态尚未查询。' };
-    const group = duplicateGroups.get((binding.displayName || binding.name).trim().toLocaleLowerCase('en-US'));
+    const name = (binding.displayName || binding.name).trim().toLocaleLowerCase('en-US');
+    const group = duplicateGroups.get(name);
     const ownIdentity = identity(binding) ?? `binding:${binding.id}`;
     const distinctSources = group?.size ?? 0;
     const conflict = isInScope(binding) && distinctSources > 1 && group?.get(ownIdentity) === true
@@ -69,6 +76,11 @@ export function deriveSkillAvailability(input: {
     const potentialConflict = isInScope(binding) && distinctSources > 1 && group?.has(ownIdentity) === true && !conflict;
     let status: string;
     let reason = file.reason;
+    const ranks = rankedGroups.get(name);
+    const ranked = input.profile && conflict && ranks && ranks.size > 1 && [...ranks.values()].every((rank): rank is number => rank !== null)
+      ? [...ranks.entries()].sort((a, b) => a[1]! - b[1]!) : [];
+    const highest = ranked[0];
+    const hasUniquePriority = Boolean(highest && highest[1] !== ranked[1]?.[1] && ranks?.has(ownIdentity));
     if (binding.scope === 'project' || binding.scope === 'project-directory') {
       if (!project) {
         status = 'scope-mismatch'; reason = !project ? '需要选择项目以判断项目级 Skill 的范围。' : '此绑定属于其他项目。';
@@ -85,20 +97,25 @@ export function deriveSkillAvailability(input: {
         status = 'scope-unknown'; reason = '扫描记录没有子目录范围证据。';
       } else status = '';
     } else status = '';
+    if (!status && !isInScope(binding)) { status = 'scope-mismatch'; reason = '此自定义 Skill 目录未记录在所选 Harness profile 下。'; }
     if (!status && file.disk === 'missing') { status = 'file-missing'; reason = '扫描时发现的 Skill 文件当前已不存在。'; }
     if (!status && file.disk === 'unreadable') { status = 'file-unreadable'; reason = file.reason; }
     if (!status && file.disk === 'configuration-only') { status = 'configuration-only'; reason = '这是客户端配置记录，没有关联到 Skill manifest。'; }
     if (!status && file.format === 'invalid') { status = 'format-invalid'; reason = file.reason || '当前 Skill manifest 格式无效。'; }
     if (!status && binding.enabled === false) { status = 'disabled'; reason = binding.configurationStateReason || '客户端配置将此 Skill 标记为禁用。'; }
+    if (!status && hasUniquePriority) {
+      status = highest?.[0] === ownIdentity ? 'preferred' : 'lower-priority';
+      reason = '依据所选 Harness profile 可见的目录和 Skill 文件系统默认优先级推算；会话加载未验证。';
+    }
     if (!status && conflict) { status = 'name-conflict'; reason = '同一选定范围内有多个当前可用来源使用相同 Skill 名称；优先级未确认。'; }
     if (!status && potentialConflict) { status = 'potential-name-conflict'; reason = '存在同名资源，但至少一条配置状态未知，无法确认是否同时可用或覆盖顺序。'; }
     if (!status && (file.disk === 'unknown' || file.format === 'unknown')) { status = 'status-unknown'; reason = '文件或格式状态尚未确认。'; }
     if (!status && binding.enabled === null) { status = 'configuration-unknown'; reason = '扫描未确认配置启用状态。'; }
     if (!status) { status = 'estimated-visible'; reason = '当前文件与配置符合静态规则；客户端运行时是否加载仍未知。'; }
-    if ((conflict || potentialConflict) && !['scope-mismatch', 'scope-unknown', 'file-missing', 'file-unreadable', 'configuration-only', 'format-invalid', 'disabled'].includes(status)) {
+    if ((conflict || potentialConflict) && !hasUniquePriority && !['scope-mismatch', 'scope-unknown', 'file-missing', 'file-unreadable', 'configuration-only', 'format-invalid', 'disabled'].includes(status)) {
       reason += ' 同名冲突存在，但加载顺序无法确认。';
     }
-    return { binding, file, status, reason, conflict };
+    return { binding, file, status, reason, conflict: conflict && !hasUniquePriority };
   });
 }
 

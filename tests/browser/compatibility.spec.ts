@@ -43,8 +43,14 @@ test('shows client evidence and keeps native validation separate from permission
     await expect(codex).toBeVisible();
     await codex.getByRole('button', { name: /检查.*版本/ }).click();
     await expect(codex.getByText('0.159.2', { exact: false }).first()).toBeVisible();
-    await codex.locator('summary').click();
-    await codex.locator('summary').click();
+    const scanDetails = codex.locator('details').filter({ has: page.locator('summary', { hasText: '资源扫描记录' }) });
+    await scanDetails.locator('summary').click();
+    await expect(scanDetails).toContainText('最近完整扫描');
+    await expect(scanDetails.locator('code')).not.toHaveCount(0);
+    await scanDetails.locator('summary').click();
+    const capabilities = codex.locator('summary').filter({ hasText: '能力矩阵' });
+    await capabilities.click();
+    await capabilities.click();
     const response = await page.request.get(new URL('/api/v1/compatibility', startupUrl).href);
     const report = await response.json();
     const client = report.clients.find((row: { agentId: string; instanceId: string | null }) => row.agentId === 'codex' && row.instanceId);

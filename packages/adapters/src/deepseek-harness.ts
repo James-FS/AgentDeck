@@ -3,12 +3,15 @@ import type { AgentAdapter, Binding, ScanContext, ScanReport } from '@agentdeck/
 import { isSeq, parseDocument } from 'yaml';
 import path from 'node:path';
 import {
-  baseBinding, boundedText, directDirectories, directEntries, expandPath, existsDirectory,
-  existsRegularFile, findExecutable, instance, isSafePathWithin, report, scanSkillRoot,
+  baseBinding, boundedText, expandPath, existsDirectory,
+  existsRegularFile, findExecutable, instance, isSafePathWithin, isWithin, report, scanSkillRoot,
 } from './shared.js';
 import { CUSTOM_TAGS, mapValue, rowSequence, staticBoolean, staticString, staticMcpConfig, type YNode } from './dsh-patch.js';
 import { scanDshBuiltins } from './dsh-builtin.js';
+import { dshDependencyProvenance, dshPatchNames, linkDshOverrides, readDshProfiles, type DshProfile } from './dsh-profiles.js';
 import { markDshToggleTarget } from './dsh-toggle.js';
+
+interface DshSkillRoot { root: string; boundary: string; rank: number; shared: boolean; project: boolean; profiles?: string[]; conditional?: boolean }
 
 function stableRowKey(sourcePath: string, rawId: string | null, rowIndex: number, rawSource: string): string {
   if (rawId) return rawId;
@@ -16,7 +19,7 @@ function stableRowKey(sourcePath: string, rawId: string | null, rowIndex: number
   return `unidentified-${digest}`;
 }
 
-async function scanProfilePatch(context: ScanContext, file: string, boundary: string, profile: string, projectScope: boolean, diagnostics: string[]): Promise<Binding[]> {
+async function scanProfilePatch(context: ScanContext, file: string, boundary: string, profile: string, projectScope: boolean, diagnostics: string[], skillRoots: DshSkillRoot[], definition?: DshProfile): Promise<Binding[]> {
   if (!(await isSafePathWithin(boundary, file))) {
     diagnostics.push(`DSH profile "${profile}" 跨越符号链接或 junction，已跳过。`);
     return [];
@@ -62,7 +65,34 @@ async function scanProfilePatch(context: ScanContext, file: string, boundary: st
       diagnostics: rowDiagnostics,
       readOnlyReason: '在验证官方 manager 语义前，DSH profile patch 条目保持只读。',
     });
+    parent.dshProfile = profile;
+    if (rawId) parent.dshRowId = rawId;
+    if (packageName) {
+      parent.pluginId = packageName;
+      parent.provenance = definition ? dshDependencyProvenance(definition, packageName) ?? {
+        kind: 'unknown', path: file, reason: '已找到用户 patch 行，缺少可核对的插件包来源。',
+      } : { kind: 'unknown', path: file, reason: '已找到用户 patch 行，缺少可核对的插件包来源。' };
+    }
     bindings.push(parent);
+    if (packageName === '@deepseek-ai/dsh-skill-filesystem' && state !== false) {
+      const customRoots = mapValue(mapValue(row, 'config'), 'customSkillDirs');
+      if (isSeq(customRoots)) {
+        for (const node of customRoots.items.slice(0, 40)) {
+          const value = staticString(node);
+          if (!value || value.includes('\0') || !path.isAbsolute(value)) continue;
+          const home = context.instance.userHomeDir ?? path.dirname(context.instance.configRoot);
+          const anchors = [context.project?.rootPath, context.instance.configRoot, home].filter((item): item is string => Boolean(item));
+          const customBoundary = anchors.find(anchor => isWithin(anchor, value));
+          if (!customBoundary) continue;
+          const projectRoot = context.project?.rootPath;
+          const inProject = projectScope && Boolean(projectRoot && isWithin(projectRoot, value));
+          if (projectScope && !inProject) continue;
+          skillRoots.push({ root: path.resolve(value), boundary: customBoundary, rank: 300, shared: false, project: inProject,
+            conditional: disabledNode !== undefined && disabled === null,
+            ...(profile === 'user' ? {} : { profiles: [profile] }) });
+        }
+      }
+    }
     await markDshToggleTarget(context, parent, sourceText, rawId, packageName);
 
     if (packageName !== '@deepseek-ai/dsh-mcp-client') continue;
@@ -89,24 +119,50 @@ async function scanProfilePatch(context: ScanContext, file: string, boundary: st
   return bindings;
 }
 
-async function scanProfiles(context: ScanContext, boundary: string, root: string, projectScope: boolean, diagnostics: string[]): Promise<Binding[]> {
+async function scanProfiles(context: ScanContext, boundary: string, profiles: DshProfile[], projectScope: boolean,
+  diagnostics: string[], skillRoots: DshSkillRoot[]): Promise<Binding[]> {
   const bindings: Binding[] = [];
-  if (!(await isSafePathWithin(boundary, root))) {
-    if (await existsDirectory(root)) diagnostics.push('DSH profiles 跨越符号链接或 junction，已跳过。');
-    return bindings;
-  }
-  for (const directory of await directDirectories(root)) {
-    if (!(await isSafePathWithin(boundary, directory))) continue;
-    const profile = path.basename(directory);
-    // Profile roots also contain pnpm lock/workspace files; those are not plugin declarations.
-    const files = (await directEntries(directory)).filter((file) => /\.(?:patch\.)?ya?ml$/i.test(file)
-      && !/^(?:pnpm-lock|pnpm-workspace)\.ya?ml$/i.test(path.basename(file)));
-    for (const file of files.slice(0, 40)) {
-      if (!(await existsRegularFile(file)) || !(await isSafePathWithin(boundary, file))) continue;
-      bindings.push(...await scanProfilePatch(context, file, boundary, profile, projectScope, diagnostics));
+  for (const profile of profiles) {
+    for (const name of dshPatchNames) {
+      const file = path.join(profile.directory, name);
+      if (!(await existsRegularFile(file))) continue;
+      bindings.push(...await scanProfilePatch(context, file, boundary, profile.id, projectScope, diagnostics, skillRoots, profile));
     }
   }
   return bindings;
+}
+
+async function scanDshSkills(context: ScanContext, roots: DshSkillRoot[], diagnostics: string[], inspectedRoots: Set<string>): Promise<Binding[]> {
+  const found = new Map<string, Binding>();
+  for (const root of roots.sort((a, b) => a.rank - b.rank)) {
+    if (!(await isSafePathWithin(root.boundary, root.root))) {
+      if (await existsDirectory(root.root)) diagnostics.push('DSH Skill 根目录跨越符号链接或 junction，已跳过。');
+      continue;
+    }
+    inspectedRoots.add(root.root);
+    const skills = await scanSkillRoot({ root: root.root, context, scope: root.project ? 'project-directory' : 'user-global',
+      origin: 'filesystem', sourceKind: root.project ? 'repository' : 'user', projectId: root.project ? context.project!.id : null,
+      maxDepth: 1, flatMarkdown: true, diagnostics,
+      ...(root.shared ? { location: { category: root.project ? 'project' : 'user-global', rootPath: root.root, evidencePath: root.root,
+        reason: 'Harness Skill provider 扫描的 .agents/skills 共享目录。' } } : {}),
+    });
+    for (const binding of skills) {
+      const current = found.get(binding.id);
+      if (current) {
+        if (current.dshSkillProfiles && root.profiles) current.dshSkillProfiles = [...new Set([...current.dshSkillProfiles, ...root.profiles])];
+        else if (!root.profiles && current.dshSkillProfiles) {
+          delete current.dshSkillProfiles;
+          current.dshSkillRank = root.rank;
+        }
+        continue;
+      }
+      binding.dshSkillRank = root.rank;
+      if (root.profiles) binding.dshSkillProfiles = root.profiles;
+      if (root.conditional) binding.configurationStateReason = '自定义目录已在磁盘发现，所属 provider 的启停由动态配置决定。';
+      found.set(binding.id, binding);
+    }
+  }
+  return [...found.values()];
 }
 
 export const deepSeekHarnessAdapter: AgentAdapter = {
@@ -125,37 +181,42 @@ export const deepSeekHarnessAdapter: AgentAdapter = {
     return [instance({ agentId: 'deepseek-harness', name: 'DeepSeek Harness', configRoot: root, executable })];
   },
   async scan(context: ScanContext): Promise<ScanReport> {
-    const bindings: Binding[] = [];
+    const bindings: Binding[] = context.globalScan ? structuredClone(context.globalScan.bindings) : [];
     const diagnostics: string[] = [];
     const root = context.instance.configRoot;
-    const globalSkillsRoot = path.join(root, 'skills');
-    if (await isSafePathWithin(root, globalSkillsRoot)) {
-      bindings.push(...await scanSkillRoot({
-        root: globalSkillsRoot, context, scope: 'user-global', origin: 'filesystem',
-        sourceKind: 'user', projectId: null, diagnostics,
-      }));
-    } else if (await existsDirectory(globalSkillsRoot)) {
-      diagnostics.push('DSH 用户 Skills 根目录跨越符号链接或 junction，已跳过。');
+    const inspectedRoots = new Set(context.globalScan?.roots);
+    if (!context.globalScan && await existsDirectory(root)) inspectedRoots.add(root);
+    const home = context.instance.userHomeDir ?? path.dirname(root);
+    const project = context.project;
+    const skillRoots: DshSkillRoot[] = context.globalScan ? [] : [
+      { root: path.join(root, 'skills'), boundary: root, rank: 400, shared: false, project: false },
+      { root: path.join(home, '.agents', 'skills'), boundary: home, rank: 500, shared: true, project: false },
+    ];
+    if (project) {
+      skillRoots.push(
+        { root: path.join(project.rootPath, '.dsh', 'skills'), boundary: project.rootPath, rank: 100, shared: false, project: true },
+        { root: path.join(project.rootPath, '.agents', 'skills'), boundary: project.rootPath, rank: 200, shared: true, project: true },
+      );
     }
-    for (const filename of ['cordis.patch.yml', 'cordis.patch.yaml']) {
-      const file = path.join(root, filename);
-      if (await existsRegularFile(file) && await isSafePathWithin(root, file)) bindings.push(...await scanProfilePatch(context, file, root, 'user', false, diagnostics));
-    }
-    bindings.push(...await scanProfiles(context, root, path.join(root, 'profiles'), false, diagnostics));
-    if (context.project) {
-      const projectSkillsRoot = path.join(context.project.rootPath, '.dsh', 'skills');
-      if (await isSafePathWithin(context.project.rootPath, projectSkillsRoot)) {
-        bindings.push(...await scanSkillRoot({
-          root: projectSkillsRoot, context, scope: 'project-directory', origin: 'filesystem',
-          sourceKind: 'repository', projectId: context.project.id, diagnostics,
-        }));
-      } else if (await existsDirectory(projectSkillsRoot)) {
-        diagnostics.push('DSH 项目 Skills 根目录跨越符号链接或 junction，已跳过。');
+    const profiles = context.globalScan ? [] : await readDshProfiles(root, path.join(root, 'profiles'), diagnostics);
+    if (!context.globalScan) {
+      for (const filename of dshPatchNames) {
+        const file = path.join(root, filename);
+        if (await existsRegularFile(file)) bindings.push(...await scanProfilePatch(context, file, root, 'user', false, diagnostics, skillRoots));
       }
-      const projectDshRoot = path.join(context.project.rootPath, '.dsh');
-      bindings.push(...await scanProfiles(context, context.project.rootPath, path.join(projectDshRoot, 'profiles'), true, diagnostics));
+      for (const profile of profiles) inspectedRoots.add(profile.directory);
+      bindings.push(...await scanProfiles(context, root, profiles, false, diagnostics, skillRoots));
     }
-    await scanDshBuiltins(context, bindings, diagnostics);
-    return report(bindings, diagnostics);
+    if (project) {
+      const projectProfiles = await readDshProfiles(project.rootPath, path.join(project.rootPath, '.dsh', 'profiles'), diagnostics);
+      for (const profile of projectProfiles) inspectedRoots.add(profile.directory);
+      bindings.push(...await scanProfiles(context, project.rootPath, projectProfiles, true, diagnostics, skillRoots));
+    }
+    bindings.push(...await scanDshSkills(context, skillRoots, diagnostics, inspectedRoots));
+    if (!context.globalScan) {
+      await scanDshBuiltins(context, bindings, diagnostics, profiles, inspectedRoots);
+      linkDshOverrides(bindings);
+    }
+    return { ...await report(bindings, diagnostics), roots: [...inspectedRoots] };
   },
 };

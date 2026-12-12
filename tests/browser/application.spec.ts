@@ -101,7 +101,6 @@ test.describe.serial('built application on loopback', () => {
     await page.screenshot({ path: 'work/browser-proof/restored.png', fullPage: true });
 
     await page.getByRole('button', { name: '发现客户端' }).first().click();
-    await page.getByRole('menuitem', { name: '发现本机客户端并扫描用户级配置' }).click();
     const docs = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'docs', exact: true }) }).first();
     await expect(docs).toBeVisible();
     await docs.locator('.resource-detail-link').click();
@@ -115,6 +114,7 @@ test.describe.serial('built application on loopback', () => {
     // The bundled DSH plugin is verified built-in: enable the display switch to inspect it.
     await page.getByTestId('display-options').click();
     await page.getByTestId('show-builtin-switch').click();
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
     const dshGroup = page.getByRole('row').filter({ hasText: '@deepseek-ai/dsh-mcp-client' }).first();
     await expect(dshGroup).toBeVisible();
     await expect(page.getByRole('row').filter({ has: page.getByRole('button', { name: 'dsh-docs', exact: true }) })).toBeVisible();
@@ -122,7 +122,7 @@ test.describe.serial('built application on loopback', () => {
     await page.screenshot({ path: 'work/browser-proof/mcp-filter.png', fullPage: true });
     await page.getByTestId('display-options').click();
     await page.getByTestId('show-builtin-switch').click();
-    await page.keyboard.press('Escape');
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
 
     const search = page.getByLabel('搜索资源');
     // fixture-tools has a (disabled) configuration record, so it and its attached
@@ -146,7 +146,7 @@ test.describe.serial('built application on loopback', () => {
     await page.getByRole('button', { name: 'Skill', exact: true }).click();
     await search.fill('cached-review-1.0.0');
     await page.getByTestId('resource-source-filter').click();
-    await page.getByRole('option', { name: '插件附带', exact: true }).click();
+    await page.getByRole('option', { name: '来源未知', exact: true }).click();
     await expect(page.getByRole('row').filter({ has: page.getByRole('button', { name: 'cached-review-1.0.0', exact: true }) })).toBeVisible();
     await expect(page.getByRole('row').filter({ has: page.getByRole('button', { name: 'cached-review-1.0.0', exact: true }) }).getByText('已禁用', { exact: true })).toBeVisible();
     // The orphan cache copy has no configuration or installation association: the unified
@@ -158,6 +158,9 @@ test.describe.serial('built application on loopback', () => {
     await expect(unconfigured).toBeVisible();
     await expect(unconfigured.getByText('未确定', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'work/browser-proof/cache-skill-filter.png', fullPage: true });
+    await search.fill('unconfigured review');
+    await expect(unconfigured).toHaveCount(0);
+    await expect(page.getByTestId('include-hidden-search')).toBeVisible();
 
     await page.getByRole('button', { name: '项目空间', exact: true }).click();
     await page.getByRole('button', { name: '登记项目', exact: true }).first().click();
@@ -193,7 +196,7 @@ test.describe.serial('built application on loopback', () => {
     await page.getByRole('button',{name:'资源库',exact:true}).click();
     await page.getByRole('button', { name: 'MCP', exact: true }).click();
     // The project scan no longer clears filters; remove the leftover source chip explicitly.
-    await page.locator('.active-filters').getByRole('button', { name: '插件附带', exact: true }).click();
+    await page.locator('.active-filters').getByRole('button', { name: '来源未知', exact: true }).click();
     await search.fill('project-docs');
     const projectMcp = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'project-docs', exact: true }) }).first();
     await expect(projectMcp).toBeVisible();
@@ -229,6 +232,11 @@ test.describe.serial('built application on loopback', () => {
     await page.reload();
     await expect(page.getByTestId('scan-warning')).toContainText('扫描部分失败');
     await expect(page.getByRole('row').filter({ hasText: 'agentdeck-demo' })).toBeVisible();
+    await page.getByLabel('搜索资源').fill('unknown scan probe');
+    await expect(page.locator('.skill-search-results')).toContainText('最近一次客户端或项目扫描部分失败');
+    await page.getByRole('button', { name: '查看来源与扫描', exact: true }).click();
+    await page.getByText('查看扫描失败原因', { exact: true }).click();
+    await expect(page.getByRole('region', { name: '扫描覆盖情况' })).toContainText('当前资源状态可能已过期');
     status = 'failed';
     await page.getByRole('button', { name: '扫描客户端', exact: true }).click();
     await expect(page.getByTestId('scan-warning')).toContainText('扫描失败');
@@ -249,12 +257,13 @@ test.describe.serial('built application on loopback', () => {
     await writeFile(path.join(sourceRoot, 'group', 'real', 'SKILL.md'), '---\nname: nested-probe\ndescription: Nested resource.\n---');
 
     const sources = () => page.getByRole('button',{name:'来源与扫描',exact:true}).click();
-    const library = async () => {
+    const library = async (query?: string) => {
       await page.getByRole('button',{name:'资源库',exact:true}).click();
       const picker = page.getByTestId('resource-source-filter');
-      if (!(await picker.innerText()).includes('独立来源')) {
-        await picker.click(); await page.getByRole('option',{name:'独立来源',exact:true}).click(); await page.keyboard.press('Escape');
+      if (!(await picker.innerText()).includes('本地与项目')) {
+        await picker.click(); await page.getByRole('option',{name:'本地与项目',exact:true}).click(); await page.keyboard.press('Escape');
       }
+      if (query) await page.getByLabel('搜索资源').fill(query);
     };
     await sources();
     await page.getByRole('textbox', { name: 'Skill 目录路径' }).fill(sourceRoot);
@@ -296,19 +305,16 @@ test.describe.serial('built application on loopback', () => {
     await scanDepth.press('ArrowDown');
     await scanDepth.press('Enter');
     await page.getByRole('button', { name: '添加并扫描', exact: true }).click();
-    await library();
+    await library('pagination-late-skill');
     await expect(page.locator('.resource-table')).toContainText('pagination-late-skill');
-    await page.getByLabel('搜索资源').fill('PAGINATION_NEEDLE_493');
+    await page.getByLabel('搜索资源').fill('pagination needle 493');
     const searchResults = page.locator('.skill-search-results');
-    await expect(searchResults).toContainText('已检查 30/');
-    await expect(searchResults.getByRole('button', { name: '继续搜索后续资源' })).toBeVisible();
-    for (let pageIndex = 0; pageIndex < 5 && !await page.locator('.resource-table').getByRole('button',{name:'pagination-late-skill',exact:true}).count(); pageIndex += 1) {
-      const continueSearch = searchResults.getByRole('button', { name: '继续搜索后续资源' });
-      if (!await continueSearch.count()) break;
-      await continueSearch.click();
-    }
+    const lateSkill = page.locator('.resource-table').getByRole('button', { name: 'skill-zz-last', exact: true });
+    await expect(searchResults).toContainText(/已搜索 \d+\/\d+ 条 Skill 文件记录/);
+    await expect(searchResults.getByRole('button', { name: '继续搜索后续资源' })).toHaveCount(0);
+    await expect(lateSkill).toBeVisible();
     await expect(page.locator('.resource-table')).toContainText('pagination-late-skill');
-    await expect(page.locator('.resource-table')).toContainText('PAGINATION_NEEDLE_493');
+    await expect(page.locator('.resource-table')).toContainText('正文命中 · PAGINATION_NEEDLE_493');
     await page.getByLabel('搜索资源').clear();
 
     await sources();
@@ -316,22 +322,22 @@ test.describe.serial('built application on loopback', () => {
     const nestedSourcePath = path.join(sourceRoot, 'group', 'real');
     const nestedReport = page.locator('.source-report').filter({ has: page.locator('strong').getByText(nestedSourcePath, { exact: true }) });
     await expect(nestedReport).toContainText('扫描完整');
-    await library();
+    await library('nested-probe');
     await expect(page.locator('.resource-table')).toContainText('nested-probe');
     await mkdir(path.join(nestedSourcePath, 'later'), { recursive: true });
     await writeFile(path.join(nestedSourcePath, 'later', 'SKILL.md'), '---\nname: later-probe\ndescription: Added after first scan.\n---');
     await sources();
     await nestedReport.getByRole('button', { name: '重新扫描' }).click();
-    await library();
+    await library('later-probe');
     await expect(page.locator('.resource-table')).toContainText('later-probe');
     await page.reload();
-    await library();
+    await library('later-probe');
     await expect(page.locator('.resource-table')).toContainText('later-probe');
     await sources();
     await page.locator('.source-report').filter({ has: page.locator('strong').getByText(nestedSourcePath, { exact: true }) }).locator('.row-menu').click();
     await page.getByRole('menuitem', { name: '取消登记（不删除文件）' }).click();
     await expect(page.locator('.source-report').filter({ has: page.locator('strong').getByText(nestedSourcePath, { exact: true }) })).toHaveCount(0);
-    await library();
-    await expect(page.locator('.resource-table')).not.toContainText('later-probe');
+    await library('later-probe');
+    await expect(page.getByRole('row').filter({ hasText: 'later-probe' })).toHaveCount(0);
   });
 });

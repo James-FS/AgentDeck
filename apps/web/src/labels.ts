@@ -16,7 +16,12 @@ export function categoryLabel(value: string) { return ({ 'user-global': '用户�
 export function bindingCategoryLabel(binding: Binding) { const category = inventoryCategory(binding); return `${categoryLabel(category)}${category === 'agent-global' || category === 'agent-project' ? ` · ${agentName(inventoryAgent(binding))}` : ''}`; }
 export function classificationLabel(binding: Binding) { return `${scopeLabel(inventoryScope(binding))} · ${inventoryAgent(binding) === 'unknown' ? '归属未知' : agentName(inventoryAgent(binding))}`; }
 export function scopeLabel(value: string) { return ({ 'user-global': '用户全局', project: '项目级', 'project-directory': '项目子目录级', unknown: '使用范围未知', native: '原生特殊范围', session: '会话临时级（预留）' })[value] ?? '范围未判断'; }
-export function sourceLabel(value: string) { return ({ user: '用户自建 / 导入', repository: '项目仓库提供', plugin: '插件附带', builtin: 'Agent 内置', organization: '组织管理', 'account-sync': '账号同步', unknown: '来源未知' })[value] ?? '来源未知'; }
+export function sourceLabel(value: string) { return ({ user: '用户添加 / 导入', repository: '项目仓库提供', plugin: '插件附带', builtin: 'Agent 内置', official: '官方市场 / 运行时', 'third-party': '第三方来源', local: '本地添加', authored: '自制', organization: '组织管理', 'account-sync': '账号同步', unknown: '来源未知' })[value] ?? '来源未知'; }
+export function bindingSourceLabel(binding: Binding): string {
+  const kind = binding.provenance?.kind;
+  if (kind === 'local') return sourceLabel(binding.projectId ? 'repository' : 'user');
+  return sourceLabel(kind ?? binding.sourceKind);
+}
 export function originLabel(binding: Binding) {
   if (binding.cacheState === 'missing') return '配置登记 · 缓存缺失';
   if (binding.origin === 'cache') return `插件缓存存在${binding.pluginVersion ? ` · v${binding.pluginVersion}` : ''}${binding.marketplace ? ` · ${binding.marketplace}` : ''}`;

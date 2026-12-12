@@ -64,7 +64,10 @@ test.describe.serial('third phase resource workflow', () => {
     await expect(inventory).toContainText('third-skill');
     await firstEntry.getByRole('button', {name:'收藏资源'}).click();
     await secondEntry.getByRole('button', {name:'收藏资源'}).click();
-    await page.locator('.filter-row .favorites-toggle').click();
+    const advancedFilters = page.getByTestId('display-options');
+    await advancedFilters.click();
+    await page.getByTestId('display-policy').getByText('只看收藏', { exact: true }).click();
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
     await expect(inventory).toContainText('first-skill');
     await expect(inventory).toContainText('second-skill');
     await expect(inventory).not.toContainText('third-skill');
@@ -86,7 +89,9 @@ test.describe.serial('third phase resource workflow', () => {
     await page.getByRole('button', { name: '删除视图 Phase three saved filter', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Phase three saved filter/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await page.locator('.filter-row .favorites-toggle').click();
+    await advancedFilters.click();
+    await page.getByTestId('display-policy').getByText('只看收藏', { exact: true }).click();
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
 
     const refreshedInventory = page.locator('.resource-table');
     await refreshedInventory.locator('tbody tr').filter({ hasText:'first-skill' }).getByRole('button',{name:'first更多操作'}).press('Enter');

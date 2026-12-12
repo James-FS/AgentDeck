@@ -11,6 +11,15 @@ vi.mock('../apps/web/src/api', () => ({ api: {
 const catalog = (id:string) => ({instances:[],projects:[],bindings:[],skillSources:[],lastScanAt:id}) as unknown as Catalog;
 describe('catalog refresh boundaries', () => {
   beforeEach(()=>{setActivePinia(createPinia());vi.clearAllMocks();});
+  it('uses the scan response directly and ignores an older response', async () => {
+    const store = useAppStore();
+    await store.applyScan({ ...catalog('new'), revision: 3 });
+    await store.applyScan({ ...catalog('old'), revision: 2 });
+    expect(store.catalog?.lastScanAt).toBe('new');
+    expect(api.catalog).not.toHaveBeenCalled();
+    expect(api.resourcePreferences).not.toHaveBeenCalled();
+    expect(api.compatibility).toHaveBeenCalledTimes(1);
+  });
   it('does not fetch stable metadata during event refresh, and does so on explicit refresh',async()=>{
     vi.mocked(api.catalog).mockResolvedValue(catalog('initial'));
     const store=useAppStore();

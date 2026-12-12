@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import type { Binding, ResourceKind } from '@agentdeck/contracts';
 import { configurationState } from './configuration-state';
 import { agentName, sourceLabel } from './labels';
+import { isResourceSourceGroup, resourceSourceGroup, resourceSourceGroups } from './resource-visibility';
 import type { Page } from './navigation';
 // Runtime use only (inside getters); the module cycle with store.ts is safe
 // because both sides only call each other's stores inside functions.
@@ -62,8 +63,6 @@ export const useUiStore = defineStore('agentdeck-ui', {
     selectedMcpMembers: [] as Binding[],
     kindFilter: 'all' as 'all' | ResourceKind,
     searchText: '',
-    contentBindingIds: [] as string[],
-    contentFindingKeys: [] as string[],
     scopeFilter: [] as string[],
     ownerAgentFilter: [] as string[],
     categoryFilter: [] as string[],
@@ -71,7 +70,8 @@ export const useUiStore = defineStore('agentdeck-ui', {
     configurationFilter: [] as string[],
     originFilter: 'all' as 'all' | 'cache' | 'configuration' | 'filesystem' | '',
     favoritesOnly: false,
-    // Library context: associated client and project scope. Empty id = all clients.
+    // A client family and a specific instance are mutually exclusive.
+    libraryAgentId: '',
     libraryInstanceId: '',
     libraryProjectScope: 'all' as LibraryProjectScope,
     libraryProjectId: '',
@@ -83,11 +83,12 @@ export const useUiStore = defineStore('agentdeck-ui', {
      * entities. Only the four retained filters participate at runtime; the legacy
      * scope/owner/category/origin state stays neutral and never excludes records.
      */
-    matchesRecord: (state) => (binding: Binding): boolean => {
+    matchesRecordFilters: (state) => (binding: Binding, byId: ReadonlyMap<string, Binding>): boolean => {
       if (state.configurationFilter.length && !state.configurationFilter.includes(configurationState(binding).tone)) return false;
-      const text = state.searchText.trim().toLocaleLowerCase();
-      if (text && !state.contentBindingIds.includes(binding.id) && !`${binding.mcpService?.location ?? ''} ${binding.classification?.projectName ?? ''} ${binding.classification?.evidencePath ?? ''} ${binding.name} ${binding.displayName ?? ''} ${binding.discoveryPath ?? ''} ${binding.description} ${binding.nativeKey} ${binding.sourcePath} ${binding.pluginId ?? ''} ${binding.pluginVersion ?? ''} ${binding.marketplace ?? ''}`.toLocaleLowerCase().includes(text)) return false;
-      if (state.sourceFilter.length && !state.sourceFilter.includes(binding.sourceKind)) return false;
+      if (state.sourceFilter.length && !state.sourceFilter.some(value =>
+        isResourceSourceGroup(value) ? value === resourceSourceGroup(binding, byId)
+          : value === binding.sourceKind || value === binding.provenance?.kind
+          || value === 'authored' && useAppStore().resourcePreferences.authored?.some(ref => ref.kind === 'binding' && ref.bindingId === binding.id))) return false;
       return true;
     },
     activeFilterChips: function (state): Array<{ group: string; value: string; label: string }> {
@@ -96,18 +97,21 @@ export const useUiStore = defineStore('agentdeck-ui', {
       if (state.libraryInstanceId) {
         const instance = store.instances.find(item => item.id === state.libraryInstanceId);
         chips.push({ group: 'client', value: state.libraryInstanceId, label: `客户端：${instance ? `${agentName(instance.agentId)} · ${instance.name}` : state.libraryInstanceId}` });
+      } else if (state.libraryAgentId) {
+        chips.push({ group: 'client', value: state.libraryAgentId, label: `客户端：${agentName(state.libraryAgentId)}` });
       }
       if (state.libraryProjectScope === 'global-only') chips.push({ group: 'projectScope', value: 'global-only', label: '仅全局资源' });
       else if (state.libraryProjectScope === 'project') {
         const project = store.projects.find(item => item.id === state.libraryProjectId);
-        chips.push({ group: 'projectScope', value: state.libraryProjectId, label: `项目：${project?.name ?? state.libraryProjectId}` });
-        if (!state.libraryIncludeGlobal) chips.push({ group: 'includeGlobal', value: 'off', label: '不含全局资源' });
+        const name = project?.name ?? state.libraryProjectId;
+        chips.push({ group: 'projectScope', value: state.libraryProjectId, label: state.libraryIncludeGlobal ? `${name} + 全局` : `仅 ${name}` });
       }
       if (state.kindFilter !== 'all') chips.push({group:'kind',value:state.kindFilter,label:state.kindFilter});
       if (state.searchText) chips.push({group:'search',value:state.searchText,label:`搜索：${state.searchText}`});
       if (state.favoritesOnly) chips.push({group:'favorites',value:'true',label:'只看收藏'});
       for (const value of state.configurationFilter) chips.push({ group: 'configurationState', value, label: value === 'on' ? '已启用' : value === 'off' ? '已禁用' : '未确定' });
-      for (const value of state.sourceFilter) chips.push({ group: 'source', value, label: value === 'independent' ? '独立来源' : sourceLabel(value) });
+      for (const value of state.sourceFilter) chips.push({ group: 'source', value,
+        label: isResourceSourceGroup(value) ? resourceSourceGroups[value] : value === 'independent' ? '独立来源' : sourceLabel(value) });
       return chips;
     },
   },
@@ -116,14 +120,15 @@ export const useUiStore = defineStore('agentdeck-ui', {
     openInstanceForm() { this.drawer = 'instance'; },
     openProjectForm() { this.drawer = 'project'; },
     drawerVisibility(value: boolean) { if (!value) this.drawer = null; },
+    selectLibraryAgent(agentId: string) { this.libraryInstanceId = ''; this.libraryAgentId = agentId; },
+    selectLibraryInstance(instanceId: string) { this.libraryAgentId = ''; this.libraryInstanceId = instanceId; },
     /** Reset the library context (client + project scope) only; keeps ordinary filters and display preferences. */
     clearLibraryContext() {
-      this.libraryInstanceId = ''; this.libraryProjectScope = 'all'; this.libraryProjectId = ''; this.libraryIncludeGlobal = true;
+      this.selectLibraryAgent(''); this.libraryProjectScope = 'all'; this.libraryProjectId = ''; this.libraryIncludeGlobal = true;
     },
     /** Explicit "view independent sources" action: resets client and scope, selects the independent source kind. */
     viewIndependentSources() {
       this.clearFilters();
-      this.clearLibraryContext();
       this.sourceFilter = ['independent'];
     },
     clearFilters() {
@@ -137,9 +142,8 @@ export const useUiStore = defineStore('agentdeck-ui', {
       this.clearLibraryContext();
     },
     removeFilterChip(group: string, value: string) {
-      if (group === 'client') this.libraryInstanceId = '';
+      if (group === 'client') this.selectLibraryAgent('');
       else if (group === 'projectScope') { this.libraryProjectScope = 'all'; this.libraryProjectId = ''; this.libraryIncludeGlobal = true; }
-      else if (group === 'includeGlobal') this.libraryIncludeGlobal = true;
       else if (group === 'kind') this.kindFilter = 'all';
       else if (group === 'search') this.searchText = '';
       else if (group === 'favorites') this.favoritesOnly = false;

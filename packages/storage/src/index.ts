@@ -30,10 +30,20 @@ export class AgentDeckStore {
     `);
   }
 
+  listInstances(): AgentInstance[] {
+    return (this.db.prepare('SELECT json FROM instances ORDER BY rowid').all() as Array<{ json: string }>).map(row => parse<AgentInstance>(row.json));
+  }
+  listProjects(): Project[] {
+    return (this.db.prepare('SELECT json FROM projects ORDER BY rowid').all() as Array<{ json: string }>).map(row => parse<Project>(row.json));
+  }
+  listBindings(instanceId: string): Binding[] {
+    const rows = this.db.prepare('SELECT json FROM bindings WHERE instance_id=? ORDER BY rowid').all(instanceId) as Array<{ json: string }>;
+    return rows.map(row => parse<Binding>(row.json));
+  }
   catalog(): Catalog {
     return {
-      instances: (this.db.prepare('SELECT json FROM instances ORDER BY rowid').all() as Array<{ json: string }>).map(row => parse<AgentInstance>(row.json)),
-      projects: (this.db.prepare('SELECT json FROM projects ORDER BY rowid').all() as Array<{ json: string }>).map(row => parse<Project>(row.json)),
+      instances: this.listInstances(),
+      projects: this.listProjects(),
       bindings: (this.db.prepare('SELECT json FROM bindings ORDER BY rowid').all() as Array<{ json: string }>).map(row => parse<Binding>(row.json)),
       lastScanAt: this.getMetadata('lastScanAt'),
       lastScan: this.getMetadata('lastScan') ? parse<ScanOutcome>(this.getMetadata('lastScan')) : null,
@@ -62,13 +72,13 @@ export class AgentDeckStore {
     const row = this.db.prepare('SELECT json FROM projects WHERE id=?').get(id) as { json: string } | undefined;
     return row ? parse<Project>(row.json) : null;
   }
+  transaction(write: () => void): void { this.db.transaction(write)(); }
   replaceBindings(instanceId: string, values: Binding[]): void {
-    const tx = this.db.transaction(() => {
+    this.transaction(() => {
       this.db.prepare('DELETE FROM bindings WHERE instance_id=?').run(instanceId);
       const insert = this.db.prepare('INSERT INTO bindings(id,instance_id,json) VALUES(?,?,?)');
       for (const value of values) insert.run(value.id, instanceId, JSON.stringify(value));
     });
-    tx();
   }
   putBinding(value: Binding): void {
     this.db.prepare('INSERT INTO bindings(id,instance_id,json) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET instance_id=excluded.instance_id,json=excluded.json').run(value.id, value.instanceId, JSON.stringify(value));

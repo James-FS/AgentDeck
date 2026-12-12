@@ -13,13 +13,40 @@ export interface DisplayPolicy { showBuiltin: boolean; showCacheOnly: boolean }
 
 export const defaultDisplayPolicy: DisplayPolicy = { showBuiltin: false, showCacheOnly: false };
 
-/** Requires a verified `builtin` source marker on the record or a verified built-in ancestor. */
-export function hasBuiltinEvidence(binding: Binding, byId: Map<string, Binding>): boolean {
+export const resourceSourceGroups = {
+  'group:builtin': '客户端内置',
+  'group:official': '官方渠道',
+  'group:third-party': '第三方',
+  'group:local': '本地与项目',
+  'group:unknown': '来源未知',
+} as const;
+
+export type ResourceSourceGroup = keyof typeof resourceSourceGroups;
+
+export function isResourceSourceGroup(value: string): value is ResourceSourceGroup {
+  return Object.hasOwn(resourceSourceGroups, value);
+}
+
+export function resourceSourceGroup(binding: Binding, byId: ReadonlyMap<string, Binding>): ResourceSourceGroup {
+  if (hasBuiltinEvidence(binding, byId)) return 'group:builtin';
   let current: Binding | undefined = binding;
   const visited = new Set<string>();
   while (current && !visited.has(current.id)) {
     visited.add(current.id);
-    if (current.sourceKind === 'builtin') return true;
+    if (current.provenance) return `group:${current.provenance.kind}`;
+    if (current.sourceKind === 'user' || current.sourceKind === 'repository') return 'group:local';
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return 'group:unknown';
+}
+
+/** Requires a verified `builtin` source marker on the record or a verified built-in ancestor. */
+export function hasBuiltinEvidence(binding: Binding, byId: ReadonlyMap<string, Binding>): boolean {
+  let current: Binding | undefined = binding;
+  const visited = new Set<string>();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    if (current.sourceKind === 'builtin' || current.provenance?.kind === 'builtin') return true;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
   return false;

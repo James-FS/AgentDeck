@@ -101,14 +101,18 @@ test.describe.serial('usability and performance', () => {
       await page.screenshot({path:`work/browser-proof/usability-${width}x${height}-${zoom}.png`});
     }
     const beforeEvents=reads; const beforeMetadata=metadataReads.length;
-    const emit = () => page.evaluate(()=>{
+    const emit = (revision: number, operation = true) => page.evaluate(({revision, operation})=>{
       const events=(window as unknown as {__catalogEvents:EventSource}).__catalogEvents;
-      events.dispatchEvent(new Event('catalog.changed')); events.dispatchEvent(new Event('operation.completed'));
-    });
-    await emit(); await expect.poll(()=>reads).toBe(beforeEvents+1);
+      events.dispatchEvent(new MessageEvent('catalog.changed',{data:JSON.stringify({revision})}));
+      if (operation) events.dispatchEvent(new Event('operation.completed'));
+    }, {revision, operation});
+    await emit(baseline.revision, false);
+    await page.waitForTimeout(200);
+    expect(reads).toBe(beforeEvents);
+    await emit(baseline.revision+1, false); await expect.poll(()=>reads).toBe(beforeEvents+1);
     // Hold a read, deliver another event while it is running, then release it.
-    holdNext=true; await emit(); await expect.poll(()=>reads).toBe(beforeEvents+2);
-    await emit(); await new Promise(resolve=>setTimeout(resolve,150));
+    holdNext=true; await emit(baseline.revision+2); await expect.poll(()=>reads).toBe(beforeEvents+2);
+    await emit(baseline.revision+3); await new Promise(resolve=>setTimeout(resolve,150));
     releaseCatalog?.(); await expect.poll(()=>reads).toBe(beforeEvents+3);
     expect(metadataReads.length).toBe(beforeMetadata);
     await page.unroute('**/api/v1/skills/search?*');

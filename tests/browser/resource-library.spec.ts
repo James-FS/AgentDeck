@@ -64,6 +64,34 @@ test.describe.serial('resource library layout and scale', () => {
     await page.screenshot({ path: 'work/browser-proof/library-detail-1366x768.png', fullPage: false });
     await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
 
+    for (const [width, height] of [[1280, 850], [1093, 614], [1024, 680], [760, 520]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => tableScroll.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+    await expect(firstRow.locator('.el-switch')).toBeVisible();
+    await expect(firstRow.getByRole('switch')).toBeEnabled();
+    await firstRow.getByRole('button', { name: /更多操作/ }).click();
+    await expect(page.getByRole('menuitem', { name: '复制路径', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.keyboard.press('/');
+    await expect(page.getByLabel('搜索资源')).toBeFocused();
+    await page.getByRole('heading', { name: '资源管理', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: '复制路径', exact: true })).toBeHidden();
+    await expect(page.locator('.el-message')).toHaveCount(0);
+    await page.screenshot({ path: 'work/browser-proof/library-light-1280x850.png', fullPage: false });
+    await page.getByRole('button', { name: '外观', exact: true }).click();
+    await page.getByRole('menuitem', { name: '深色', exact: true }).click();
+    await expect(page.locator('html')).toHaveClass('dark');
+    await page.reload();
+    await expect(firstRow).toBeVisible();
+    await expect(page.locator('html')).toHaveClass('dark');
+    await page.screenshot({ path: 'work/browser-proof/library-dark-1280x850.png', fullPage: false });
+    await page.getByRole('button', { name: '外观', exact: true }).click();
+    await page.getByRole('menuitem', { name: '浅色', exact: true }).click();
+    await expect(page.locator('html')).not.toHaveClass('dark');
+
     // Scale: 1,000 isolated records through the same entity pipeline with pagination.
     const baseline = await page.evaluate(async () => (await fetch('/api/v1/catalog')).json());
     const template = baseline.bindings.find((binding: { kind: string }) => binding.kind === 'skill');
@@ -77,7 +105,7 @@ test.describe.serial('resource library layout and scale', () => {
     await page.getByRole('button', { name: '刷新当前页面数据', exact: true }).click();
     await expect(page.locator('.resource-table tbody tr')).toHaveCount(50);
     const refreshMs = Date.now() - started;
-    await expect(page.getByRole('button', { name: '全部' })).toContainText('1000');
+    await expect(page.getByRole('button', { name: '全部', exact: true })).toContainText('1000');
     await page.screenshot({ path: 'work/browser-proof/library-scale-1366x768.png', fullPage: false });
     // Search across the isolated records stays responsive and paginated rows stay stable.
     await page.getByLabel('搜索资源').fill('scale-0999');

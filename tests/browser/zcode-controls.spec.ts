@@ -44,8 +44,8 @@ test('uses ZCode switches without a plan dialog, changes only flags and isolates
     await expect(page.getByTestId('include-hidden-search')).toBeVisible();
     await page.getByTestId('display-options').click();
     await page.getByTestId('show-builtin-switch').click();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('tbody tr')).toContainText('Agent 内置');
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
+    await expect(page.locator('tbody tr')).toContainText('客户端内置');
     await expect(page.locator('tbody tr').getByRole('switch')).toHaveCount(0);
     await page.getByRole('button',{name:'bundled-readonly',exact:true}).click();
     await expect(page.getByRole('dialog').getByText('Agent 内置来源证据',{exact:true})).toBeVisible();
@@ -72,7 +72,7 @@ test('uses ZCode switches without a plan dialog, changes only flags and isolates
     await expect(page.getByTestId('include-hidden-search')).toBeVisible();
     await page.getByTestId('display-options').click();
     await page.getByTestId('show-cache-only-switch').click();
-    await page.keyboard.press('Escape');
+    await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
     await expect(page.locator('tbody tr').getByRole('switch')).toHaveCount(0);
     // Read-only semantics for pure cache records live in the entity detail.
     await page.locator('tbody tr').getByRole('button', { name: '查看关联配置', exact: true }).click();

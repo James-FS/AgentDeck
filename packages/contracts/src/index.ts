@@ -11,6 +11,12 @@ export const ConfigurationControlSchema = z.object({
 export type ConfigurationControl = z.infer<typeof ConfigurationControlSchema>;
 export type SkillScope = 'user-global' | 'project' | 'project-directory' | 'native';
 export type SourceKind = 'user' | 'repository' | 'plugin' | 'builtin' | 'organization' | 'account-sync' | 'unknown';
+export interface ResourceProvenance {
+  kind: 'builtin' | 'official' | 'third-party' | 'local' | 'unknown';
+  path: string;
+  reason: string;
+  publisher?: string;
+}
 export type CompatibilityClass = 'portable' | 'agent-specific' | 'conditional' | 'unknown';
 export type DiscoveryKind = 'auto' | 'manual' | 'demo';
 export type ClientCompatibilityStatus = 'verified-client' | 'executable-unverified' | 'configuration-only' | 'not-found' | 'demo';
@@ -91,6 +97,7 @@ export interface AgentInstance {
   desktopResourceRoot?: string;
   checkedAt: string;
   diagnostics: string[];
+  inventoryScan?: { checkedAt: string; lastSuccessfulAt: string | null; roots: string[]; diagnostics: string[] };
   /** Optional for compatibility with older persisted instance JSON. */
   versionEvidence?: ClientVersionEvidence | null;
 }
@@ -128,6 +135,11 @@ export interface ResourceClassification {
 export interface Binding {
   /** Verified bundled file proving built-in origin; never a write target. */
   builtinSourcePath?: string;
+  provenance?: ResourceProvenance;
+  dshProfile?: string;
+  dshRowId?: string;
+  dshSkillRank?: number;
+  dshSkillProfiles?: string[];
   /** Absent on older indexes: rescan to obtain classification evidence. */
   classification?: ResourceClassification;
   id: string;
@@ -181,6 +193,8 @@ export interface Binding {
   /** Exact scan root and physical root observed by the adapter; authorizes read-only Skill details. */
   skillRootPath?: string;
   skillRootRealPath?: string;
+  /** Exact manifest filename for clients that accept a Skill as a standalone Markdown file. */
+  skillManifestPath?: string;
 }
 
 export const ScanOutcomeSchema = z.object({
@@ -198,6 +212,7 @@ export const ScanOutcomeSchema = z.object({
 export type ScanOutcome = z.infer<typeof ScanOutcomeSchema>;
 
 export interface Catalog {
+  revision?: number;
   instances: AgentInstance[];
   projects: Project[];
   bindings: Binding[];
@@ -305,11 +320,15 @@ export const SkillDetailsSchema = z.object({
   formatStatus: z.enum(['valid', 'invalid']), metadataIssues: z.array(z.string()),
 });
 export type SkillDetails = z.infer<typeof SkillDetailsSchema>;
+export { containsResourceQuery, prepareResourceQuery, resourceNameRank, searchText, type ResourceQuery } from './resource-search.js';
+
 export const SkillSearchResponseSchema = z.object({
   query: z.string(), offset: z.number().int().nonnegative(), pageSize: z.number().int().positive(),
   examined: z.number().int().nonnegative(), totalCandidates: z.number().int().nonnegative(),
   nextOffset: z.number().int().nonnegative().nullable(), truncated: z.boolean(), failures: z.number().int().nonnegative(),
-  matches: z.array(z.object({ key: z.string(), bindingId: z.string().optional(), sourceId: z.string().optional(), findingPath: z.string().optional(), name: z.string(), snippet: z.string() })),
+  indexed: z.boolean().optional(), coverageLimited: z.boolean().optional(),
+  matches: z.array(z.object({ key: z.string(), bindingId: z.string().optional(), sourceId: z.string().optional(), findingPath: z.string().optional(), name: z.string(), snippet: z.string(),
+    field: z.enum(['name', 'metadata', 'body']).optional(), rank: z.number().int().positive().optional() })),
 });
 export type SkillSearchResponse = z.infer<typeof SkillSearchResponseSchema>;
 export const SkillFileInspectionSchema = z.object({
@@ -332,8 +351,8 @@ export interface AdapterInfo {
   writeSupport: string[];
 }
 
-export interface ScanContext { instance: AgentInstance; project?: Project }
-export interface ScanReport { bindings: Binding[]; diagnostics: string[] }
+export interface ScanContext { instance: AgentInstance; project?: Project; globalScan?: ScanReport }
+export interface ScanReport { bindings: Binding[]; diagnostics: string[]; roots?: string[] }
 export interface ChangeRequest { bindingId: string; enabled: boolean }
 
 export type ChangePlanStatus = 'ready' | 'applied' | 'expired';
@@ -415,6 +434,7 @@ export const ResourceDisplayPolicySchema = z.object({
 export type ResourceDisplayPolicy = z.infer<typeof ResourceDisplayPolicySchema>;
 export const ResourcePreferencesSchema = z.object({
   favorites: ResourceReferenceListSchema,
+  authored: ResourceReferenceListSchema.optional(),
   /** Library display policy; absent on data saved before the policy existed and defaults to both switches off. */
   display: ResourceDisplayPolicySchema.optional(),
   savedFilters: z.array(z.object({
@@ -424,6 +444,7 @@ export const ResourcePreferencesSchema = z.object({
       category: z.array(z.string().max(80)).max(20), source: z.array(z.string().max(80)).max(20),
       configuration: z.array(z.enum(['on', 'off', 'unknown'])).max(3), origin: z.enum(['all', 'cache', 'configuration', 'filesystem']),
       instanceId: z.string().max(200).nullable(), projectId: z.string().max(200).nullable(), favoritesOnly: z.boolean(),
+      clientAgentId: z.string().min(1).max(80).optional(),
       /** Project scope of the saved library view; absent on old filters, which read as "all" unless projectId is set. */
       projectScope: z.enum(['all', 'global-only', 'project']).optional(),
       /** Whether user-global records are included when a specific project is selected; old filters read as true. */

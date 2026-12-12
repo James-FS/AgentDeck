@@ -18,6 +18,7 @@ import { ManagerError, ManagerService, readSkillDetails, scanSkillSource, type E
 import { createStore, type AgentDeckStore } from '@agentdeck/storage';
 import { createAdapterRegistry } from '@agentdeck/adapters';
 import * as defaultChangeEngine from '@agentdeck/change-engine';
+import { createSkillSearchIndex, type SkillSearchTarget } from './skill-search-index.js';
 
 type PreparedChange = { plan: ChangePlan; private: unknown };
 
@@ -116,6 +117,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     const sameRoot = process.platform === 'win32' ? root.toLocaleLowerCase('en-US') === binding.skillRootRealPath.toLocaleLowerCase('en-US') : root === binding.skillRootRealPath;
     if (!sameRoot) return null;
     const actualPath = await realpath(binding.sourcePath);
+    if (binding.skillManifestPath) {
+      const relative = path.relative(binding.skillRootPath, binding.skillManifestPath);
+      if (!relative || path.basename(relative) !== relative || /^(?:\.\.|\.)$/.test(relative)
+        || !samePath(actualPath, path.resolve(root, relative))) return null;
+    }
     return isWithin(actualPath, binding.skillRootRealPath) ? { path: actualPath, root: binding.skillRootRealPath } : null;
   };
   const locateTrustedDirectory = async (binding: Binding): Promise<string | null> => {
@@ -134,7 +140,8 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     }
     const parent = binding.kind === 'plugin' ? binding : binding.parentId ? store.getBinding(binding.parentId) : null;
     if (parent?.kind === 'plugin') {
-      const rootPath = project?.rootPath ?? instance!.configRoot;
+      const rootPath = project?.rootPath ?? (parent.nativeKey.startsWith('market:') && instance?.userHomeDir
+        && isWithin(parent.sourcePath, instance.userHomeDir) ? instance.userHomeDir : instance!.configRoot);
       const rootReal = await realpath(rootPath);
       const logical = path.resolve(parent.sourcePath);
       const info = await stat(logical);
@@ -143,8 +150,8 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       if (info.isFile()) {
         const suffixes = [path.join('.codex-plugin', 'plugin.json'), path.join('.claude-plugin', 'plugin.json'), path.join('.zcode-plugin', 'plugin.json')];
         const suffix = suffixes.find(item => logical.toLowerCase().endsWith(path.sep + item.toLowerCase()));
-        if (!suffix) return null;
-        packageLogical = path.resolve(logical.slice(0, -suffix.length - 1));
+        if (!suffix && !(instance?.agentId === 'codex' && path.basename(logical) === 'plugin.json')) return null;
+        packageLogical = suffix ? path.resolve(logical.slice(0, -suffix.length - 1)) : path.dirname(logical);
         packageActual = await realpath(packageLogical);
       }
       const relativeFromRoot = path.relative(path.resolve(rootPath), packageLogical);
@@ -189,11 +196,8 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     const sameRoot = process.platform === 'win32' ? currentRoot.toLocaleLowerCase('en-US') === source.report.rootRealPath.toLocaleLowerCase('en-US') : currentRoot === source.report.rootRealPath;
     return sameRoot ? source.report.rootRealPath : null;
   };
-  const locateSourceFinding = async (sourceId: string, findingPath: string, requireRecognized = false) => {
-    const source = manager.catalog().skillSources?.find(item => item.id === sourceId);
-    const finding = source?.report?.findings.find(item => item.logicalPath === findingPath
-      && (requireRecognized ? item.status === 'recognized' : item.status === 'recognized' || item.status === 'candidate'));
-    if (!source || !finding || !source.report?.rootRealPath) return null;
+  type Source = NonNullable<ReturnType<ManagerService['catalog']>['skillSources']>[number];
+  const locateKnownSourceFinding = async (source: Source, finding: NonNullable<Source['report']>['findings'][number]) => {
     const root = await locateSourceRoot(source);
     if (!root) return null;
     const logicalDir = path.resolve(path.dirname(finding.logicalPath));
@@ -206,6 +210,34 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     if (!info.isFile() || info.size > 2 * 1024 * 1024) return null;
     return { source, finding, root, directory: actualDir, manifest: actualManifest };
   };
+  const locateSourceFinding = async (sourceId: string, findingPath: string, requireRecognized = false) => {
+    const source = manager.catalog().skillSources?.find(item => item.id === sourceId);
+    const finding = source?.report?.findings.find(item => item.logicalPath === findingPath
+      && (requireRecognized ? item.status === 'recognized' : item.status === 'recognized' || item.status === 'candidate'));
+    return source && finding ? locateKnownSourceFinding(source, finding) : null;
+  };
+  const skillSearchIndex = createSkillSearchIndex(() => {
+    const catalog = manager.catalog();
+    const targets: SkillSearchTarget[] = [];
+    for (const binding of catalog.bindings) {
+      if (binding.kind !== 'skill' || !binding.skillRootPath || !binding.skillRootRealPath) continue;
+      targets.push({ key: `binding:${binding.id}`, bindingId: binding.id, locate: async () => {
+        const location = await locateBinding(binding);
+        return location && { ...location, manifestFile: Boolean(binding.skillManifestPath) };
+      } });
+    }
+    for (const source of catalog.skillSources ?? []) {
+      for (const finding of source.report?.findings ?? []) {
+        if (finding.status !== 'recognized' && finding.status !== 'candidate') continue;
+        targets.push({ key: `source:${source.id}:${finding.logicalPath}`, sourceId: source.id, findingPath: finding.logicalPath,
+          locate: async () => {
+            const location = await locateKnownSourceFinding(source, finding);
+            return location && { path: location.directory, root: location.root, expectedManifest: location.manifest };
+          } });
+      }
+    }
+    return targets;
+  });
   const engine = options.changeEngine ?? defaultChangeEngine as unknown as ChangeEngine;
   const app = Fastify({ logger: options.logger ?? false, genReqId: () => randomUUID() });
   const tickets = new Map<string, BootstrapTicket>();
@@ -238,6 +270,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   });
   app.decorate('agentdeckEvents', {
     publish<T>(partial: Omit<SseEvent<T>, 'id' | 'timestamp' | 'revision'> & Partial<Pick<SseEvent<T>, 'id' | 'timestamp' | 'revision'>>): SseEvent<T> {
+      if (partial.type === 'catalog.changed') {
+        const payload = partial.payload;
+        const kind = payload && typeof payload === 'object' && 'kind' in payload ? payload.kind : undefined;
+        if (kind !== 'skill-source-watch' && kind !== 'instance' && kind !== 'project') skillSearchIndex.invalidate();
+      }
       revision += 1;
       const event = { ...partial, id: partial.id ?? String(revision), timestamp: partial.timestamp ?? new Date().toISOString(), revision } as SseEvent<T>;
       store.setMetadata('eventRevision', String(revision));
@@ -458,11 +495,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
 
   app.get(`${API}/adapters`, async () => manager.adapterInfos());
   app.get(`${API}/compatibility`, async () => manager.compatibilityReport());
-  app.get(`${API}/catalog`, async () => manager.catalog());
-  app.get(`${API}/resource-preferences`, () => {
+  app.get(`${API}/catalog`, async () => ({ ...manager.catalog(), revision }));
+  function readResourcePreferences() {
+    const saved = store.getMetadata('resourcePreferences');
+    if (saved === null) return { favorites: [], savedFilters: [], display: { showBuiltin: false, showCacheOnly: false } };
     try {
-      const saved = store.getMetadata('resourcePreferences');
-      if (!saved) return { favorites: [], savedFilters: [], display: { showBuiltin: false, showCacheOnly: false } };
       const raw: unknown = JSON.parse(saved);
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
         const record = raw as { savedFilters?: unknown[]; [key: string]: unknown };
@@ -477,11 +514,15 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
         if (record.display === undefined) record.display = { showBuiltin: false, showCacheOnly: false };
       }
       return ResourcePreferencesSchema.parse(raw);
-    } catch { return { favorites: [], savedFilters: [], display: { showBuiltin: false, showCacheOnly: false } }; }
-  });
+    } catch {
+      throw new ManagerError(500, 'INVALID_STORED_PREFERENCES', '已保存的资源偏好损坏，已阻止覆盖。');
+    }
+  }
+  app.get(`${API}/resource-preferences`, readResourcePreferences);
   app.put(`${API}/resource-preferences`, async (request) => {
     const parsed = ResourcePreferencesSchema.safeParse(request.body);
     if (!parsed.success) throw new ManagerError(400, 'INVALID_REQUEST', '资源偏好格式无效。');
+    readResourcePreferences();
     store.setMetadata('resourcePreferences', JSON.stringify(parsed.data));
     return parsed.data;
   });
@@ -489,6 +530,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     const query = request.query as { bindingId?: string; sourceId?: string; findingPath?: string };
     let skillDir: string | null = null;
     let allowedRootReal: string | undefined;
+    let manifestFile = false;
     if (query.bindingId) {
       const binding = store.catalog().bindings.find(item => item.id === query.bindingId && item.kind === 'skill');
       if (!binding) throw new ManagerError(404, 'SKILL_NOT_FOUND', 'Skill 未登记或未扫描发现。');
@@ -498,10 +540,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       if (!located) throw new ManagerError(403, 'SKILL_PATH_UNVERIFIED', 'Skill 路径不在已登记的客户端、用户 home 或项目范围内，详情无法读取。');
       skillDir = located.path;
       allowedRootReal = located.root;
+      manifestFile = Boolean(binding.skillManifestPath);
       let isDirectory = false;
       try { isDirectory = (await stat(skillDir)).isDirectory(); }
       catch { throw new ManagerError(422, 'SKILL_DETAILS_UNAVAILABLE', '已扫描的 Skill 路径已不存在。'); }
-      if (!isDirectory) return {
+      if (!isDirectory && !manifestFile) return {
         name: binding.displayName ?? binding.name, description: binding.description || null, author: null, version: null,
         license: null, environment: null, invocation: null, dependencies: [], supports: [], body: '',
         metadataIssues: ['此 Skill 记录来自客户端配置项；未关联到已扫描的 SKILL.md 文件，因此正文与扩展元数据不可用。'], formatStatus: 'invalid',
@@ -517,7 +560,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       skillDir = located.directory;
       allowedRootReal = located.root;
     } else throw new ManagerError(400, 'INVALID_REQUEST', '需要已登记的 bindingId，或 sourceId 与 findingPath。');
-    try { return await readSkillDetails(skillDir, { ...(allowedRootReal ? { allowedRoot: allowedRootReal } : {}) }); }
+    try { return await readSkillDetails(skillDir, { manifestFile, ...(allowedRootReal ? { allowedRoot: allowedRootReal } : {}) }); }
     catch (error) { throw new ManagerError(422, 'SKILL_DETAILS_UNAVAILABLE', error instanceof Error ? error.message : '无法读取 Skill 详情。'); }
   });
   app.post(`${API}/skills/compare`, async (request) => {
@@ -526,6 +569,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     const resolve = async (reference: typeof parsed.data.left) => {
       let directory: string;
       let root: string;
+      let flatManifest: string | undefined;
       if (reference.kind === 'source') {
         const source = manager.catalog().skillSources?.find(item => item.id === reference.sourceId);
         const finding = source?.report?.findings.find(item => item.logicalPath === reference.findingPath && item.status === 'recognized');
@@ -541,9 +585,10 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
         if (!located) throw new ManagerError(403, 'SKILL_PATH_UNVERIFIED', 'Skill 物理路径证据已变化，请重新扫描。');
         const info = await stat(located.path);
         directory = info.isDirectory() ? located.path : path.dirname(located.path); root = located.root;
+        if (binding.skillManifestPath) flatManifest = located.path;
       }
-      const details = await readSkillDetails(directory, { includeSupports: false, allowedRoot: root });
-      const manifestPath = ['SKILL.md', 'skill.md'].map(name => path.join(directory, name));
+      const details = await readSkillDetails(flatManifest ?? directory, { includeSupports: false, allowedRoot: root, manifestFile: Boolean(flatManifest) });
+      const manifestPath = flatManifest ? [flatManifest] : ['SKILL.md', 'skill.md'].map(name => path.join(directory, name));
       let bytes: Buffer | null = null; let physical: string | null = null;
       for (const candidate of manifestPath) {
         try {
@@ -572,11 +617,12 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
     };
   });
   app.get(`${API}/skills/search`, async (request) => {
-    const query = request.query as { q?: string; offset?: string };
-    const raw = query.q ?? '';
+    const query = request.query as { q?: string; offset?: string; indexed?: string };
+    const raw = typeof query.q === 'string' ? query.q.trim().slice(0, 120) : '';
     const q = raw.trim().slice(0, 120).toLocaleLowerCase();
     const offset = Number(query.offset ?? '0');
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) throw new ManagerError(400, 'INVALID_REQUEST', '搜索分页位置无效。');
+    if (query.indexed === '1' && raw) return skillSearchIndex.search(raw);
     const pageSize = 30;
     const catalog = manager.catalog();
     const targets: Array<{ key: string; bindingId?: string; sourceId?: string; findingPath?: string; followLinks?: boolean; dir: string; name: string; description: string }> = [];
@@ -601,11 +647,13 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       try {
         let targetPath: string;
         let allowedRoot: string;
+        let manifestFile = false;
         if (target.bindingId) {
           const binding = catalog.bindings.find(item => item.id === target.bindingId);
           const located = binding ? await locateBinding(binding) : null;
           if (!located) { failures += 1; examined += 1; continue; }
           targetPath = located.path; allowedRoot = located.root;
+          manifestFile = Boolean(binding?.skillManifestPath);
         } else {
           const source = (catalog.skillSources ?? []).find(item => item.id === target.sourceId);
           const root = source ? await locateSourceRoot(source) : null;
@@ -620,10 +668,11 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
         }
         let directory = false;
         try { directory = (await stat(targetPath)).isDirectory(); } catch { failures += 1; examined += 1; continue; }
-        if (directory) {
+        if (directory || manifestFile) {
           let manifestStat: Awaited<ReturnType<typeof stat>> | null = null;
-          for (const filename of ['SKILL.md', 'skill.md']) {
-            try { manifestStat = await stat(path.join(targetPath, filename)); break; } catch { /* try alternate spelling */ }
+          const candidates = manifestFile ? [targetPath] : ['SKILL.md', 'skill.md'].map(filename => path.join(targetPath, filename));
+          for (const candidate of candidates) {
+            try { manifestStat = await stat(candidate); break; } catch { /* try alternate spelling */ }
           }
           if (!manifestStat || !manifestStat.isFile()) { failures += 1; examined += 1; continue; }
           if (manifestStat.size > 2 * 1024 * 1024) { failures += 1; examined += 1; continue; }
@@ -634,9 +683,9 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
           if (!target.bindingId) { failures += 1; examined += 1; continue; }
         }
         let detail: Awaited<ReturnType<typeof readSkillDetails>>;
-        try { detail = await readSkillDetails(targetPath, { includeSupports: false, allowedRoot }); }
+        try { detail = await readSkillDetails(targetPath, { includeSupports: false, allowedRoot, manifestFile }); }
         catch {
-          if (!target.bindingId || directory) { failures += 1; examined += 1; continue; }
+          if (!target.bindingId || directory || manifestFile) { failures += 1; examined += 1; continue; }
           detail = { name: target.name, description: target.description || null, author: null, version: null, license: null,
             environment: null, invocation: null, dependencies: [], supports: [], body: '', metadataIssues: [], formatStatus: 'invalid' };
         }
@@ -701,12 +750,13 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
           if (!samePath) throw new Error('登记来源未启用符号链接跟随。');
         }
         const targetStat = await stat(actual);
-        if (!targetStat.isDirectory()) {
+        const manifestFile = target.kind === 'binding' && Boolean(target.binding.skillManifestPath);
+        if (!targetStat.isDirectory() && !manifestFile) {
           disk = 'configuration-only';
           reason = '扫描记录指向配置文件，没有关联到 SKILL.md manifest。';
         } else {
-          let manifest: Awaited<ReturnType<typeof stat>> | null = null;
-          for (const filename of ['SKILL.md', 'skill.md']) { try { manifest = await stat(path.join(actual, filename)); break; } catch { /* alternate case */ } }
+          let manifest: Awaited<ReturnType<typeof stat>> | null = manifestFile ? targetStat : null;
+          if (!manifestFile) for (const filename of ['SKILL.md', 'skill.md']) { try { manifest = await stat(path.join(actual, filename)); break; } catch { /* alternate case */ } }
           if (!manifest) { disk = 'missing'; reason = '当前目录中未找到 SKILL.md。'; }
           else if (manifest.size > 2 * 1024 * 1024) { disk = 'unreadable'; reason = 'SKILL.md 超过 2 MiB 读取上限。'; }
           else if (bytesChecked + manifest.size > 24 * 1024 * 1024) { stop = true; break; }
@@ -714,7 +764,7 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
             bytesChecked += manifest.size;
             disk = 'present';
             try {
-              const detail = await readSkillDetails(actual, { includeSupports: false, allowedRoot });
+              const detail = await readSkillDetails(actual, { includeSupports: false, allowedRoot, manifestFile });
               format = detail.formatStatus;
               reason = detail.metadataIssues.join('；') || (format === 'valid' ? '当前 manifest 格式有效。' : '当前 manifest 格式无效。');
             } catch (error) {
@@ -847,8 +897,8 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
       ...(input.data.projectId === undefined ? {} : { projectId: input.data.projectId }),
       scanRegisteredProjects: input.data.scanRegisteredProjects,
     });
-    app.agentdeckEvents.publish({ type: 'catalog.changed', payload: { kind: 'scan', lastScanAt: catalog.lastScanAt } });
-    return catalog;
+    const event = app.agentdeckEvents.publish({ type: 'catalog.changed', payload: { kind: 'scan', lastScanAt: catalog.lastScanAt } });
+    return { ...catalog, revision: event.revision };
   });
   app.post(`${API}/instances/:id/version-check`, async (request) => {
     const body = VersionCheckRequestSchema.safeParse(request.body ?? {});
@@ -862,8 +912,8 @@ export function createApp(options: AppOptions = {}): FastifyInstance {
   app.post(`${API}/demo`, async (_request, reply) => {
     const catalog = await manager.initializeDemo();
     reply.code(200);
-    app.agentdeckEvents.publish({ type: 'catalog.changed', payload: { kind: 'demo' } });
-    return catalog;
+    const event = app.agentdeckEvents.publish({ type: 'catalog.changed', payload: { kind: 'demo' } });
+    return { ...catalog, revision: event.revision };
   });
 
   app.post(`${API}/plans`, async (request, reply) => {
@@ -1171,15 +1221,20 @@ function isVerifiedRecoveredOperation(operation: Operation): boolean {
 
 export function issueBootstrapTicket(app: FastifyInstance): string { return app.agentdeckAuth.issueBootstrapTicket(); }
 
-export async function startLocalServer(app: FastifyInstance, port = Number(process.env.PORT ?? 4780)): Promise<string> {
+export async function startLocalServer(
+  app: FastifyInstance,
+  port = Number(process.env.PORT ?? 4780),
+  options: { logUrl?: boolean } = {},
+): Promise<string> {
   await app.listen({ host: '127.0.0.1', port });
   const address = app.server.address();
   const actualPort = address && typeof address !== 'string' ? address.port : port;
   const ticket = issueBootstrapTicket(app);
   const url = `http://127.0.0.1:${actualPort}/#ticket=${ticket}`;
-  process.stdout.write(`AgentDeck is listening locally. Open ${url}\n`);
-  const isDevelopment = process.env.NODE_ENV === 'development';
-  if (isDevelopment) process.stdout.write(`Vite UI: http://127.0.0.1:5173/#ticket=${ticket}\n`);
+  if (options.logUrl !== false) {
+    process.stdout.write(`AgentDeck is listening locally. Open ${url}\n`);
+    if (process.env.NODE_ENV === 'development') process.stdout.write(`Vite UI: http://127.0.0.1:5173/#ticket=${ticket}\n`);
+  }
   return url;
 }
 
@@ -1188,7 +1243,7 @@ function resolveRegistry(input: AppOptions['adapterRegistry'] | AppOptions['adap
   if (input && typeof input.createAdapterRegistry === 'function') return input.createAdapterRegistry();
   return createAdapterRegistry();
 }
-function defaultDataDir(): string {
+export function defaultDataDir(): string {
   if (process.env.AGENTDECK_HOME) return path.resolve(process.env.AGENTDECK_HOME);
   if (process.env.NODE_ENV !== 'production') return path.join(workspaceRoot(), 'work', 'dev-data');
   if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'AgentDeck');

@@ -99,7 +99,10 @@ export function normalizeIdentityPath(p: string): string {
 }
 
 function pluginEntityIdentity(binding: Binding): string | null {
-  return binding.kind === 'plugin' && binding.pluginId && (binding.origin === 'configuration' || binding.origin === 'cache' && binding.pluginIdentityVerified === true)
+  if (binding.kind === 'plugin' && binding.pluginId && binding.dshProfile && binding.dshRowId) {
+    return JSON.stringify(['dsh-plugin', binding.instanceId, binding.projectId, binding.dshProfile, binding.dshRowId, binding.pluginId]);
+  }
+  return binding.kind === 'plugin' && binding.pluginId && (binding.origin === 'configuration' || binding.pluginIdentityVerified === true)
     ? `plugin:${binding.instanceId}:${binding.projectId ?? ''}:${binding.pluginId}` : null;
 }
 
@@ -139,7 +142,10 @@ export function entityStatus(entity: ResourceEntity): EntityStatus {
     return { label: '独立发现 / 未绑定', tone: 'unknown',
       reason: '独立磁盘发现，未绑定到客户端；格式异常候选仍可见，可在详情查看说明。客户端加载状态未知。' };
   }
-  return bindingStateSummary(entity.visibleBindings.length ? entity.visibleBindings : entity.bindings);
+  const visible = entity.visibleBindings;
+  const configured = visible.filter(binding => binding.origin === 'configuration');
+  const hasProfileOverride = configured.some(binding => binding.dshProfile && binding.dshRowId);
+  return bindingStateSummary(hasProfileOverride ? configured : visible);
 }
 
 export function deriveEntities(args: { bindings: Binding[]; findings: EntityFinding[]; policy: DisplayPolicy }): EntityCollection {

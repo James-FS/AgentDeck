@@ -293,6 +293,16 @@ export async function report(bindings: Binding[], diagnostics: string[]): Promis
             ? { mode: 'independent', reason: '识别到此 Skill 的配置覆盖或已验证的默认开关规则；不证明实际调用。' }
             : { mode: 'unknown', reason: '尚无独立开关或无开关机制的可靠证据；未找到配置不等于没有开关。' };
     }
+    if (!binding.provenance) {
+      const parent = binding.parentId ? byId.get(binding.parentId) : undefined;
+      if (parent?.provenance) binding.provenance = { ...parent.provenance };
+      else if (binding.sourceKind === 'builtin') binding.provenance = {
+        kind: 'builtin', path: binding.builtinSourcePath ?? binding.sourcePath, reason: '客户端管理的随包资源扫描入口。',
+      };
+      else if (binding.kind === 'skill' && (binding.sourceKind === 'user' || binding.sourceKind === 'repository')) binding.provenance = {
+        kind: 'local', path: binding.sourcePath, reason: '资源来自本地用户或项目目录，作者由可用元数据或用户标记提供。',
+      };
+    }
     const classification = binding.classification;
     if (!classification) continue;
     if (binding.configurationSourcePath && !binding.discoveryOnly) {
@@ -350,6 +360,8 @@ function attachProjectPluginComponents(bindings: Binding[], diagnostics: string[
   const original = [...bindings];
   let added = 0;
   for (const projectParent of original.filter(b => b.kind === 'plugin' && b.projectId && b.pluginId && b.origin === 'configuration')) {
+    if (original.some(b => b.kind === 'plugin' && b.projectId === projectParent.projectId && b.pluginId === projectParent.pluginId
+      && b.origin === 'filesystem' && b.pluginIdentityVerified === true)) continue;
     const caches = original.filter(b => b.kind === 'plugin' && b.projectId === null && b.pluginId === projectParent.pluginId
       && b.instanceId === projectParent.instanceId && b.origin === 'cache' && b.pluginIdentityVerified === true
       && (!projectParent.pluginVersion || projectParent.pluginVersion === b.pluginVersion));
@@ -485,6 +497,8 @@ export async function scanSkillRoot(args: {
   configurationEnabled?: boolean | null;
   cacheState?: Binding['cacheState'];
   location?: NonNullable<Binding['classification']>['location'];
+  maxDepth?: number;
+  flatMarkdown?: boolean;
 }): Promise<Binding[]> {
   const bindings: Binding[] = [];
   if (!(await existsDirectory(args.root))) return bindings;
@@ -501,7 +515,7 @@ export async function scanSkillRoot(args: {
       if (name.startsWith('.') || !(await isSafePathWithin(args.root, info))) continue;
       const manifest = await skillManifest(info);
       if (!manifest) {
-        if (depth < MAX_SKILL_DIRECTORY_DEPTH) await walk(info, depth + 1);
+        if (depth < (args.maxDepth ?? MAX_SKILL_DIRECTORY_DEPTH)) await walk(info, depth + 1);
         continue;
       }
       let metadata: SkillDisplayMetadata;
@@ -544,6 +558,23 @@ export async function scanSkillRoot(args: {
     }
   };
   await walk(args.root, 1);
+  if (args.flatMarkdown) {
+    for (const file of await directEntries(args.root, args.diagnostics, 'Skill Markdown files')) {
+      const staticallyNamed = /^[a-z0-9][a-z0-9-]*\.md$/i.test(path.basename(file));
+      if (!staticallyNamed || !(await isSafePathWithin(args.root, file)) || !(await existsRegularFile(file))) continue;
+      try {
+        const metadata = readSkillDisplayMetadata(await boundedRead(file, MAX_SKILL_BYTES));
+        if (!metadata.name || !metadata.description) continue;
+        const binding = baseBinding({ context: args.context, kind: 'skill', name: metadata.name, description: metadata.description,
+          sourcePath: file, nativeKey: path.resolve(file), identityPath: await canonicalPath(file), scope: args.scope,
+          sourceKind: args.sourceKind, origin: 'filesystem', skillRootPath, skillRootRealPath,
+          ...(args.projectId === undefined ? {} : { projectId: args.projectId }), ...(args.location ? { location: args.location } : {}),
+        });
+        binding.skillManifestPath = binding.sourcePath;
+        bindings.push(binding);
+      } catch { args.diagnostics.push(`Skill "${path.basename(file)}" 不可读或超限，已跳过。`); }
+    }
+  }
   if (visited >= MAX_SKILL_DIRECTORY_VISITS) args.diagnostics.push('Skill 分组目录扫描达到总目录数上限。');
   return bindings;
 }
@@ -552,6 +583,8 @@ export async function scanSingleSkill(args: {
   directory: string;
   context: ScanContext;
   parentId: string;
+  projectId?: string | null;
+  scope?: SkillScope;
   pluginId?: string;
   pluginVersion?: string;
   marketplace?: string;
@@ -574,12 +607,12 @@ export async function scanSingleSkill(args: {
     let skillRootRealPath: string;
     try { skillRootRealPath = await realpath(args.directory); } catch { return []; }
     return [baseBinding({
-      context: args.context, kind: 'skill', name: path.basename(args.directory), scope: 'native',
+      context: args.context, kind: 'skill', name: path.basename(args.directory), scope: args.scope ?? 'native',
       skillRootPath: path.resolve(args.directory), skillRootRealPath,
       ...(metadata.name ? { displayName: metadata.name } : {}),
       description: metadata.description ?? safeDescription('skill', path.basename(args.directory)),
       sourceKind: 'plugin', sourcePath: args.directory, nativeKey: path.resolve(args.directory),
-      identityPath: await canonicalPath(args.directory), parentId: args.parentId, projectId: null,
+      identityPath: await canonicalPath(args.directory), parentId: args.parentId, projectId: args.projectId ?? null,
       origin: args.origin ?? 'cache', ...(args.pluginId === undefined ? {} : { pluginId: args.pluginId }),
       ...(args.pluginVersion === undefined ? {} : { pluginVersion: args.pluginVersion }),
       ...(args.marketplace === undefined ? {} : { marketplace: args.marketplace }),

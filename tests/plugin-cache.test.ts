@@ -37,6 +37,40 @@ describe('plugin cache and project source integrity', () => {
       }
     }
   }
+  it('uses managed market and package evidence for Codex provenance and inventories portable project plugins', async () => {
+    const write = async (target: string, value: unknown) => {
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, typeof value === 'string' ? value : JSON.stringify(value));
+    };
+    const configRoot = path.join(home, '.codex');
+    const bundled = path.join(configRoot, '.tmp/bundled-marketplaces/openai-bundled');
+    const marketFile = path.join(bundled, '.agents/plugins/marketplace.json');
+    await write(marketFile, { name: 'openai-bundled', plugins: [{ name: 'bundled-helper', source: { source: 'local', path: './plugins/bundled-helper' } }] });
+    await write(path.join(bundled, 'plugins/bundled-helper/.codex-plugin/plugin.json'), { name: 'bundled-helper' });
+    for (const name of ['bundled-helper', 'old-or-spoofed']) {
+      const cached = path.join(configRoot, 'plugins/cache/openai-bundled', name, '0.1');
+      await write(path.join(cached, '.codex-plugin/plugin.json'), { name });
+      await write(path.join(cached, 'skills', name + '-skill', 'SKILL.md'), 'Skill body.');
+    }
+    await write(path.join(home, '.agents/plugins/marketplace.json'), { name: 'personal', plugins: [
+      { name: 'git-helper', source: { source: 'url', url: 'https://example.invalid/git-helper' } },
+    ] });
+    await write(path.join(configRoot, 'plugins/cache/personal/git-helper/0.1/plugin.json'), { name: 'git-helper' });
+    await write(path.join(projectRoot, '.agents/plugins/marketplace.json'), { name: 'project-tools', plugins: [{ name: 'portable-helper', source: './plugins/portable-helper' }] });
+    const portable = path.join(projectRoot, 'plugins/portable-helper');
+    await write(path.join(portable, 'plugin.json'), { name: 'portable-helper' });
+    await write(path.join(portable, 'skills/local-review/SKILL.md'), 'Project skill body.');
+    await write(path.join(portable, 'mcp.json'), { mcpServers: { 'portable-mcp': { command: 'fixture-only' } } });
+
+    const report = await scan('codex', true);
+    expect(report.bindings.find(item => item.name === 'bundled-helper' && item.origin === 'cache')?.provenance).toMatchObject({ kind: 'builtin', path: marketFile });
+    expect(report.bindings.find(item => item.name === 'bundled-helper-skill')?.provenance?.kind).toBe('builtin');
+    expect(report.bindings.find(item => item.name === 'old-or-spoofed')?.provenance?.kind).toBe('unknown');
+    expect(report.bindings.find(item => item.name === 'git-helper')?.provenance?.kind).toBe('third-party');
+    expect(report.bindings.find(item => item.name === 'portable-helper')).toMatchObject({ projectId: 'project-one', provenance: { kind: 'local' } });
+    expect(report.bindings.find(item => item.name === 'local-review')).toMatchObject({ projectId: 'project-one', provenance: { kind: 'local' } });
+    expect(report.bindings.find(item => item.name === 'portable-mcp')).toMatchObject({ projectId: 'project-one', provenance: { kind: 'local' } });
+  });
   it('indexes every Codex cache version with parent links and keeps unconfigured cache state unknown', async () => {
     const before = await fileTreeDigests(home);
     const report = await scan('codex');

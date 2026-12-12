@@ -47,7 +47,7 @@ test.describe.serial('interaction simplification: centered filters, fixed scans,
     await expect(page.getByRole('button', { name: '刷新当前页面数据', exact: true })).toBeVisible();
     await expect(page.locator('.panel-tools').getByRole('button', { name: '刷新当前页面数据' })).toHaveCount(0);
     await expect(page.getByTestId('library-help')).toBeVisible();
-    await expect(page.locator('.filter-row .el-select')).toHaveCount(4);
+    await expect(page.locator('.filter-row .el-select')).toHaveCount(3);
 
     // Register one project so the scope select offers it.
     await page.getByRole('button', { name: '项目空间', exact: true }).click();
@@ -99,22 +99,32 @@ test.describe.serial('interaction simplification: centered filters, fixed scans,
     await expect(page.locator('.active-filters')).toContainText('仅全局资源');
     await expect(page.getByTestId('independent-excluded')).toBeVisible();
 
-    // Specific project: project records plus user-global while "include global" is on.
-    await page.getByTestId('library-project-scope').click();
-    await page.getByRole('option', { name: '项目：Ctx Project', exact: true }).click();
+    // Each project has two explicit scope choices.
+    const selectScope = async (label: string) => {
+      await page.getByTestId('library-project-scope').click();
+      await page.getByRole('option', { name: label, exact: true }).click();
+    };
+    await selectScope('Ctx Project + 全局');
     await expect(rows.filter({ hasText: 'ctx-global' })).toBeVisible();
     await expect(rows.filter({ hasText: 'ctx-proj' })).toBeVisible();
-    await expect(page.getByTestId('include-global-switch')).toBeChecked();
-    await page.getByTestId('include-global-switch').uncheck();
+    await selectScope('仅 Ctx Project');
     await expect(rows.filter({ hasText: 'ctx-global' })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'ctx-proj' })).toBeVisible();
-    await expect(page.locator('.active-filters')).toContainText('不含全局资源');
-    await page.getByTestId('include-global-switch').check();
+    await expect(page.locator('.active-filters')).toContainText('仅 Ctx Project');
+    const search = page.getByLabel('搜索资源');
+    await search.fill('ctx-global');
+    await expect(page.getByTestId('library-result-count')).toHaveText('0 个结果');
+    await page.getByRole('button', { name: '包含全局资源', exact: true }).click();
+    await expect(rows.filter({ hasText: 'ctx-global' })).toBeVisible();
+    await expect(page.getByTestId('library-result-count')).toHaveText('1 个结果');
+    await search.clear();
 
     // The client filter combines on the same records and excludes independent sources
     // with an explicit recovery action that grants no binding.
-    await page.getByTestId('library-client-filter').click();
-    await page.getByRole('option', { name: /Codex Demo/ }).first().click();
+    const codexQuick = page.getByRole('group', { name: '客户端快捷切换' }).getByRole('button', { name: 'Codex', exact: true });
+    await codexQuick.click();
+    await expect(codexQuick).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('library-result-count')).toHaveText('Codex 已识别 · 2 个结果');
     await expect(rows.filter({ hasText: 'ctx-independent' })).toHaveCount(0);
     await expect(page.getByTestId('independent-excluded')).toBeVisible();
     await page.getByTestId('view-independent').click();
@@ -126,8 +136,7 @@ test.describe.serial('interaction simplification: centered filters, fixed scans,
     // selected client or project, no project scan attached, filters stay applied.
     await page.getByTestId('library-client-filter').click();
     await page.getByRole('option', { name: /Codex Demo/ }).first().click();
-    await page.getByTestId('library-project-scope').click();
-    await page.getByRole('option', { name: '项目：Ctx Project', exact: true }).click();
+    await selectScope('Ctx Project + 全局');
     await expect(page.locator('.active-filters')).toContainText('客户端：');
     await page.getByTestId('scan-clients').click();
     await expect(scanBodies.length).toBeGreaterThan(0);
@@ -137,7 +146,7 @@ test.describe.serial('interaction simplification: centered filters, fixed scans,
       expect(body.scanRegisteredProjects).toBe(false);
     }
     await expect(page.locator('.active-filters')).toContainText('客户端：');
-    await expect(page.getByTestId('library-project-scope')).toContainText('项目：Ctx Project');
+    await expect(page.getByTestId('library-project-scope')).toContainText('Ctx Project + 全局');
 
     // Records pages keep their own scope: the scan changes tab is renamed and shows
     // a pointer to sources instead of duplicating source management buttons.

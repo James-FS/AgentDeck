@@ -348,7 +348,7 @@ export const api = {
     return parsed.data;
   },
   async searchSkills(query: string, offset = 0, signal?: AbortSignal): Promise<SkillSearchResponse> {
-    const params = new URLSearchParams({ q: query, offset: String(offset) });
+    const params = new URLSearchParams({ q: query, offset: String(offset), indexed: '1' });
     const parsed = SkillSearchResponseSchema.safeParse(await request<unknown>(`${API}/skills/search?${params}`, { signal }));
     if (!parsed.success) throw new ApiFailure('服务返回的 Skill 搜索格式无效。', 200, 'INVALID_RESPONSE');
     return parsed.data;

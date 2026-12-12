@@ -1,19 +1,29 @@
-import { computed } from 'vue';
-import type { ResourceReference } from '@agentdeck/contracts';
+import { computed, type Ref } from 'vue';
+import { prepareResourceQuery, type Binding, type ResourceReference, type SkillSearchResponse } from '@agentdeck/contracts';
 import { deriveEntities, entityStatus, type EntityFinding, type ResourceEntity } from '../resource-entities';
-import { defaultDisplayPolicy, type DisplayPolicy } from '../resource-visibility';
+import { defaultDisplayPolicy, isCacheOnlyRecord, type DisplayPolicy } from '../resource-visibility';
+import { searchBinding, searchFinding, type ResourceSearchHit } from '../resource-search';
 import { useAppStore } from '../store';
 import { useUiStore } from '../ui-store';
 
-export function useResourceRows(options: { global?: boolean } = {}) {
+type SearchOptions = {
+  includeHidden: boolean;
+  result: { query: string; matches: SkillSearchResponse['matches'] } | null;
+};
+
+export function useResourceRows(options: { global?: boolean; search?: Readonly<Ref<SearchOptions>> } = {}) {
   const store = useAppStore();
   const ui = useUiStore();
   // Global consumers (overview stats) ignore the library's client/scope filters;
   // the library itself reads them from the UI store's browsing state.
   const globalScope = options.global === true;
-  const clientScoped = computed(() => globalScope
-    ? store.bindings
-    : store.bindings.filter(item => !ui.libraryInstanceId || item.instanceId === ui.libraryInstanceId));
+  const clientScoped = computed(() => {
+    if (globalScope) return store.bindings;
+    if (ui.libraryInstanceId) return store.bindings.filter(item => item.instanceId === ui.libraryInstanceId);
+    if (!ui.libraryAgentId) return store.bindings;
+    const instanceIds = new Set(store.instances.filter(instance => instance.agentId === ui.libraryAgentId).map(instance => instance.id));
+    return store.bindings.filter(item => instanceIds.has(item.instanceId));
+  });
   const scoped = computed(() => {
     if (globalScope) return clientScoped.value;
     // Project scope semantics: "all" keeps every record under the client filter;
@@ -31,9 +41,8 @@ export function useResourceRows(options: { global?: boolean } = {}) {
   const scopedById = computed(() => new Map(scoped.value.map(binding => [binding.id, binding])));
   // Independent sources stay unbound and therefore only appear in the
   // all-clients + all-scope library; any narrower context excludes them.
-  const independentExcluded = computed(() => !globalScope && (Boolean(ui.libraryInstanceId) || ui.libraryProjectScope !== 'all'));
-  const independentFindings = computed<EntityFinding[]>(() => {
-    if (independentExcluded.value) return [];
+  const independentExcluded = computed(() => !globalScope && (Boolean(ui.libraryInstanceId || ui.libraryAgentId) || ui.libraryProjectScope !== 'all'));
+  const allFindings = computed<EntityFinding[]>(() => {
     const findings: EntityFinding[] = [];
     for (const source of store.catalog?.skillSources ?? []) {
       for (const finding of source.report?.findings ?? []) {
@@ -45,25 +54,49 @@ export function useResourceRows(options: { global?: boolean } = {}) {
     }
     return findings;
   });
-  const policy = computed<DisplayPolicy>(() => store.resourcePreferences.display ?? defaultDisplayPolicy);
+  const independentFindings = computed(() => independentExcluded.value ? [] : allFindings.value);
+  const query = computed(() => prepareResourceQuery(globalScope ? '' : ui.searchText));
+  const childSkills = computed(() => {
+    const namesByParent = new Map<string, string[]>();
+    for (const binding of store.bindings) {
+      if (binding.kind !== 'skill' || !binding.parentId) continue;
+      const names = namesByParent.get(binding.parentId) ?? [];
+      names.push(binding.name);
+      if (binding.displayName && binding.displayName !== binding.name) names.push(binding.displayName);
+      namesByParent.set(binding.parentId, names);
+    }
+    return namesByParent;
+  });
+  const indexedHits = computed(() => {
+    const result = options.search?.value.result;
+    return new Map(result?.query === ui.searchText.trim() ? result?.matches.map(match => [match.key, match]) : []);
+  });
+  const includeHidden = computed(() => options.search?.value.includeHidden === true);
+  const allDisplay: DisplayPolicy = { showBuiltin: true, showCacheOnly: true };
+  const displayPreferences = computed(() => store.resourcePreferences.display ?? defaultDisplayPolicy);
+  const policy = computed<DisplayPolicy>(() => includeHidden.value ? allDisplay : ({
+    ...displayPreferences.value,
+    showBuiltin: displayPreferences.value.showBuiltin || !globalScope
+      && (ui.sourceFilter.includes('group:builtin') || ui.sourceFilter.includes('builtin')),
+  }));
   const collection = computed(() => deriveEntities({
     bindings: scoped.value, findings: independentFindings.value, policy: policy.value,
   }));
   // Full aggregation with both display switches on, used to map search hits onto
   // policy-hidden entities and to count what each switch would reveal.
   const unfilteredCollection = computed(() => deriveEntities({
-    bindings: scoped.value, findings: independentFindings.value, policy: { showBuiltin: true, showCacheOnly: true },
+    bindings: scoped.value, findings: independentFindings.value, policy: allDisplay,
   }));
   async function setDisplayPolicy(patch: Partial<DisplayPolicy>): Promise<void> {
     await store.mutatePreferences(current => ({ ...current, display: { ...(current.display ?? defaultDisplayPolicy), ...patch } }));
   }
   // Unique resources in the current context under the display policy, before search,
-  // favorites and ordinary filters. The same collection feeds type counts and pagination.
+  // favorites and ordinary filters.
   const entities = computed(() => collection.value.entities);
   const hiddenCounts = computed(() => {
     let builtin = 0;
     let cacheOnly = 0;
-    for (const entity of collection.value.entities) {
+    for (const entity of unfilteredCollection.value.entities) {
       // The two reasons can overlap on one entity (it then needs both switches);
       // each counter answers "what does enabling this switch reveal or still require".
       if (entity.builtin && !policy.value.showBuiltin) builtin += 1;
@@ -81,7 +114,6 @@ export function useResourceRows(options: { global?: boolean } = {}) {
       diagnostics: scoped.value.reduce((n, b) => n + b.diagnostics.length, 0) + store.instances.reduce((n, i) => n + i.diagnostics.length, 0),
     };
   });
-  const tabCounts = computed(() => ({ all: stats.value.all, skill: stats.value.skills, plugin: stats.value.plugins, mcp: stats.value.mcps }));
 
   function entityFavoriteRefs(entity: ResourceEntity): ResourceReference[] {
     return [
@@ -113,45 +145,88 @@ export function useResourceRows(options: { global?: boolean } = {}) {
 
   // Independent findings only answer the retained filters; the legacy scope/owner/
   // category/origin conditions left the runtime matching entirely.
-  function findingMatchesRecord(finding: EntityFinding, opts: { text: boolean }): boolean {
-    if (ui.sourceFilter.length && !ui.sourceFilter.includes('independent')) return false;
+  function findingMatchesFilters(finding: EntityFinding): boolean {
+    if (ui.sourceFilter.length && !ui.sourceFilter.includes('independent') && !ui.sourceFilter.includes('group:local')
+      && !(ui.sourceFilter.includes('authored') && store.resourcePreferences.authored?.some(ref =>
+        ref.kind === 'source' && ref.sourceId === finding.sourceId && ref.findingPath === finding.findingPath))) return false;
     if (ui.configurationFilter.length && !ui.configurationFilter.includes('unknown')) return false;
-    if (!opts.text) return true;
-    const contentHit = ui.contentFindingKeys.includes(`${finding.sourceId}\n${finding.findingPath}`);
-    const query = ui.searchText.trim().toLocaleLowerCase();
-    return !query || `${finding.name} ${finding.description ?? ''} ${finding.findingPath} ${finding.reason ?? ''}`.toLocaleLowerCase().includes(query) || contentHit;
+    return true;
   }
 
-  const recordFiltersActive = computed(() => Boolean(ui.configurationFilter.length || ui.sourceFilter.length || ui.searchText.trim()));
+  const recordFiltersActive = computed(() => Boolean(!globalScope && (ui.configurationFilter.length || ui.sourceFilter.length)));
+  const bindingHit = (binding: Binding) => searchBinding(query.value, binding, childSkills.value.get(binding.id) ?? [],
+    indexedHits.value.get(`binding:${binding.id}`));
 
-  const visible = computed<ResourceEntity[]>(() => entities.value.filter(entity => {
-    if (ui.kindFilter !== 'all' && entity.kind !== ui.kindFilter) return false;
-    if (ui.favoritesOnly && !isFavoriteEntity(entity)) return false;
+  function matchesFilters(entity: ResourceEntity): boolean {
+    if (!globalScope && ui.favoritesOnly && !isFavoriteEntity(entity)) return false;
     if (!recordFiltersActive.value) return true;
-    if (entity.visibleBindings.some(binding => ui.matchesRecord(binding))) return true;
-    if (entity.findings.some(finding => findingMatchesRecord(finding, { text: true }))) return true;
-    // Entities without any context-visible record still match through their findings only.
-    return false;
-  }));
+    return entity.visibleBindings.some(binding => ui.matchesRecordFilters(binding, scopedById.value))
+      || entity.findings.some(findingMatchesFilters);
+  }
+
+  function matchEntity(entity: ResourceEntity, ignoreFilters = false): ResourceSearchHit | null {
+    if (!ignoreFilters && !globalScope && ui.favoritesOnly && !isFavoriteEntity(entity)) return null;
+    let best: ResourceSearchHit | null = null;
+    for (const binding of entity.visibleBindings) {
+      if (!ignoreFilters && recordFiltersActive.value && !ui.matchesRecordFilters(binding, scopedById.value)) continue;
+      const hit = bindingHit(binding);
+      if (hit && (!best || hit.rank > best.rank)) best = hit;
+    }
+    for (const finding of entity.findings) {
+      if (!ignoreFilters && recordFiltersActive.value && !findingMatchesFilters(finding)) continue;
+      const hit = searchFinding(query.value, finding, indexedHits.value.get(`source:${finding.sourceId}:${finding.findingPath}`));
+      if (hit && (!best || hit.rank > best.rank)) best = hit;
+    }
+    return best;
+  }
+
+  const matched = computed(() => {
+    const hits = new Map<string, ResourceSearchHit>();
+    if (!query.value.literal) return { hits, rows: entities.value.filter(matchesFilters) };
+    const rows = entities.value.filter(entity => {
+      const hit = matchEntity(entity);
+      if (hit) hits.set(entity.key, hit);
+      return hit !== null;
+    });
+    rows.sort((left, right) => hits.get(right.key)!.rank - hits.get(left.key)!.rank);
+    return { hits, rows };
+  });
+  const matching = computed(() => matched.value.rows);
+  const searchHits = computed(() => matched.value.hits);
+  const visible = computed(() => matching.value.filter(entity => ui.kindFilter === 'all' || entity.kind === ui.kindFilter));
+  const tabCounts = computed(() => {
+    const counts = { all: matching.value.length, skill: 0, plugin: 0, mcp: 0 };
+    for (const entity of matching.value) counts[entity.kind] += 1;
+    return counts;
+  });
 
   const associatedBindingCount = computed(() => visible.value.reduce((total, entity) => total + entity.visibleBindings.length, 0));
 
-  // Hidden entities whose name/record text or content hits match the current search.
-  // Drives the explicit "include hidden resources" search entry; hidden records are
-  // never listed directly, only counted.
-  const hiddenSearchHitCount = computed(() => {
-    const query = ui.searchText.trim().toLocaleLowerCase();
-    if (!query && !ui.contentBindingIds.length && !ui.contentFindingKeys.length) return 0;
-    const visibleKeys = new Set(entities.value.map(entity => entity.key));
-    let count = 0;
+  const hiddenMatches = computed(() => {
+    const counts = { total: 0, builtin: 0, cacheOnly: 0 };
+    if (policy.value.showBuiltin && policy.value.showCacheOnly) return counts;
+    const visibleKeys = new Set(visible.value.map(entity => entity.key));
     for (const entity of unfilteredCollection.value.entities) {
-      if (visibleKeys.has(entity.key)) continue;
-      const textHit = query && (`${entity.name} ${entity.description}`.toLocaleLowerCase().includes(query)
-        || entity.bindings.some(binding => ui.matchesRecord(binding))
-        || entity.findings.some(finding => findingMatchesRecord(finding, { text: true })));
-      if (textHit) count += 1;
+      if (visibleKeys.has(entity.key) || ui.kindFilter !== 'all' && entity.kind !== ui.kindFilter) continue;
+      if (query.value.literal ? !matchEntity(entity) : !matchesFilters(entity)) continue;
+      const builtin = !policy.value.showBuiltin && entity.builtin;
+      const cacheOnly = !policy.value.showCacheOnly && entity.visibleBindings.some(binding =>
+        isCacheOnlyRecord(binding, scopedById.value) && ui.matchesRecordFilters(binding, scopedById.value)
+        && (!query.value.literal || bindingHit(binding) !== null));
+      if (builtin || cacheOnly) counts.total += 1;
+      if (builtin) counts.builtin += 1;
+      if (cacheOnly) counts.cacheOnly += 1;
     }
-    return count;
+    return counts;
+  });
+  const hiddenSearchHitCount = computed(() => ui.searchText.trim() ? hiddenMatches.value.total : 0);
+  const allEntities = computed(() => deriveEntities({ bindings: store.bindings, findings: allFindings.value, policy: allDisplay }).entities);
+  const filteredSearchHitCount = computed(() => {
+    if (!query.value.literal || !(recordFiltersActive.value || ui.favoritesOnly || ui.kindFilter !== 'all'
+      || independentExcluded.value)) return 0;
+    const inside = new Set(unfilteredCollection.value.entities.filter(entity =>
+      (ui.kindFilter === 'all' || entity.kind === ui.kindFilter) && matchEntity(entity)).map(entity => entity.key));
+    return allEntities.value.filter(entity => !inside.has(entity.key) && matchEntity(entity, true)).length;
   });
 
   function entityRepresentativeReference(entity: ResourceEntity): ResourceReference {
@@ -160,10 +235,34 @@ export function useResourceRows(options: { global?: boolean } = {}) {
       : { kind: 'source', sourceId: entity.findings[0]!.sourceId, findingPath: entity.findings[0]!.findingPath };
   }
 
+  function canMarkAuthored(entity: ResourceEntity): boolean {
+    return entity.kind !== 'mcp' && (entity.independentOnly || entity.visibleBindings.some(binding => binding.provenance?.kind === 'local'));
+  }
+
+  function isAuthoredEntity(entity: ResourceEntity): boolean {
+    const keys = new Set(entityFavoriteRefs(entity).map(reference => JSON.stringify(reference)));
+    return store.resourcePreferences.authored?.some(reference => keys.has(JSON.stringify(reference))) ?? false;
+  }
+
+  async function toggleAuthored(entity: ResourceEntity): Promise<void> {
+    const refs = entityFavoriteRefs(entity);
+    const keys = new Set(refs.map(reference => JSON.stringify(reference)));
+    const binding = entity.visibleBindings.find(item => item.provenance?.kind === 'local');
+    const finding = entity.findings[0];
+    const reference: ResourceReference | null = binding ? { kind: 'binding', bindingId: binding.id }
+      : finding ? { kind: 'source', sourceId: finding.sourceId, findingPath: finding.findingPath } : null;
+    if (!reference || !canMarkAuthored(entity)) return;
+    await store.mutatePreferences(current => {
+      const authored = current.authored ?? [];
+      const next = authored.filter(item => !keys.has(JSON.stringify(item)));
+      return { ...current, authored: next.length < authored.length ? next : [...authored, reference].slice(-500) };
+    });
+  }
+
   return {
-    scoped, scopedById, independentFindings, independentExcluded, policy, entities, visible, stats, tabCounts, hiddenCounts,
-    unfilteredCollection, setDisplayPolicy, hiddenSearchHitCount,
+    scoped, scopedById, independentFindings, independentExcluded, policy, displayPreferences, entities, visible, stats, tabCounts, hiddenCounts, hiddenMatches,
+    unfilteredCollection, setDisplayPolicy, hiddenSearchHitCount, filteredSearchHitCount, searchHits,
     associatedBindingCount, isFavoriteEntity, toggleEntityFavorite, entityFavoriteRefs,
-    entityRepresentativeReference, entityStatus, findingMatchesRecord,
+    entityRepresentativeReference, entityStatus, canMarkAuthored, isAuthoredEntity, toggleAuthored,
   };
 }

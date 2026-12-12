@@ -52,6 +52,26 @@ describe('DSH bundled provenance without running the client', () => {
   }
   const scan = () => deepSeekHarnessAdapter.scan({ instance: instance() });
 
+  it('follows profile bundle metadata, matches exact override IDs, and skips backup directories', async () => {
+    const web = path.join(profiles, 'web');
+    const base = path.join(profiles, 'node_modules/@deepseek-ai/dsh-base');
+    const patch = path.join(base, 'bundle-config.yml');
+    await file(path.join(web, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web', dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } }, dependencies: { 'external-tools': '^2.0.0' },
+    }));
+    await file(path.join(base, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-base', dsh: { bundle: { patch: './bundle-config.yml' } } }));
+    await file(patch, "- id: filesystem\n  name: '@deepseek-ai/dsh-skill-filesystem'\n");
+    await file(path.join(web, 'cordis.patch.yml'),
+      "- id: filesystem\n  disabled: true\n- id: alternate\n  name: '@deepseek-ai/dsh-skill-filesystem'\n  disabled: false\n- id: external\n  name: external-tools\n  disabled: false\n");
+    await file(path.join(profiles, 'desktop.backup-20000101/cordis.patch.yml'), '- id: old\n  name: backup-only\n');
+    const result = await scan();
+    expect(result.bindings.some(binding => binding.name === 'backup-only')).toBe(false);
+    expect(result.bindings.find(binding => binding.dshRowId === 'filesystem' && binding.origin === 'configuration'))
+      .toMatchObject({ name: '@deepseek-ai/dsh-skill-filesystem', provenance: { kind: 'builtin', path: patch }, enabled: false });
+    expect(result.bindings.find(binding => binding.dshRowId === 'alternate')?.provenance?.kind).toBe('unknown');
+    expect(result.bindings.find(binding => binding.dshRowId === 'external')?.provenance?.kind).toBe('third-party');
+  });
+
   it('inventories bundled resources while retaining separate installation paths and user sources, stays read-only', async () => {
     const before = await fileTreeDigests(directory);
     const report = await scan();

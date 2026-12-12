@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { createPinia, setActivePinia } from '../apps/web/node_modules/pinia/dist/pinia.mjs';
 import type { Binding, Catalog } from '../packages/contracts/src/index';
 import { droppedLegacyConditions, legacyScopeToProjectScope, savedFilterScope, useUiStore } from '../apps/web/src/ui-store';
@@ -49,6 +49,41 @@ function library() {
 
 beforeEach(() => { setActivePinia(createPinia()); });
 
+describe('library search', () => {
+  it('ranks split names before catalog and body hits and keeps excluded results distinct', () => {
+    const store = useAppStore();
+    const ui = useUiStore();
+    const search = ref({ includeHidden: false, result: { query: 'code review', matches: [
+      { key: 'binding:body', bindingId: 'body', name: 'body', snippet: 'Code review steps', rank: 1, field: 'body' as const },
+    ] } });
+    const rows = useResourceRows({ search });
+    store.setCatalog(catalogWith([
+      skill('body'),
+      skill('review-tools', { kind: 'plugin', marketplace: 'example-market' }),
+      skill('code-review', { parentId: 'review-tools' }),
+      skill('builtin-code-review', { sourceKind: 'builtin' }),
+      mcp('docs', { mcpTransport: 'http' }),
+    ]));
+    ui.searchText = 'code review';
+    expect(rows.visible.value.map(entity => entity.name)).toEqual(['code-review', 'review-tools', 'body']);
+    expect([...rows.searchHits.value.values()].map(hit => hit.label)).toEqual(expect.arrayContaining(['名称命中', '关联 Skill 命中', '正文命中']));
+    expect(rows.hiddenSearchHitCount.value).toBe(1);
+    ui.kindFilter = 'plugin';
+    expect(rows.filteredSearchHitCount.value).toBe(3);
+    expect(rows.hiddenSearchHitCount.value).toBe(0);
+    ui.kindFilter = 'all';
+    search.value.includeHidden = true;
+    expect(rows.visible.value.map(entity => entity.name)).toEqual(['code-review', 'builtin-code-review', 'review-tools', 'body']);
+    expect(store.resourcePreferences.display?.showBuiltin).toBeFalsy();
+    ui.searchText = 'example market';
+    expect(rows.visible.value.map(entity => entity.name)).toEqual(['review-tools']);
+    expect([...rows.searchHits.value.values()][0]?.label).toBe('插件市场命中');
+    ui.searchText = 'http';
+    expect(rows.visible.value.map(entity => entity.name)).toEqual(['docs']);
+    expect([...rows.searchHits.value.values()][0]?.label).toBe('MCP 类型命中');
+  });
+});
+
 describe('library project scope semantics', () => {
   it('keeps every record under all-scope and narrows reliably for global-only', () => {
     const { store, ui, visible } = library();
@@ -87,6 +122,29 @@ describe('library project scope semantics', () => {
     // One binding must satisfy both the client and the scope conditions.
     expect(visible.value).toEqual(['zcode-global', 'zcode-proj']);
   });
+
+  it('selects all Codex instances and keeps a scanned shared Skill in the counts', () => {
+    const { store, ui, rows, visible } = library();
+    const shared = skill('shared-skill', { instanceId: 'codex-a' });
+    shared.classification!.agentId = null;
+    shared.classification!.location!.rootPath = 'C:/fixture/.agents/skills';
+    const catalog = catalogWith([shared, mcp('codex-mcp', { instanceId: 'codex-b' }), skill('external', { instanceId: 'zcode' })]);
+    const instance = catalog.instances[0]!;
+    catalog.instances.push({ ...instance, id: 'codex-a', agentId: 'codex' }, { ...instance, id: 'codex-b', agentId: 'codex' });
+    store.setCatalog(catalog);
+    ui.selectLibraryAgent('codex');
+    expect(visible.value).toEqual(['shared-skill', 'codex-mcp']);
+    expect(rows.tabCounts.value).toEqual({ all: 2, skill: 1, plugin: 0, mcp: 1 });
+    ui.searchText = 'shared-skill';
+    expect(rows.tabCounts.value).toEqual({ all: 1, skill: 1, plugin: 0, mcp: 0 });
+    ui.kindFilter = 'mcp';
+    expect(visible.value).toEqual([]);
+    expect(rows.tabCounts.value.skill).toBe(1);
+    ui.searchText = '';
+    ui.selectLibraryInstance('codex-b');
+    expect(ui.libraryAgentId).toBe('');
+    expect(visible.value).toEqual(['codex-mcp']);
+  });
 });
 
 describe('independent sources stay unbound to library context', () => {
@@ -99,6 +157,8 @@ describe('independent sources stay unbound to library context', () => {
         findings: [{ logicalPath: 'C:/lib/probe', actualPath: 'C:/lib/probe', name: 'probe', description: '', status: 'recognized', reason: '' }] } }] } as unknown as Catalog;
     expect(rows.independentExcluded.value).toBe(false);
     expect(visible.value).toContain('probe');
+    ui.sourceFilter = ['group:local'];
+    expect(visible.value).toEqual(['global-skill', 'probe']);
     ui.libraryInstanceId = 'zcode';
     expect(rows.independentExcluded.value).toBe(true);
     expect(rows.independentFindings.value).toEqual([]);
@@ -111,6 +171,41 @@ describe('independent sources stay unbound to library context', () => {
     expect(ui.libraryProjectScope).toBe('all');
     expect(ui.sourceFilter).toEqual(['independent']);
     expect(visible.value).toContain('probe');
+    expect(visible.value).not.toContain('global-skill');
+  });
+});
+
+describe('library source groups', () => {
+  it('reveals an explicit built-in source selection without persisting that choice', () => {
+    const { store, ui, rows, visible } = library();
+    store.setCatalog(catalogWith([skill('built-in', { sourceKind: 'builtin' })]));
+    expect(rows.hiddenMatches.value.builtin).toBe(1);
+    ui.sourceFilter = ['group:builtin'];
+    expect(visible.value).toEqual(['built-in']);
+    expect(store.resourcePreferences.display?.showBuiltin).toBeFalsy();
+    ui.clearFilters();
+    expect(visible.value).toEqual([]);
+  });
+  it('uses provenance and plugin inheritance while preserving narrower saved conditions', () => {
+    const { store, ui, visible } = library();
+    store.setCatalog(catalogWith([
+      skill('official', { kind: 'plugin', sourceKind: 'plugin', provenance: { kind: 'official', path: 'market.json', reason: 'fixture' } }),
+      skill('official-child', { sourceKind: 'plugin', parentId: 'official' }),
+      skill('third-party', { provenance: { kind: 'third-party', path: 'install.json', reason: 'fixture' } }),
+      skill('unknown', { sourceKind: 'plugin' }),
+      skill('user-skill'),
+      projectSkill('project-skill', 'proj-1', { sourceKind: 'repository' }),
+    ]));
+    ui.sourceFilter = ['group:official'];
+    expect(visible.value).toEqual(['official', 'official-child']);
+    ui.sourceFilter = ['group:third-party'];
+    expect(visible.value).toEqual(['third-party']);
+    ui.sourceFilter = ['group:unknown'];
+    expect(visible.value).toEqual(['unknown']);
+    ui.sourceFilter = ['group:local'];
+    expect(visible.value).toEqual(['user-skill', 'project-skill']);
+    ui.sourceFilter = ['repository'];
+    expect(visible.value).toEqual(['project-skill']);
   });
 });
 
@@ -144,12 +239,7 @@ describe('filter state actions', () => {
     expect(ui.libraryInstanceId).toBe('');
     ui.removeFilterChip('projectScope', 'proj-1');
     expect(ui.libraryProjectScope).toBe('all');
-    ui.libraryProjectScope = 'project';
-    ui.libraryProjectId = 'proj-1';
-    ui.libraryIncludeGlobal = false;
-    ui.removeFilterChip('includeGlobal', 'off');
     expect(ui.libraryIncludeGlobal).toBe(true);
-    expect(ui.libraryProjectScope).toBe('project');
   });
 
   it('maps old and new saved filter contexts without hidden conditions', () => {

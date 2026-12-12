@@ -102,6 +102,27 @@ describe('local API with actual network peers and isolated configuration', () =>
     expect((await call('POST', '/api/v1/session/bootstrap', { ticket }, false)).status).toBe(401);
   });
 
+  it('opens, searches and checks a Harness flat Skill from the shared user root', async () => {
+    const root = path.join(home, '.agents/skills');
+    const file = path.join(root, 'flat-harness.md');
+    await mkdir(root, { recursive: true });
+    await writeFile(file, '---\nname: flat-harness\ndescription: Flat Skill fixture.\n---\nUnique flat Harness content.');
+    const instance = await call<AgentInstance>('POST', '/api/v1/instances', { agentId: 'deepseek-harness', configRoot: path.join(home, '.dsh') });
+    const catalog = await call<Catalog>('POST', '/api/v1/scans', { instanceId: instance.body.id });
+    const skill = catalog.body.bindings.find(binding => binding.name === 'flat-harness')!;
+    expect(skill).toMatchObject({ skillManifestPath: file, dshSkillRank: 500, provenance: { kind: 'local' } });
+    expect(catalog.body.instances.find(item => item.id === instance.body.id)?.inventoryScan?.roots).toContain(root);
+    const details = await call('GET', '/api/v1/skills/details?bindingId=' + skill.id);
+    expect(details.body).toMatchObject({ body: 'Unique flat Harness content.', supports: [], formatStatus: 'valid' });
+    const search = await call('GET', '/api/v1/skills/search?q=unique%20flat%20harness');
+    expect(search.body.matches).toEqual(expect.arrayContaining([expect.objectContaining({ bindingId: skill.id })]));
+    const availability = await call('GET', '/api/v1/skills/availability?instanceId=' + instance.body.id);
+    expect(availability.body.bindings).toMatchObject({ [skill.id]: { disk: 'present', format: 'valid' } });
+    const prefs = { favorites: [], savedFilters: [], authored: [{ kind: 'binding', bindingId: skill.id }] };
+    expect((await call('PUT', '/api/v1/resource-preferences', prefs)).status).toBe(200);
+    expect((await call('GET', '/api/v1/resource-preferences')).body).toMatchObject(prefs);
+  });
+
   it('serves details and full-text search only for registered, scanned Skills', async () => {
     const skillRoot = path.join(directory, 'independent-skills', 'long-description');
     await mkdir(skillRoot, { recursive: true });
@@ -332,6 +353,16 @@ describe('local API with actual network peers and isolated configuration', () =>
     expect(openedDirectories).toHaveLength(2);
   });
 
+  it('rejects reads and writes when saved preferences are corrupt', async () => {
+    const store = createStore(path.join(directory, 'data'));
+    try {
+      store.setMetadata('resourcePreferences', '{');
+      expect((await call('GET', '/api/v1/resource-preferences')).status).toBe(500);
+      expect((await call('PUT', '/api/v1/resource-preferences', { favorites: [], savedFilters: [] })).status).toBe(500);
+      expect(store.getMetadata('resourcePreferences')).toBe('{');
+    } finally { store.close(); }
+  });
+
   it('persists preferences across a service restart and migrates older saved filters without a favorites flag', async () => {
     const prefs = { favorites: [{ kind: 'binding', bindingId: 'binding_stable' }], savedFilters: [{ id: 'saved-filter', name: 'Saved', filters: {
       kind: 'all', search: '', scope: [], owner: [], category: [], source: [], configuration: [], origin: 'all', instanceId: null, projectId: null, favoritesOnly: true,
@@ -388,6 +419,24 @@ describe('local API with actual network peers and isolated configuration', () =>
     const second = await call('GET', `/api/v1/skills/search?q=PAGED_LATE_NEEDLE_552&offset=${first.body.nextOffset}`);
     expect(second.body.matches).toHaveLength(1);
     expect(second.body).toMatchObject({ totalCandidates: 31, examined: 1, truncated: false, nextOffset: null });
+
+    const search = (query: string) => call('GET', `/api/v1/skills/search?indexed=1&q=${encodeURIComponent(query)}`);
+    const indexed = await search('paged late needle 552');
+    expect(indexed.body).toMatchObject({ indexed: true, examined: 31, nextOffset: null, failures: 0,
+      matches: [{ name: 'skill-30', field: 'body', snippet: 'PAGED_LATE_NEEDLE_552' }] });
+    const manifest = path.join(root, 'skill-30', 'SKILL.md');
+    await writeFile(manifest, '---\nname: Skill Thirty\ndescription: freshly indexed.\n---\nNEW_INDEX_TOKEN_493');
+    expect((await call('POST', '/api/v1/projects', { rootPath: root })).status).toBe(201);
+    expect((await search('paged late needle 552')).body.matches).toHaveLength(1);
+    await writeFile(path.join(root, 'skill-01', 'SKILL.md'), '---\nname: other-skill\ndescription: other.\n---\nSkill Thirty');
+    expect((await call('POST', `/api/v1/skill-sources/${registration.body.id}/scan`)).status).toBe(200);
+    expect((await search('skill thirty')).body.matches).toMatchObject([
+      { name: 'Skill Thirty', field: 'name' }, { name: 'other-skill', field: 'body' },
+    ]);
+    expect((await search('paged late needle 552')).body.matches).toHaveLength(0);
+    expect((await search('new index token')).body.matches).toMatchObject([{ name: 'Skill Thirty', field: 'body' }]);
+    expect((await call('DELETE', `/api/v1/skill-sources/${registration.body.id}`)).status).toBe(204);
+    expect((await search('new index token')).body).toMatchObject({ totalCandidates: 0, matches: [] });
   });
 
   it('reports independent candidates as unbound and rechecks their current format and disk presence', async () => {
@@ -424,6 +473,8 @@ describe('local API with actual network peers and isolated configuration', () =>
     expect(detail.status).toBe(403);
     const search = await call('GET', '/api/v1/skills/search?q=PRIVATE_SOURCE_JUNCTION_184');
     expect(search.body.matches).toHaveLength(0);
+    const indexed = await call('GET', '/api/v1/skills/search?indexed=1&q=PRIVATE_SOURCE_JUNCTION_184');
+    expect(indexed.body).toMatchObject({ failures: 1, matches: [] });
     const availability = await call('GET', `/api/v1/skills/availability?instanceId=${encodeURIComponent(instance.id)}`);
     expect(availability.body.independent.find((item: { sourceId: string }) => item.sourceId === source.body.id))
       .toMatchObject({ status: 'unreadable', bound: false });

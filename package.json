@@ -4,25 +4,31 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.22.0",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"pnpm --filter @agentdeck/server dev\" \"pnpm --filter @agentdeck/web dev\"",
     "typecheck": "tsc -b --pretty false && pnpm --filter @agentdeck/web typecheck",
     "build": "pnpm -r --if-present build",
+    "desktop:verify": "pnpm --filter @agentdeck/web build && tsup --config apps/desktop/tsup.config.ts && node apps/desktop/verify-packaging.mjs",
+    "desktop:make": "pnpm run desktop:verify --installer",
     "start": "node apps/server/dist/index.js",
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "@types/node": "24.7.0",
     "concurrently": "9.2.1",
     "eslint": "9.36.0",
-    "@playwright/test": "1.56.1",
-    "typescript-eslint": "8.44.1",
-    "tsx": "4.20.6",
+    "eslint-plugin-vue": "^10.12.0",
     "tsup": "8.5.0",
+    "tsx": "4.20.6",
     "typescript": "5.9.2",
-    "vitest": "3.2.4"
+    "typescript-eslint": "8.44.1",
+    "vitest": "3.2.4",
+    "vue-eslint-parser": "^10.4.1"
   }
 }

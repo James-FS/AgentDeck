@@ -2,6 +2,7 @@ import TOML from '@iarna/toml';
 import { editCodexEnabled, type CodexToggleTarget } from '@agentdeck/change-engine';
 import type { AgentAdapter, AgentInstance, Binding, ScanContext, ScanReport } from '@agentdeck/contracts';
 import path from 'node:path';
+import { readCodexMarketplaces, readCodexPackage, type CodexMarketEntry, type CodexPackage } from './codex-marketplaces.js';
 import { readCodexSkillOverrides } from './codex-skill-state.js';
 import {
   baseBinding, declaredPath, directDirectories, expandPath, existsDirectory, existsRegularFile, findExecutable,
@@ -103,6 +104,7 @@ const MAX_PLUGIN_MCP_SERVERS = 200;
 async function scanCodexPluginCache(args: {
   context: ScanContext;
   configuration: Map<string, PluginConfiguration>;
+  markets: Map<string, CodexMarketEntry>;
   bindings: Binding[];
   diagnostics: string[];
 }): Promise<Set<string>> {
@@ -134,11 +136,9 @@ async function scanCodexPluginCache(args: {
           return represented;
         }
         if (!(await isSafePathWithin(configRoot, versionDir))) continue;
-        const manifestPath = path.join(versionDir, '.codex-plugin', 'plugin.json');
-        if (!(await isSafePathWithin(configRoot, manifestPath)) || !(await existsRegularFile(manifestPath))) continue;
-        const parsed = await safeMcpFile<unknown>(manifestPath, args.diagnostics, 'Codex cached plugin manifest');
-        const manifest = object(parsed);
-        if (!manifest) continue;
+        const pkg = await readCodexPackage(configRoot, versionDir, args.diagnostics);
+        if (!pkg) continue;
+        const { manifestPath, manifest } = pkg;
         const identity = `${directoryName}@${marketplace}`;
         const manifestName = typeof manifest.name === 'string' ? manifest.name : null;
         const nameMismatch = manifestName !== null && manifestName !== directoryName;
@@ -174,81 +174,175 @@ async function scanCodexPluginCache(args: {
         args.bindings.push(parent);
         if (!nameMismatch) represented.add(identity);
 
-        let skillDeclarations: string[] = ['./skills'];
-        if (typeof manifest.skills === 'string') skillDeclarations = [manifest.skills];
-        else if (Array.isArray(manifest.skills)) skillDeclarations = manifest.skills.filter((value): value is string => typeof value === 'string').slice(0, 20);
-        else if (manifest.skills !== undefined) args.diagnostics.push('Codex 插件 Skills 声明结构不受支持。');
-        const seenSkillRoots = new Set<string>();
-        for (const declaration of skillDeclarations) {
-          const skillRoot = declaredPath(versionDir, declaration);
-          if (!skillRoot) {
-            args.diagnostics.push('Codex 插件 Skill 声明越界或不是包内相对路径。');
-            continue;
-          }
-          if (seenSkillRoots.has(skillRoot)) continue;
-          seenSkillRoots.add(skillRoot);
-          if (!(await isSafePathWithin(configRoot, skillRoot))) {
-            if (await existsDirectory(skillRoot)) args.diagnostics.push('Codex 插件 Skill 声明跨越符号链接或 junction，已跳过。');
-            continue;
-          }
-          const metadata = {
-            context: args.context, parentId: parent.id, pluginId: identity, pluginVersion: version,
-            marketplace, ...(config ? { configurationSourcePath: config.sourcePath, configurationKey: config.key } : {}),
-            configurationEnabled: config?.enabled ?? null, diagnostics: args.diagnostics,
-          };
-          if (await existsRegularFile(path.join(skillRoot, 'SKILL.md')) || await existsRegularFile(path.join(skillRoot, 'skill.md'))) {
-            args.bindings.push(...await scanSingleSkill({ directory: skillRoot, ...metadata }));
-          } else {
-            const children = await scanSkillRoot({
-              root: skillRoot, context: args.context, scope: 'native', sourceKind: 'plugin', parentId: parent.id,
-              projectId: null, origin: 'cache', pluginId: identity, pluginVersion: version, marketplace,
-              ...(config ? { configurationSourcePath: config.sourcePath, configurationKey: config.key } : {}),
-              configurationEnabled: config?.enabled ?? null, cacheState: 'present', diagnostics: args.diagnostics,
-            });
-            args.bindings.push(...children.slice(0, MAX_PLUGIN_SKILLS));
-            if (children.length > MAX_PLUGIN_SKILLS) args.diagnostics.push('某个 Codex 插件 Skills 根超过子项上限。');
-          }
-        }
-
-        const declaredMcp = manifest.mcpServers ?? manifest.mcp_servers;
-        let mcpSource = manifestPath;
-        let serverValues: unknown = declaredMcp;
-        if (typeof declaredMcp === 'string') {
-          const mcpPath = declaredPath(versionDir, declaredMcp);
-          if (!mcpPath) {
-            args.diagnostics.push('Codex 插件 MCP 声明越界或不是包内相对路径。');
-            serverValues = null;
-          } else if (!(await isSafePathWithin(configRoot, mcpPath))) {
-            if (await existsRegularFile(mcpPath)) args.diagnostics.push('Codex 插件 MCP 声明跨越符号链接或 junction，已跳过。');
-            serverValues = null;
-          } else {
-            mcpSource = mcpPath;
-            const parsedMcp = await safeMcpFile<unknown>(mcpPath, args.diagnostics, 'Codex cached plugin MCP manifest');
-            const mcpObject = object(parsedMcp);
-            serverValues = mcpObject?.mcpServers ?? mcpObject?.mcp_servers ?? mcpObject;
-          }
-        }
-        const servers = object(serverValues);
-        if (servers) {
-          for (const [serverName, rawServer] of Object.entries(servers).slice(0, MAX_PLUGIN_MCP_SERVERS)) {
-            const state = pluginChildState(config?.enabled ?? null, rawServer);
-            args.bindings.push(baseBinding({
-              context: args.context, kind: 'mcp', name: serverName, scope: 'native', sourceKind: 'plugin',
-              sourcePath: mcpSource, projectId: null, nativeKey: `cache:${marketplace}/${directoryName}/${version}.mcpServers.${serverName}`,
-              parentId: parent.id, enabled: state.enabled, origin: 'cache', pluginId: identity, pluginVersion: version, marketplace,
-              ...(config ? { configurationSourcePath: config.sourcePath, configurationKey: config.key, configurationEnabled: config.enabled } : { configurationEnabled: null }),
-              mcpTransport: mcpTransport(rawServer), mcpConfig: object(rawServer),
-              cacheState: 'present',
-              diagnostics: state.diagnostics,
-              readOnlyReason: '插件缓存附带的 MCP 不能独立修改。',
-            }));
-          }
-          if (Object.keys(servers).length > MAX_PLUGIN_MCP_SERVERS) args.diagnostics.push('某个 Codex 插件 MCP 清单超过子项上限。');
-        }
+        const provenance = parent.pluginIdentityVerified ? args.markets.get(identity)?.provenance : undefined;
+        if (provenance) setPluginProvenance(parent, provenance);
+        else parent.provenance = { kind: 'unknown', path: manifestPath, reason: '缓存包缺少可核对的市场来源。' };
+        await scanCodexPluginComponents(args.context, configRoot, pkg, parent, config, args.bindings, args.diagnostics);
       }
     }
   }
   return represented;
+}
+
+function setPluginProvenance(binding: Binding, provenance: NonNullable<Binding['provenance']>) {
+  binding.provenance = { ...provenance };
+  if (provenance.kind === 'builtin') {
+    binding.sourceKind = 'builtin';
+    binding.builtinSourcePath = provenance.path;
+  }
+}
+
+async function scanCodexPluginComponents(context: ScanContext, boundary: string, pkg: CodexPackage, parent: Binding,
+  config: PluginConfiguration | undefined, bindings: Binding[], diagnostics: string[]) {
+  const { directory, manifest, manifestPath, portable } = pkg;
+  const overlay = object(object(manifest.extensions)?.['com.openai']);
+  const declarations = portable ? './skills' : manifest.skills ?? './skills';
+  const skillPaths = typeof declarations === 'string' ? [declarations]
+    : Array.isArray(declarations) ? declarations.filter((value): value is string => typeof value === 'string').slice(0, 20) : [];
+  if (!skillPaths.length && declarations !== undefined && !Array.isArray(declarations)) diagnostics.push('Codex 插件 Skills 声明结构不受支持。');
+  const metadata = {
+    context, parentId: parent.id, projectId: parent.projectId,
+    ...(parent.pluginId ? { pluginId: parent.pluginId } : {}),
+    ...(parent.pluginVersion ? { pluginVersion: parent.pluginVersion } : {}),
+    ...(parent.marketplace ? { marketplace: parent.marketplace } : {}),
+    ...(config ? { configurationSourcePath: config.sourcePath, configurationKey: config.key } : {}),
+    configurationEnabled: config?.enabled ?? null, origin: parent.origin ?? 'filesystem', cacheState: parent.cacheState ?? 'unknown', diagnostics,
+  };
+  const seenSkillRoots = new Set<string>();
+  for (const declaration of skillPaths) {
+    const skillRoot = declaredPath(directory, declaration);
+    if (!skillRoot) { diagnostics.push('Codex 插件 Skill 声明越界或不是包内相对路径。'); continue; }
+    if (seenSkillRoots.has(skillRoot)) continue;
+    seenSkillRoots.add(skillRoot);
+    if (!(await isSafePathWithin(boundary, skillRoot))) {
+      if (await existsDirectory(skillRoot)) diagnostics.push('Codex 插件 Skill 声明跨越符号链接或 junction，已跳过。');
+      continue;
+    }
+    if (await existsRegularFile(path.join(skillRoot, 'SKILL.md')) || await existsRegularFile(path.join(skillRoot, 'skill.md'))) {
+      bindings.push(...await scanSingleSkill({ directory: skillRoot, scope: parent.scope, ...metadata }));
+    } else {
+      const children = await scanSkillRoot({ root: skillRoot, scope: parent.scope, sourceKind: 'plugin', ...metadata });
+      bindings.push(...children.slice(0, MAX_PLUGIN_SKILLS));
+      if (children.length > MAX_PLUGIN_SKILLS) diagnostics.push('某个 Codex 插件 Skills 根超过子项上限。');
+    }
+  }
+
+  const defaultMcp = portable ? './mcp.json' : './.mcp.json';
+  const declaredMcp = overlay?.mcpServers ?? manifest.mcpServers ?? manifest.mcp_servers
+    ?? (await existsRegularFile(path.join(directory, defaultMcp)) ? defaultMcp : undefined);
+  let mcpSource = manifestPath;
+  let serverValues: unknown = declaredMcp;
+  if (typeof declaredMcp === 'string') {
+    const mcpPath = declaredPath(directory, declaredMcp);
+    serverValues = null;
+    if (!mcpPath) diagnostics.push('Codex 插件 MCP 声明越界或不是包内相对路径。');
+    else if (!(await isSafePathWithin(boundary, mcpPath))) {
+      if (await existsRegularFile(mcpPath)) diagnostics.push('Codex 插件 MCP 声明跨越符号链接或 junction，已跳过。');
+    } else {
+      mcpSource = mcpPath;
+      const mcpObject = object(await safeMcpFile(mcpPath, diagnostics, 'Codex 插件 MCP 清单'));
+      serverValues = mcpObject?.mcpServers ?? mcpObject?.mcp_servers ?? mcpObject;
+    }
+  }
+  const servers = object(serverValues);
+  if (!servers) return;
+  for (const [serverName, rawServer] of Object.entries(servers).slice(0, MAX_PLUGIN_MCP_SERVERS)) {
+    const state = pluginChildState(config?.enabled ?? null, rawServer);
+    bindings.push(baseBinding({
+      ...metadata, kind: 'mcp', name: serverName, scope: parent.scope, sourceKind: 'plugin',
+      sourcePath: mcpSource, nativeKey: parent.nativeKey + '.mcpServers.' + serverName,
+      enabled: state.enabled, mcpTransport: mcpTransport(rawServer), mcpConfig: object(rawServer), diagnostics: state.diagnostics,
+      readOnlyReason: '插件附带的 MCP 保持只读。',
+    }));
+  }
+  if (Object.keys(servers).length > MAX_PLUGIN_MCP_SERVERS) diagnostics.push('某个 Codex 插件 MCP 清单超过子项上限。');
+}
+
+async function addCodexMarketPackages(context: ScanContext, markets: Map<string, CodexMarketEntry>,
+  configuration: Map<string, PluginConfiguration>, bindings: Binding[], diagnostics: string[], projectId: string | null) {
+  const directories = new Set<string>();
+  for (const [identity, entry] of markets) {
+    const pkg = entry.pkg;
+    if (!pkg) continue;
+    directories.add(pkg.directory);
+    const config = configuration.get(identity);
+    const parent = baseBinding({
+      context, kind: 'plugin', name: entry.name, scope: projectId ? 'project' : 'native', sourceKind: 'plugin',
+      projectId, sourcePath: pkg.manifestPath, nativeKey: 'market:' + identity, origin: 'filesystem',
+      pluginId: identity, marketplace: entry.marketplace, pluginIdentityVerified: true, enabled: config?.enabled ?? null,
+      ...(config ? { configurationSourcePath: config.sourcePath, configurationKey: config.key, configurationEnabled: config.enabled } : {}),
+      readOnlyReason: '市场源代码只读。',
+    });
+    setPluginProvenance(parent, entry.provenance);
+    if (!config) parent.configurationStateReason = '已找到市场源文件，当前没有对应的静态启用配置。';
+    bindings.push(parent);
+    await scanCodexPluginComponents(context, pkg.directory, pkg, parent, config, bindings, diagnostics);
+  }
+  return directories;
+}
+
+async function scanCodexProject(context: ScanContext, bindings: Binding[], diagnostics: string[], inspectedRoots: Set<string>,
+  globalProvenance: Map<string, NonNullable<Binding['provenance']>>) {
+  const project = context.project;
+  if (!project) return;
+  for (const root of [
+    { directory: path.join(project.rootPath, '.agents', 'skills'), publicRoot: true },
+    { directory: path.join(project.rootPath, '.codex', 'skills'), publicRoot: false },
+  ]) {
+    if (!(await isSafePathWithin(project.rootPath, root.directory))) {
+      if (await existsDirectory(root.directory)) diagnostics.push('Codex 项目 Skill 根目录跨越符号链接或 junction，已跳过。');
+      continue;
+    }
+    inspectedRoots.add(root.directory);
+    bindings.push(...await scanSkillRoot({ root: root.directory, context, scope: 'project', sourceKind: 'repository',
+      projectId: project.id, origin: 'filesystem', diagnostics,
+      ...(root.publicRoot ? { location: { category: 'project', rootPath: root.directory, evidencePath: root.directory,
+        reason: '适配器扫描的项目 .agents/skills 共享目录。' } } : {}),
+    }));
+  }
+  const projectConfigPath = path.join(project.rootPath, '.codex', 'config.toml');
+  const projectConfigPathSafe = !(await existsRegularFile(projectConfigPath)) || await isSafePathWithin(project.rootPath, projectConfigPath);
+  if (!projectConfigPathSafe) {
+    diagnostics.push('Codex 项目 config.toml 跨越符号链接或 junction，已跳过。');
+  } else {
+    const projectParsed = await safeTomlFile(projectConfigPath, diagnostics, 'Codex project config.toml', (text) => {
+      if (/\r(?!\n)/.test(text)) throw new Error('unsupported-line-ending');
+      return TOML.parse(text.replace(/\r\n/g, '\n')) as Record<string, unknown>;
+    });
+    const projectConfig = projectParsed.value;
+    const projectMarkets = await readCodexMarketplaces(context, projectConfig, diagnostics, true, inspectedRoots);
+    await addCodexMarketPackages(context, projectMarkets, codexPluginConfigurations(projectConfig, projectConfigPath), bindings, diagnostics, project.id);
+    if (projectConfig) {
+      await readCodexSkillOverrides(bindings, projectConfig, projectConfigPath, project.id);
+      const projectServers = object(projectConfig.mcp_servers);
+      if (projectServers) {
+        for (const [serverName, raw] of Object.entries(projectServers)) {
+          const server = object(raw);
+          const enabled = server && server.enabled === undefined ? true : typeof server?.enabled === 'boolean' ? server.enabled : null;
+          const notes = server?.enabled === undefined ? ['Codex 将缺失的 enabled 字段默认视为启用。'] : [];
+          bindings.push(baseBinding({
+            context, kind: 'mcp', name: serverName, scope: 'project', sourceKind: 'repository',
+            sourcePath: projectConfigPath, projectId: project.id, nativeKey: `mcp_servers.${serverName}`, enabled,
+            origin: 'configuration', configurationSourcePath: projectConfigPath,
+            configurationKey: `mcp_servers.${serverName}`, configurationEnabled: enabled,
+            mcpTransport: mcpTransport(server), mcpConfig: server,
+            diagnostics: notes, readOnlyReason: '项目级 Codex MCP 配置在本轮为只读。',
+          }));
+        }
+      }
+      const projectPlugins = object(projectConfig.plugins);
+      if (projectPlugins) addConfiguredCodexPlugins({
+        context, sourcePath: projectConfigPath, plugins: projectPlugins, bindings,
+        sourceKind: 'repository', scope: 'project', projectId: project.id,
+      });
+    }
+    for (const binding of bindings) {
+      if (binding.projectId !== project.id || binding.kind !== 'plugin' || binding.origin !== 'configuration' || !binding.pluginId) continue;
+      const source = projectMarkets.get(binding.pluginId)?.provenance ?? globalProvenance.get(binding.pluginId);
+      if (source) setPluginProvenance(binding, source);
+      else binding.provenance = { kind: 'unknown', path: binding.sourcePath, reason: '配置引用缺少可核对的市场来源。' };
+    }
+  }
 }
 
 export const codexAdapter: AgentAdapter = {
@@ -269,9 +363,22 @@ export const codexAdapter: AgentAdapter = {
     return [found];
   },
   async scan(context: ScanContext): Promise<ScanReport> {
-    const { instance: agent, project } = context;
+    const { instance: agent } = context;
     const bindings: Binding[] = [];
     const diagnostics: string[] = [];
+    const inspectedRoots = new Set<string>();
+    if (context.globalScan && context.project) {
+      const globalBindings = structuredClone(context.globalScan.bindings);
+      const provenance = new Map<string, NonNullable<Binding['provenance']>>();
+      for (const binding of globalBindings) {
+        if (binding.kind === 'plugin' && binding.pluginId && binding.provenance && binding.provenance.kind !== 'unknown') {
+          provenance.set(binding.pluginId, binding.provenance);
+        }
+      }
+      await scanCodexProject(context, globalBindings, diagnostics, inspectedRoots, provenance);
+      return { ...await report(globalBindings, diagnostics), roots: [...(context.globalScan.roots ?? []), ...inspectedRoots] };
+    }
+    if (await existsDirectory(agent.configRoot)) inspectedRoots.add(agent.configRoot);
     const configPath = path.join(agent.configRoot, 'config.toml');
     const configPathSafe = !(await existsRegularFile(configPath)) || await isSafePathWithin(agent.configRoot, configPath);
     if (!configPathSafe) {
@@ -283,6 +390,7 @@ export const codexAdapter: AgentAdapter = {
     }) : { value: null, text: null };
     const config = parsed.value;
     const pluginConfigurations = codexPluginConfigurations(config, configPath);
+    const markets = await readCodexMarketplaces(context, config, diagnostics, false, inspectedRoots);
 
     if (config) {
       const standalone = object(config.mcp_servers);
@@ -317,7 +425,7 @@ export const codexAdapter: AgentAdapter = {
         }
       }
       const plugins = object(config.plugins);
-      const cacheIdentities = await scanCodexPluginCache({ context, configuration: pluginConfigurations, bindings, diagnostics });
+      const cacheIdentities = await scanCodexPluginCache({ context, configuration: pluginConfigurations, markets, bindings, diagnostics });
       if (plugins) {
         const configOnly = Object.fromEntries(Object.entries(plugins).filter(([identity, raw]) =>
           !cacheIdentities.has(identity) || Boolean(object(raw)?.mcp_servers),
@@ -327,90 +435,66 @@ export const codexAdapter: AgentAdapter = {
         });
       }
     } else {
-      await scanCodexPluginCache({ context, configuration: pluginConfigurations, bindings, diagnostics });
+      await scanCodexPluginCache({ context, configuration: pluginConfigurations, markets, bindings, diagnostics });
     }
 
     const userHome = agent.userHomeDir ?? path.dirname(agent.configRoot);
-    const roots: Array<{ root: string; boundary: string; scope: 'user-global' | 'project'; source: 'user' | 'repository' | 'builtin' }> = [
+    const roots: Array<{ root: string; boundary: string; scope: 'user-global'; source: 'user' | 'builtin' }> = [
       { root: path.join(userHome, '.agents', 'skills'), boundary: userHome, scope: 'user-global', source: 'user' },
       { root: path.join(agent.configRoot, 'skills'), boundary: agent.configRoot, scope: 'user-global', source: 'user' },
       { root: path.join(agent.configRoot, 'skills', '.system'), boundary: agent.configRoot, scope: 'user-global', source: 'builtin' },
     ];
-    if (project) {
-      roots.push({ root: path.join(project.rootPath, '.agents', 'skills'), boundary: project.rootPath, scope: 'project', source: 'repository' });
-      roots.push({ root: path.join(project.rootPath, '.codex', 'skills'), boundary: project.rootPath, scope: 'project', source: 'repository' });
-    }
     for (const root of roots) {
-      if (!(await isSafePathWithin(root.boundary, root.root))) continue;
+      if (!(await isSafePathWithin(root.boundary, root.root))) {
+        if (await existsDirectory(root.root)) diagnostics.push('Codex Skill 根目录跨越符号链接或 junction，已跳过。');
+        continue;
+      }
+      inspectedRoots.add(root.root);
       bindings.push(...await scanSkillRoot({
         root: root.root, context, scope: root.scope, sourceKind: root.source,
-        ...(root.root === path.join(userHome, '.agents', 'skills') || (project && root.root === path.join(project.rootPath, '.agents', 'skills')) ? {
+        ...(root.root === path.join(userHome, '.agents', 'skills') ? {
           location: {
-            category: root.scope === 'user-global' ? 'user-global' as const : 'project' as const,
+            category: 'user-global' as const,
             rootPath: root.root, evidencePath: root.root,
             reason: '适配器明确扫描的 .agents/skills 用户或项目资源库；不是 Agent 独占目录，也不单独证明多个 Agent 共用。',
           },
         } : {}),
-        projectId: root.scope === 'user-global' ? null : context.project?.id ?? null,
+        projectId: null,
         origin: 'filesystem', diagnostics,
       }));
     }
 
-    if (project) {
-      const projectConfigPath = path.join(project.rootPath, '.codex', 'config.toml');
-      const projectConfigPathSafe = !(await existsRegularFile(projectConfigPath)) || await isSafePathWithin(project.rootPath, projectConfigPath);
-      if (!projectConfigPathSafe) {
-        diagnostics.push('Codex 项目 config.toml 跨越符号链接或 junction，已跳过。');
-      } else {
-        const projectParsed = await safeTomlFile(projectConfigPath, diagnostics, 'Codex project config.toml', (text) => {
-          if (/\r(?!\n)/.test(text)) throw new Error('unsupported-line-ending');
-          return TOML.parse(text.replace(/\r\n/g, '\n')) as Record<string, unknown>;
-        });
-        const projectConfig = projectParsed.value;
-        if (projectConfig) {
-          await readCodexSkillOverrides(bindings, projectConfig, projectConfigPath, project.id);
-          const projectServers = object(projectConfig.mcp_servers);
-          if (projectServers) {
-            for (const [serverName, raw] of Object.entries(projectServers)) {
-              const server = object(raw);
-              const enabled = server && server.enabled === undefined ? true : typeof server?.enabled === 'boolean' ? server.enabled : null;
-              const notes = server?.enabled === undefined ? ['Codex 将缺失的 enabled 字段默认视为启用。'] : [];
-              bindings.push(baseBinding({
-                context, kind: 'mcp', name: serverName, scope: 'project', sourceKind: 'repository',
-                sourcePath: projectConfigPath, projectId: project.id, nativeKey: `mcp_servers.${serverName}`, enabled,
-                origin: 'configuration', configurationSourcePath: projectConfigPath,
-                configurationKey: `mcp_servers.${serverName}`, configurationEnabled: enabled,
-                mcpTransport: mcpTransport(server), mcpConfig: server,
-                diagnostics: notes, readOnlyReason: '项目级 Codex MCP 配置在本轮为只读。',
-              }));
-            }
-          }
-          const projectPlugins = object(projectConfig.plugins);
-          if (projectPlugins) addConfiguredCodexPlugins({
-            context, sourcePath: projectConfigPath, plugins: projectPlugins, bindings,
-            sourceKind: 'repository', scope: 'project', projectId: project.id,
-          });
-        }
-      }
-    }
 
+    const marketDirectories = await addCodexMarketPackages(context, markets, pluginConfigurations, bindings, diagnostics, null);
+    for (const binding of bindings) {
+      if (binding.kind !== 'plugin' || binding.origin !== 'configuration' || !binding.pluginId) continue;
+      const source = markets.get(binding.pluginId);
+      if (source) setPluginProvenance(binding, source.provenance);
+      else binding.provenance = { kind: 'unknown', path: binding.sourcePath, reason: '配置引用缺少可核对的市场来源。' };
+    }
     for (const pluginDir of await directDirectories(path.join(agent.configRoot, 'plugins'), diagnostics, 'Codex plugin directory')) {
       const pluginName = path.basename(pluginDir);
       // These are infrastructure containers, not plugin packages.
       if (['cache', 'data', 'marketplaces'].includes(pluginName) || pluginName.startsWith('.')) continue;
-      if (!(await isSafePathWithin(agent.configRoot, pluginDir))) continue;
+      if (marketDirectories.has(pluginDir) || !(await isSafePathWithin(agent.configRoot, pluginDir))) continue;
+      const pkg = await readCodexPackage(agent.configRoot, pluginDir, diagnostics);
       const parent = baseBinding({
         context, kind: 'plugin', name: pluginName, scope: 'native', sourceKind: 'plugin', sourcePath: pluginDir,
         projectId: null, nativeKey: `plugin-dir:${path.resolve(pluginDir)}`, origin: 'filesystem', cacheState: 'unknown',
         readOnlyReason: '本适配器不修改文件系统插件的启用状态。',
       });
-      bindings.push(parent);
+      parent.provenance = { kind: 'local', path: pkg?.manifestPath ?? pluginDir, reason: '从用户插件目录发现的本地资源。' };
+      if (pkg) {
+        bindings.push(parent);
+        await scanCodexPluginComponents(context, agent.configRoot, pkg, parent, undefined, bindings, diagnostics);
+        continue;
+      }
       const skillsRoot = path.join(pluginDir, 'skills');
       const bundledSkills = await isSafePathWithin(agent.configRoot, skillsRoot) ? await scanSkillRoot({
         root: skillsRoot, context, scope: 'native', sourceKind: 'plugin', parentId: parent.id, diagnostics,
         projectId: null, origin: 'filesystem',
       }) : [];
-      bindings.push(...bundledSkills);
+      if (bundledSkills.length) bindings.push(parent, ...bundledSkills);
     }
     await readCodexSkillOverrides(bindings, config, configPath, null);
     for (const binding of bindings) {
@@ -458,7 +542,8 @@ export const codexAdapter: AgentAdapter = {
         ? '仅修改该 Codex 实例的按路径覆盖；Skill 原文保持不变。配置读取状态不代表当前会话已加载，变更后重启 Codex。'
         : '修改插件身份的整体开关，影响该身份全部缓存版本的 Skill/MCP/其他组件；不修改缓存，当前会话运行状态未知。');
     }
-    return report(bindings, diagnostics);
+    await scanCodexProject(context, bindings, diagnostics, inspectedRoots, new Map([...markets].map(([id, entry]) => [id, entry.provenance])));
+    return { ...await report(bindings, diagnostics), roots: [...inspectedRoots] };
   },
 };
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentAdapter, AgentInstance } from '@agentdeck/contracts';
@@ -126,6 +126,43 @@ describe('persisted discovery context and scan outcomes', () => {
     expect(changed.bindingChanges?.length).toBe(3);
   });
 
+  it('reads the full catalog only for the final multi-project scan response', async () => {
+    const manager = new ManagerService({ store, adapters: [codexAdapter], homeDir: home, env: {} });
+    manager.registerInstance({ agentId: 'codex', configRoot: await codexConfig() });
+    manager.registerProject({ rootPath: path.join(directory, 'one') });
+    manager.registerProject({ rootPath: path.join(directory, 'two') });
+    const reads = vi.spyOn(store, 'catalog');
+    const result = await manager.scan({ scanRegisteredProjects: true });
+    expect(result.lastScan?.succeeded).toBe(3);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back bindings and baseline when history cannot be saved', async () => {
+    const root = await codexConfig();
+    const manager = new ManagerService({ store, adapters: [codexAdapter], homeDir: home, env: {} });
+    manager.registerInstance({ agentId: 'codex', configRoot: root });
+    await manager.scan();
+    const before = store.catalog();
+    expect(before.bindings.length).toBeGreaterThan(0);
+    await file(path.join(root, 'config.toml'), '');
+    store.setMetadata('bindingChangeBaselines', '{}');
+    store.db.exec(`CREATE TRIGGER reject_history BEFORE INSERT ON metadata
+      WHEN NEW.key='bindingChanges' BEGIN SELECT RAISE(ABORT,'history write failed'); END`);
+    await expect(manager.scan()).rejects.toThrow('history write failed');
+    expect(store.catalog()).toEqual(before);
+    expect(store.getMetadata('bindingChangeBaselines')).toBe('{}');
+  });
+
+  it.each(['skillSources', 'bindingChangeBaselines', 'bindingChanges'])('rejects corrupt %s without overwriting it', async key => {
+    const manager = new ManagerService({ store, adapters: [codexAdapter], homeDir: home, env: {} });
+    manager.registerInstance({ agentId: 'codex', configRoot: await codexConfig() });
+    for (const raw of ['{', '42']) {
+      store.setMetadata(key, raw);
+      await expect(key === 'skillSources' ? manager.registerSkillSource({ path: directory }) : manager.scan()).rejects.toThrow();
+      expect(store.getMetadata(key)).toBe(raw);
+    }
+  });
+
   it('retains a complete client baseline through partial scans and reports removals with readable summaries', async () => {
     const root = path.join(directory, 'complete-client-baseline');
     const config = path.join(root, 'config.toml');
@@ -142,6 +179,9 @@ describe('persisted discovery context and scan outcomes', () => {
     expect(first.bindingChanges?.at(-1)).toMatchObject({ baseline: true, projectId: null });
     partial = true;
     const incomplete = await manager.scan();
+    expect(incomplete.lastScan).toMatchObject({ status: 'partial', succeeded: 0 });
+    expect(incomplete.lastScanAt).toBe(first.lastScanAt);
+    expect(scanNotice(incomplete).type).toBe('warning');
     expect(incomplete.bindings.some(binding => binding.id === beta.id)).toBe(true);
     expect(incomplete.bindingChanges?.at(-1)).toMatchObject({ partial: true, removed: [], totals: { removed: 0 } });
     store.close();

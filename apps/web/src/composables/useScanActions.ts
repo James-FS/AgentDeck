@@ -12,10 +12,10 @@ export function useScanActions() {
   async function refresh() { try { await store.refresh(true); } catch { /* the store keeps the connection error visible */ } }
 
   async function applyCatalog(catalog: Catalog, message = '扫描完成') {
-    store.setCatalog(catalog);
-    await store.refresh(true);
+    await store.applyScan(catalog);
     const notice = scanNotice(catalog);
-    ElMessage(notice.type === 'success' ? { type: 'success', message } : notice);
+    if (notice.type === 'success') ElMessage({ type: 'success', message: `${message}，索引共 ${catalog.bindings.length} 项资源` });
+    else ElMessage(notice);
   }
 
   // Scan ranges are fixed by the action itself; browse filters, the availability
@@ -41,12 +41,11 @@ export function useScanActions() {
     ui.actionBusy = true;
     try {
       const catalog = await api.scan({ projectId });
-      store.setCatalog(catalog);
-      await store.refresh(true);
+      await store.applyScan(catalog);
       const notice = scanNotice(catalog);
       if (notice.type === 'success') ElMessage({ type: 'success', message: '项目扫描完成' });
       else ElMessage(notice);
-      return { ok: true, notice: notice.message };
+      return { ok: notice.type === 'success', notice: notice.message };
     } catch (error) {
       const message = error instanceof Error ? error.message : '项目扫描失败';
       ElMessage.error(message);
@@ -59,7 +58,6 @@ export function useScanActions() {
     // records included, clear conflicting ordinary filters, keep display
     // preferences, and leave the current page context otherwise untouched.
     ui.clearFilters();
-    ui.libraryInstanceId = '';
     ui.libraryProjectScope = 'project';
     ui.libraryProjectId = projectId;
     ui.libraryIncludeGlobal = true;
@@ -70,8 +68,7 @@ export function useScanActions() {
     ui.actionBusy = true;
     try {
       const catalog = await api.initializeDemo();
-      store.setCatalog(catalog);
-      await store.refresh(true);
+      await store.applyScan(catalog);
       const notice = scanNotice(catalog);
       ElMessage(notice.type === 'success' ? { type: 'success', message: '隔离演示数据已准备' } : notice);
     }

@@ -75,15 +75,18 @@ async function readBoundedText(filePath: string, maxBytes: number): Promise<stri
   } finally { await handle.close(); }
 }
 
-export async function readSkillDetails(skillDir: string, options: { includeSupports?: boolean; allowedRoot?: string } = {}): Promise<SkillDetails> {
-  const directory = path.resolve(skillDir);
+export async function readSkillDetails(skillPath: string, options: { includeSupports?: boolean; allowedRoot?: string; manifestFile?: boolean } = {}): Promise<SkillDetails> {
+  const flatManifest = options.manifestFile ? path.resolve(skillPath) : null;
+  const directory = flatManifest ? path.dirname(flatManifest) : path.resolve(skillPath);
   const realDirectory = await realpath(directory);
   if (options.allowedRoot && !safeRelative(await realpath(options.allowedRoot), realDirectory)) throw new Error('Skill 实际路径超出已登记扫描范围。');
   if (!(await stat(realDirectory)).isDirectory()) throw new Error('Skill 路径不是目录。');
   const manifestPath = path.join(directory, 'SKILL.md');
   const lowerManifestPath = path.join(directory, 'skill.md');
-  let actualManifest = manifestPath;
-  try { await lstat(actualManifest); } catch { actualManifest = lowerManifestPath; }
+  let actualManifest = flatManifest ?? manifestPath;
+  if (!flatManifest) {
+    try { await lstat(actualManifest); } catch { actualManifest = lowerManifestPath; }
+  }
   const manifestStat = await lstat(actualManifest);
   if (!manifestStat.isFile() || manifestStat.size > MAX_MANIFEST_BYTES) throw new Error('SKILL.md 不是普通文件或超过 2 MiB。');
   const manifestReal = await realpath(actualManifest);
@@ -111,7 +114,7 @@ export async function readSkillDetails(skillDir: string, options: { includeSuppo
   } else issues.push('未发现有效 frontmatter；仍显示 Markdown 正文。');
   let aux: Record<string, unknown> = {};
   const auxPath = path.join(directory, 'agents', 'openai.yaml');
-  try {
+  if (!flatManifest) try {
     const auxStat = await lstat(auxPath);
     const auxReal = await realpath(auxPath);
     if (!auxStat.isFile() || !safeRelative(realDirectory, auxReal) || auxStat.size > MAX_AUX_BYTES) throw new Error('agents/openai.yaml 越界、不是普通文件或超过 128 KiB。');
@@ -151,7 +154,7 @@ export async function readSkillDetails(skillDir: string, options: { includeSuppo
       }
     }
   };
-  if (options.includeSupports !== false) {
+  if (!flatManifest && options.includeSupports !== false) {
     try {
       await walk(directory, 0);
       if (supportDirectories >= MAX_SUPPORT_DIRECTORIES) issues.push('支持文件清单达到 100 个目录上限。');
@@ -159,7 +162,7 @@ export async function readSkillDetails(skillDir: string, options: { includeSuppo
     }
     catch { issues.push('支持文件清单读取不完整。'); }
   }
-  const name = stringValue(meta.name) ?? path.basename(directory);
+  const name = stringValue(meta.name) ?? (flatManifest ? path.basename(flatManifest, path.extname(flatManifest)) : path.basename(directory));
   const description = stringValue(meta.description) ?? stringValue(interfaceData.short_description);
   if (body.length > MAX_BODY_CHARS) { body = `${body.slice(0, MAX_BODY_CHARS)}\n\n[正文已按 1,000,000 字符上限截断]`; issues.push('Markdown 正文超过 1,000,000 字符，预览已截断。'); }
   return {

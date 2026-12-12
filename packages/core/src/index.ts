@@ -1,10 +1,11 @@
+import { SkillSourceSchema, BindingChangeSetSchema } from '@agentdeck/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile, access, mkdtemp, rm, stat, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type {
   AdapterInfo, AgentAdapter, AgentId, AgentInstance, Binding, BindingChangeSet, Catalog, ClientCompatibilityReport, SkillSource,
-  ClientVersionEvidence, CompatibilityReport, ExecutableIdentity, Project, ScanOutcome,
+  ClientVersionEvidence, CompatibilityReport, ExecutableIdentity, Project, ScanOutcome, ScanReport,
 } from '@agentdeck/contracts';
 import {
   inspectExecutable, parseRecognizedVersion, resolvePathExecutable, runVersionCommand, sameExecutable,
@@ -37,12 +38,16 @@ export interface ManagerOptions {
 
 export interface ManagerStore {
   catalog(): Catalog;
+  listInstances(): AgentInstance[];
+  listProjects(): Project[];
+  listBindings(instanceId: string): Binding[];
   getMetadata(key: string): string | null;
   setMetadata(key: string, value: string): void;
   putInstance(value: AgentInstance): void;
   getInstance(id: string): AgentInstance | null;
   putProject(value: Project): void;
   getProject(id: string): Project | null;
+  transaction(write: () => void): void;
   replaceBindings(instanceId: string, values: Binding[]): void;
 }
 
@@ -83,9 +88,10 @@ export class ManagerService {
 
   private readSkillSources(): SkillSource[] {
     const storedSources = this.store.getMetadata('skillSources');
-    if (!storedSources) return [];
-    try { const value: unknown = JSON.parse(storedSources); return Array.isArray(value) ? value as SkillSource[] : []; }
-    catch { return []; }
+    if (storedSources === null) return [];
+    const sources = JSON.parse(storedSources);
+    SkillSourceSchema.array().parse(sources);
+    return sources;
   }
   private writeSkillSources(sources: SkillSource[]): void { this.store.setMetadata('skillSources', JSON.stringify(sources)); }
   private bumpSkillSourceGeneration(id: string): number {
@@ -202,10 +208,10 @@ export class ManagerService {
 
   async compatibilityReport(): Promise<CompatibilityReport> {
     const generatedAt = this.now().toISOString();
-    const catalog = this.store.catalog();
+    const instances = this.store.listInstances();
     const clients: ClientCompatibilityReport[] = [];
     for (const adapter of this.adapters) {
-      const registered = catalog.instances.filter(instance => instance.agentId === adapter.id);
+      const registered = instances.filter(instance => instance.agentId === adapter.id);
       if (registered.length === 0) {
         const knownAgent = isAgentId(adapter.id);
         const agentId = adapter.id as AgentId;
@@ -431,7 +437,7 @@ export class ManagerService {
     const adapter = this.adapter(input.agentId);
     if (!adapter) throw new ManagerError(400, 'UNSUPPORTED_AGENT', `${input.agentId} 没有已注册的适配器。`);
     const configRoot = path.resolve(input.configRoot);
-    const existing = this.store.catalog().instances.find(instance =>
+    const existing = this.store.listInstances().find(instance =>
       instance.agentId === input.agentId && canonical(instance.configRoot) === canonical(configRoot),
     );
     const discovery = 'manual' as const;
@@ -446,6 +452,7 @@ export class ManagerService {
       ...(existing?.versionEvidence ? { versionEvidence: existing.versionEvidence } : { versionEvidence: null }),
       discovery,
       ...(existing?.desktopResourceRoot ? { desktopResourceRoot: existing.desktopResourceRoot } : {}),
+      ...(existing?.inventoryScan ? { inventoryScan: existing.inventoryScan } : {}),
       // Supported switches are enabled by default; explicit read-only registration remains available.
       writable: input.writable !== false && isAgentId(input.agentId),
       togglePolicy: input.writable === false ? 'read-only' : 'default',
@@ -475,17 +482,19 @@ export class ManagerService {
 
   private completeScan(outcome: ScanOutcome): Catalog {
     outcome.completedAt = this.now().toISOString();
-    outcome.status = outcome.failures.length === 0 ? 'succeeded' : outcome.succeeded > 0 ? 'partial' : 'failed';
-    this.store.setMetadata('lastScan', JSON.stringify(outcome));
-    if (outcome.status === 'succeeded') this.store.setMetadata('lastScanAt', outcome.completedAt);
+    if (outcome.failures.length) outcome.status = outcome.succeeded || outcome.status === 'partial' ? 'partial' : 'failed';
+    this.store.transaction(() => {
+      this.store.setMetadata('lastScan', JSON.stringify(outcome));
+      if (outcome.status === 'succeeded') this.store.setMetadata('lastScanAt', outcome.completedAt);
+    });
     return this.catalog();
   }
 
-  private async scanInto(input: ScanInput, outcome: ScanOutcome): Promise<void> {
+  private async scanInto(input: ScanInput, outcome: ScanOutcome, globalSnapshots = new Map<string, ScanReport>()): Promise<void> {
     if (input.discover) {
       const discoveryContext = input.discoveryContext ?? { homeDir: this.homeDir, env: this.env };
       const discovered = await Promise.allSettled(this.adapters.map(adapter => adapter.discover(discoveryContext)));
-      const previousInstances = this.store.catalog().instances;
+      const previousInstances = this.store.listInstances();
       for (let index = 0; index < discovered.length; index += 1) {
         const result = discovered[index];
         const adapter = this.adapters[index];
@@ -520,6 +529,7 @@ export class ManagerService {
           }
           this.store.putInstance({
             ...found,
+            ...(existing?.inventoryScan ? { inventoryScan: existing.inventoryScan } : {}),
             id,
             configRoot: existing?.configRoot ?? configRoot,
             userHomeDir: path.resolve(discoveryContext.homeDir),
@@ -542,10 +552,8 @@ export class ManagerService {
 
     const project = input.projectId ? this.store.getProject(input.projectId) : null;
     if (input.projectId && !project) throw new ManagerError(404, 'PROJECT_NOT_FOUND', '所选项目未登记。');
-    const catalog = this.store.catalog();
-    const instances = input.instanceId
-      ? catalog.instances.filter(instance => instance.id === input.instanceId)
-      : catalog.instances;
+    const registered = this.store.listInstances();
+    const instances = input.instanceId ? registered.filter(instance => instance.id === input.instanceId) : registered;
     if (input.instanceId && instances.length === 0) throw new ManagerError(404, 'INSTANCE_NOT_FOUND', '所选 Agent 实例未登记。');
 
     for (const instance of instances) {
@@ -567,8 +575,19 @@ export class ManagerService {
         instance.togglePolicyVersion = 1;
         this.store.putInstance(instance);
       }
+      let report: ScanReport;
       try {
-        const report = await adapter.scan(project ? { instance, project } : { instance });
+        const globalScan = project ? globalSnapshots.get(instance.id) : undefined;
+        report = await adapter.scan(project ? { instance, project, ...(globalScan ? { globalScan } : {}) } : { instance });
+      } catch {
+        // Preserve the last known index when an adapter cannot complete a scan.
+        const prior = this.store.getInstance(instance.id);
+        if (prior) this.store.putInstance({ ...prior, diagnostics: [...new Set([...prior.diagnostics, '扫描失败；保留上一次的索引。'])] });
+        outcome.failures.push({ agentId: instance.agentId, instanceId: instance.id, projectId: project?.id ?? null,
+          stage: 'scan', message: '扫描失败；保留上一次的索引，当前资源状态可能已过期。' });
+        continue;
+      }
+      this.store.transaction(() => {
         const scanned = report.bindings.map(binding => {
           const demoCodexMcp = instance.discovery === 'demo' && instance.agentId === 'codex' && binding.kind === 'mcp' && binding.name === 'agentdeck-demo' && binding.writable && isInside(binding.sourcePath, instance.configRoot);
           const explicitlyWritableCodex = instance.discovery !== 'demo' && instance.agentId === 'codex' && instance.writable && binding.writable;
@@ -585,13 +604,9 @@ export class ManagerService {
           updatedAt: this.now().toISOString(),
           };
         });
-        const priorBindings = this.store.catalog().bindings.filter(binding => binding.instanceId === instance.id
-          && (project ? binding.projectId === project.id : binding.projectId === null));
-        const retained = this.store.catalog().bindings.filter(binding =>
-          binding.instanceId === instance.id && (project
-            ? binding.projectId !== null && binding.projectId !== project.id
-            : binding.projectId !== null),
-        );
+        const bindings = this.store.listBindings(instance.id);
+        const priorBindings = bindings.filter(binding => binding.projectId === (project?.id ?? null));
+        const retained = bindings.filter(binding => binding.projectId !== null && binding.projectId !== project?.id);
         const merged = new Map<string, Binding>();
         for (const binding of retained) merged.set(binding.id, binding);
         for (const binding of scanned) merged.set(binding.id, binding);
@@ -601,13 +616,16 @@ export class ManagerService {
         }
         this.store.replaceBindings(instance.id, [...merged.values()]);
         const scopeKey = `${instance.id}:${project?.id ?? 'user'}`;
-        let baselineScopes: Record<string, boolean> = {};
-        try { baselineScopes = JSON.parse(this.store.getMetadata('bindingChangeBaselines') ?? '{}') as Record<string, boolean>; } catch { baselineScopes = {}; }
+        const baselineScopes = JSON.parse(this.store.getMetadata('bindingChangeBaselines') ?? '{}');
+        if (!baselineScopes || typeof baselineScopes !== 'object' || Array.isArray(baselineScopes)
+          || Object.values(baselineScopes).some(value => typeof value !== 'boolean')) {
+          throw new Error('Invalid bindingChangeBaselines');
+        }
         const baseline = baselineScopes[scopeKey] !== true;
         if (report.diagnostics.length === 0) baselineScopes[scopeKey] = true;
         this.store.setMetadata('bindingChangeBaselines', JSON.stringify(baselineScopes));
         const priorById = new Map(priorBindings.map(binding => [binding.id, binding]));
-        const currentById = new Map(scanned.map(binding => [binding.id, binding]));
+        const currentById = new Map(scanned.filter(binding => binding.projectId === (project?.id ?? null)).map(binding => [binding.id, binding]));
         const signature = (binding: Binding) => JSON.stringify({ enabled: binding.enabled, configurationStateReason: binding.configurationStateReason,
           writable: binding.writable, sourcePath: path.resolve(binding.sourcePath), toggleTarget: binding.toggleTarget ?? null });
         const summary = (binding: Binding, before?: Binding): BindingChangeSet['added'][number] => ({
@@ -630,25 +648,35 @@ export class ManagerService {
           totals: { added: allAdded.length, removed: allRemoved.length, statusChanged: allStatusChanged.length },
           added: allAdded.slice(0, 100), removed: allRemoved.slice(0, 100), statusChanged: allStatusChanged.slice(0, 100) };
         const changeHistory = this.store.getMetadata('bindingChanges');
-        let history: BindingChangeSet[] = [];
-        try { history = changeHistory ? JSON.parse(changeHistory) as BindingChangeSet[] : []; } catch { history = []; }
+        const history: BindingChangeSet[] = JSON.parse(changeHistory ?? '[]');
+        BindingChangeSetSchema.array().parse(history);
         this.store.setMetadata('bindingChanges', JSON.stringify([...history.slice(-49), change]));
-        outcome.succeeded += 1;
         const prior = this.store.getInstance(instance.id);
-        if (prior?.diagnostics.includes('扫描失败；保留上一次的索引。')) {
-          this.store.putInstance({ ...prior, diagnostics: prior.diagnostics.filter(item => item !== '扫描失败；保留上一次的索引。') });
+        if (prior && (prior.diagnostics.includes('扫描失败；保留上一次的索引。') || !project && report.roots)) {
+          const checkedAt = this.now().toISOString();
+          this.store.putInstance({ ...prior, diagnostics: prior.diagnostics.filter(item => item !== '扫描失败；保留上一次的索引。'),
+            ...(!project && report.roots ? { inventoryScan: {
+              checkedAt, lastSuccessfulAt: report.diagnostics.length || !report.roots.length ? prior.inventoryScan?.lastSuccessfulAt ?? null : checkedAt,
+              roots: report.roots, diagnostics: report.diagnostics,
+            } } : {}),
+          });
         }
-      } catch {
-        // Preserve the last known index when an adapter cannot complete a scan.
-        const prior = this.store.getInstance(instance.id);
-        if (prior) this.store.putInstance({ ...prior, diagnostics: [...new Set([...prior.diagnostics, '扫描失败；保留上一次的索引。'])] });
+      });
+      if (report.diagnostics.length) {
+        outcome.status = 'partial';
         outcome.failures.push({ agentId: instance.agentId, instanceId: instance.id, projectId: project?.id ?? null,
-          stage: 'scan', message: '扫描失败；保留上一次的索引，当前资源状态可能已过期。' });
+          stage: 'scan', message: '扫描结果不完整，部分资源可能仍为上次扫描的状态。' });
+        continue;
+      }
+      outcome.succeeded += 1;
+      if (input.scanRegisteredProjects && !project && report.roots?.length
+        && (instance.agentId === 'codex' || instance.agentId === 'deepseek-harness')) {
+        globalSnapshots.set(instance.id, report);
       }
     }
     if (input.scanRegisteredProjects && !input.projectId) {
-      for (const registeredProject of this.store.catalog().projects) {
-        await this.scanInto({ projectId: registeredProject.id, ...(input.instanceId ? { instanceId: input.instanceId } : {}) }, outcome);
+      for (const registeredProject of this.store.listProjects()) {
+        await this.scanInto({ projectId: registeredProject.id, ...(input.instanceId ? { instanceId: input.instanceId } : {}) }, outcome, globalSnapshots);
       }
     }
   }

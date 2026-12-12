@@ -69,9 +69,8 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     }, { rootPath: project, csrfToken });
     await page.getByRole('button', { name: '刷新当前页面数据', exact: true }).click();
     await expect(page.getByTestId('resource-source-filter')).toBeVisible();
-    // Only four filters remain: 0 关联客户端, 1 项目范围, 2 资源来源, 3 配置状态.
-    async function select(index: number, label: string) {
-      const input = page.locator('.filter-row .el-select').nth(index).getByRole('combobox');
+    async function select(testId: string, label: string | RegExp) {
+      const input = page.getByTestId(testId).getByRole('combobox');
       await input.focus();
       await input.press('ArrowDown');
       await expect(page.getByRole('option', { name: label, exact: true })).toBeVisible();
@@ -83,7 +82,9 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     await page.locator('.tabs').getByRole('button', { name: 'MCP', exact: true }).click();
     for (const [probe, label] of [['status-probe-on', '已启用'], ['status-probe-off', '已禁用'], ['status-probe-unknown', '未确定']] as const) {
       await page.getByLabel('搜索资源').fill(probe);
-      await select(3, label);
+      await page.getByTestId('display-options').click();
+      await page.getByTestId('configuration-state-filter').getByText(label, { exact: true }).click();
+      await page.getByTestId('display-policy').getByRole('button', { name: '完成' }).click();
       const states = await page.locator('.config-state').allTextContents();
       expect(states.length).toBeGreaterThan(0);
       expect(states.every(state => state.trim() === label)).toBe(true);
@@ -93,7 +94,7 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     }
     // Plugin identity row: configuration record visible, cache versions in detail.
     await page.getByLabel('搜索资源').fill('');
-    await select(0, /ZCode · /);
+    await select('library-client-filter', /ZCode · /);
     await page.locator('.tabs').getByRole('button', { name: '插件', exact: true }).click();
     await page.getByLabel('搜索资源').fill('computer-use');
     const pluginRow = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'computer-use', exact: true }) });
@@ -128,8 +129,13 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     // Public .agents resource: one entity row, per-Agent disable records preserved.
     await page.getByLabel('搜索资源').fill('');
     await page.getByLabel('搜索资源').fill('user-library');
+    const clientShortcuts = page.getByRole('group', { name: '客户端快捷切换' });
+    await clientShortcuts.getByRole('button', { name: 'Codex', exact: true }).click();
+    await expect(page.getByTestId('library-result-count')).toHaveText('Codex 已识别 · 1 个结果');
+    await expect(page.locator('tbody tr').first()).toContainText('共享目录');
+    await clientShortcuts.getByRole('button', { name: '全部客户端', exact: true }).click();
     await expect(page.locator('tbody tr')).toHaveCount(1);
-    await expect(page.locator('tbody tr').first()).toContainText('公共资源');
+    await expect(page.locator('tbody tr').first()).toContainText('共享目录');
     await page.screenshot({ path: 'work/browser-proof/public-resource.png', fullPage: true });
     await expect(page.locator('.agent-cell span').first()).toHaveText('公共来源');
     await expect(page.locator('.config-state').first()).toHaveText('已启用');
@@ -142,7 +148,12 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     await page.screenshot({ path: 'work/browser-proof/public-resource-detail.png', fullPage: true });
     await expect(page.getByRole('dialog').getByText('发现适配器（不代表客户端已加载）', { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog').getByText('配置状态依据与限制', { exact: true })).toBeVisible();
+    await publicDialog.getByRole('button', { name: '标记为自制', exact: true }).click();
+    await expect(publicDialog.getByRole('button', { name: '取消自制标记', exact: true })).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: /close|关闭/i }).first().click();
+    await select('resource-source-filter', '本地与项目');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await expect(page.locator('tbody tr').first()).toContainText('自制');
     // Agent-global unconfigured cache Skill: hidden by policy, reachable through the
     // explicit include-hidden search entry, classification reasons in detail.
     await page.getByLabel('搜索资源').fill('');
@@ -161,7 +172,7 @@ test('combines scope and owning Agent for Skill, MCP and plugin inventory', asyn
     // Project MCP keeps project scope evidence per binding.
     await page.getByLabel('搜索资源').fill('');
     await page.getByRole('button', { name: '清除筛选', exact: true }).click();
-    await select(1, '项目：分类验收项目');
+    await select('library-project-scope', '分类验收项目 + 全局');
     await page.locator('.tabs').getByRole('button', { name: 'MCP', exact: true }).click();
     const projectMcp = page.locator('tbody tr').filter({ hasText: 'Claude Code' }).first();
     await expect(projectMcp).toContainText('分类验收项目');

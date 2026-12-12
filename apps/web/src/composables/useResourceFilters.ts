@@ -11,12 +11,12 @@ export function useResourceFilters() {
   const ui = useUiStore();
   const {
     kindFilter, searchText, sourceFilter, configurationFilter, favoritesOnly,
-    libraryInstanceId, libraryProjectScope, libraryProjectId, libraryIncludeGlobal,
+    libraryAgentId, libraryInstanceId, libraryProjectScope, libraryProjectId, libraryIncludeGlobal,
   } = storeToRefs(ui);
   const activeFilterChips = computed(() => ui.activeFilterChips);
   return {
     kindFilter, searchText, sourceFilter, configurationFilter, favoritesOnly,
-    libraryInstanceId, libraryProjectScope, libraryProjectId, libraryIncludeGlobal,
+    libraryAgentId, libraryInstanceId, libraryProjectScope, libraryProjectId, libraryIncludeGlobal,
     activeFilterChips,
     removeFilterChip: ui.removeFilterChip,
     clearFilters: ui.clearFilters,
