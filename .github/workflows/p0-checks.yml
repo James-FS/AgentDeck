@@ -51,4 +51,11 @@ jobs:
       # → npm ci → npm run build → release 构建（custom-protocol）。
       # 该脚本会自行 Set-Location 到 src-tauri，并从 rust-toolchain.toml 取得固定工具链。
       - name: Run src-tauri/check.ps1
-        run: pwsh -NoProfile -File src-tauri/check.ps1
+        run: |
+          # Match the local check environment for tests that verify canonical paths and ACLs.
+          $checkRoot = Join-Path $env:GITHUB_WORKSPACE "work/ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $tempDir = New-Item -ItemType Directory -Path (Join-Path $checkRoot 'tmp')
+          $env:TEMP = $tempDir.FullName
+          $env:TMP = $tempDir.FullName
+          $env:CARGO_TARGET_DIR = Join-Path $checkRoot 'target'
+          pwsh -NoProfile -File src-tauri/check.ps1
