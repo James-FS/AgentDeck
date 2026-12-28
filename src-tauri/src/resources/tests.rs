@@ -401,7 +401,9 @@ fn v1_snapshot_is_read_before_explicit_reindex_and_preferences_follow_the_file()
 #[test]
 fn long_paths_preserve_disabled_config_across_prefix_case_and_slashes() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join(".codex");
+    // A short runner temp path must not turn the long path into a component
+    // that exceeds the filesystem's per-name limit.
+    let root = tmp.path().join("parent".repeat(16)).join(".codex");
     let name = "a".repeat(
         353 - root
             .join("skills/a/SKILL.md")

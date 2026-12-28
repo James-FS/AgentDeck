@@ -104,12 +104,51 @@ pub fn protect(path: &Path) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         let sid = token[0] as Ptr;
+        // Elevated tokens may create files owned by the token's default owner
+        // group. Accept that owner and explicitly protect the object for the user.
+        let (mut original_owner, mut descriptor) = (n, n);
+        let rc = GetNamedSecurityInfoW(
+            name.as_ptr(),
+            1,
+            1,
+            &mut original_owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        );
+        if rc != 0 {
+            return Err(io::Error::from_raw_os_error(rc as i32));
+        }
+        let set_owner = EqualSid(original_owner, sid) == 0;
+        if set_owner {
+            let mut default_owner = [0usize; 128];
+            if GetTokenInformation(
+                -4isize as Ptr,
+                4,
+                default_owner.as_mut_ptr().cast(),
+                size_of_val(&default_owner) as u32,
+                &mut 0,
+            ) == 0
+            {
+                let error = io::Error::last_os_error();
+                LocalFree(descriptor);
+                return Err(error);
+            }
+            if EqualSid(original_owner, default_owner[0] as Ptr) == 0 {
+                LocalFree(descriptor);
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+        LocalFree(descriptor);
         if InitializeAcl(a, size_of_val(&acl) as u32, 2) == 0
             || AddAccessAllowedAceEx(a, 2, flags, 0x1f01ff, sid) == 0
         {
             return Err(io::Error::last_os_error());
         }
-        let rc = SetNamedSecurityInfoW(name.as_mut_ptr(), 1, 0x80000004, n, n, a, n);
+        let info = 0x80000004 | u32::from(set_owner);
+        let owner = if set_owner { sid } else { n };
+        let rc = SetNamedSecurityInfoW(name.as_mut_ptr(), 1, info, owner, n, a, n);
         if rc != 0 {
             return Err(io::Error::from_raw_os_error(rc as i32));
         }

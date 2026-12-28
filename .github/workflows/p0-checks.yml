@@ -58,9 +58,4 @@ jobs:
           $env:TEMP = $tempDir.FullName
           $env:TMP = $tempDir.FullName
           $env:CARGO_TARGET_DIR = Join-Path $checkRoot 'target'
-          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-          $probe = New-Item -ItemType Directory -Path (Join-Path $checkRoot 'owner-probe')
-          $owner = (Get-Acl -LiteralPath $probe.FullName).GetOwner([Security.Principal.SecurityIdentifier])
-          Write-Host "New fixture owner matches process user: $($owner.Equals($identity.User))"
-          Write-Host "New fixture owner matches token default owner: $($owner.Equals($identity.Owner))"
           pwsh -NoProfile -File src-tauri/check.ps1
