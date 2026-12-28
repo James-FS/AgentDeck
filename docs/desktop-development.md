@@ -1,6 +1,6 @@
 # AgentDeck 桌面开发
 
-新版桌面前端位于 `src/`，后端位于 `src-tauri/`。根目录 pnpm 工作区、`apps/` 和 `packages/` 用于旧版工具。
+桌面前端位于 `src/`，使用 npm。桌面后端位于 `src-tauri/`，使用 Rust 和 Tauri。旧版源码和开发命令可从历史快照查阅。 [旧版归档与暂缓事项](refactor/legacy-retirement.md)
 
 ## Windows 构建
 

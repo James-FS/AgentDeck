@@ -30,6 +30,7 @@ const zh = {
   chooseFolder:'选择目录', registerScope:'将登记并扫描整个客户端根目录。不会复制或移动文件。', confirmRoot:'确认登记此根目录',
   folders:'原地登记的目录', keepFolder:'仅登记此目录', keepImpact:'保留原文件，不登记上级客户端，不会安装插件。', forgetImpact:'仅移除目录记录，磁盘文件保持不变。', projectList:'选择项目范围', sharedProject:'项目目录可能由多个实例读取。Codex 的 .agents/skills 也会被 Harness 发现。', unchanged:'标记未变化', undoItem:'撤销此项', undoCopy:'仅将未修改、未分发的托管副本移入回收站，保留原件。', undoToggle:'按备份恢复整个配置文件。若有后续改动将停止。', undoAuthored:'取消本次新增的自制标记，保留收藏。',
   StillLinked:'请先在托管库解除相关分发', StaleSkill:'文件已变化，请刷新后重试', RestrictedPreview:'正文含可能敏感的内容，已停止预览',
+  InvalidSkillSearch:'正文搜索词至少需要 2 个字符，最多 256 字节',
   previewBody:'正文预览', packageFiles:'同级文件与目录（已过滤）', unregister:'取消登记', unregisterImpact:'仅移除登记并刷新索引，保留磁盘文件和历史用量。', confirmUnregister:'确认取消登记',
   calendar:'活动日历', calendarScope:'截至最后一条记录的 13 周 · UTC · 颜色表示请求数', noRecord:'无记录',
   layout: {
@@ -468,6 +469,7 @@ const en: typeof zh = {
   chooseFolder:'Choose folder', registerScope:'Register and scan this entire client root. Files stay in place.', confirmRoot:'Confirm root registration',
   folders:'Registered folders', keepFolder:'Register only this folder', keepImpact:'Keep files in place. No client root is registered and no plugin is installed.', forgetImpact:'Remove only this registration. Files stay in place.', projectList:'Choose project scope', sharedProject:'Multiple instances may read this directory. Harness can also discover Codex .agents/skills.', unchanged:'Flag unchanged', undoItem:'Undo item', undoCopy:'Recycle the unmodified, undistributed managed copy. The original stays in place.', undoToggle:'Restore the entire configuration from backup. Later changes block the restore.', undoAuthored:'Remove the newly added authored flag and keep the favorite setting.',
   StillLinked:'Unlink related distributions first', StaleSkill:'File changed. Refresh to preview again.', RestrictedPreview:'Preview blocked due to potentially sensitive content',
+  InvalidSkillSearch:'Enter at least 2 characters and at most 256 bytes to search Skill bodies',
   previewBody:'Preview content', packageFiles:'Sibling files and folders (filtered)', unregister:'Unregister', unregisterImpact:'Removes the registration and refreshes the index. Files and usage history are kept.', confirmUnregister:'Confirm removal',
   calendar:'Activity calendar', calendarScope:'13 weeks ending at the latest record · UTC · shaded by request count', noRecord:'No record',
   layout: {

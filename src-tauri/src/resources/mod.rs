@@ -1,6 +1,7 @@
 pub mod compare;
 pub mod inventory;
 pub mod mcp_write;
+pub mod search;
 pub mod write;
 use crate::agents::{self, codex};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -22,6 +23,7 @@ pub enum IndexError {
     StillLinked,
     StaleSkill,
     RestrictedPreview,
+    InvalidSkillSearch,
     #[expect(
         dead_code,
         reason = "Retained in the published IPC error contract after all three adapters were connected"
@@ -655,20 +657,9 @@ pub struct SkillPreview {
 
 pub fn preview(db: &Connection, id: &str, version: &str) -> Result<SkillPreview, IndexError> {
     let item = detail(db, id)?.summary;
+    let text = checked_skill_text(&item, version, u64::MAX)?;
     let path = Path::new(&item.path);
-    if item.version.as_deref() != Some(version) {
-        return Err(IndexError::StaleSkill);
-    }
-    crate::backup::check(path)?;
-    let file = agents::read_skill_file(path)?;
-    if file.id != id || file.version != version {
-        return Err(IndexError::StaleSkill);
-    }
-    let text = String::from_utf8(file.bytes).map_err(|_| IndexError::InvalidConfig)?;
     let allowed = crate::library::portable::safe_text;
-    if !allowed(&text) {
-        return Err(IndexError::RestrictedPreview);
-    }
     let mut entries = vec![];
     if path
         .file_name()
@@ -691,6 +682,23 @@ pub fn preview(db: &Connection, id: &str, version: &str) -> Result<SkillPreview,
         entries.sort();
     }
     Ok(SkillPreview { text, entries })
+}
+
+fn checked_skill_text(item: &Summary, version: &str, max_bytes: u64) -> Result<String, IndexError> {
+    if item.version.as_deref() != Some(version) {
+        return Err(IndexError::StaleSkill);
+    }
+    let path = Path::new(&item.path);
+    crate::backup::check(path)?;
+    let file = agents::read_skill_file_bounded(path, max_bytes)?;
+    if file.id != item.id || file.version != version {
+        return Err(IndexError::StaleSkill);
+    }
+    let text = String::from_utf8(file.bytes).map_err(|_| IndexError::InvalidConfig)?;
+    if !crate::library::portable::safe_text(&text) {
+        return Err(IndexError::RestrictedPreview);
+    }
+    Ok(text)
 }
 
 #[derive(Deserialize, Type)]

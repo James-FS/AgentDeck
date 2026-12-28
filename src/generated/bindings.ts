@@ -92,6 +92,7 @@ export const commands = {
 	listResources: (filter: Filter_Deserialize, options?: InvokeOptions) => typedError<Page_Serialize, Failure>(__TAURI_INVOKE("list_resources", { filter }, options)),
 	getResource: (id: string, options?: InvokeOptions) => typedError<Detail_Serialize, Failure>(__TAURI_INVOKE("get_resource", { id }, options)),
 	previewSkill: (id: string, expectedVersion: string, options?: InvokeOptions) => typedError<SkillPreview, Failure>(__TAURI_INVOKE("preview_skill", { id, expectedVersion }, options)),
+	searchSkillBodies: (filter: Filter_Deserialize, options?: InvokeOptions) => typedError<SkillBodyPage_Serialize, Failure>(__TAURI_INVOKE("search_skill_bodies", { filter }, options)),
 	unregister: (target: RegistrationChange, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("unregister", { target }, options)),
 	compareResources: (leftId: string, rightId: string, options?: InvokeOptions) => typedError<Comparison, CompareError>(__TAURI_INVOKE("compare_resources", { leftId, rightId }, options)),
 	setPreference: (id: string, favorite: boolean, authored: boolean, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("set_preference", { id, favorite, authored }, options)),
@@ -514,7 +515,7 @@ export type ImportPreview = {
 	local_snapshot: boolean,
 };
 
-export type IndexError = "PermissionDenied" | "InvalidRoot" | "InvalidConfig" | "Database" | "ReadFailed" | "NotFound" | "InvalidPage" | "StillLinked" | "StaleSkill" | "RestrictedPreview" | "UnsupportedClient";
+export type IndexError = "PermissionDenied" | "InvalidRoot" | "InvalidConfig" | "Database" | "ReadFailed" | "NotFound" | "InvalidPage" | "StillLinked" | "StaleSkill" | "RestrictedPreview" | "InvalidSkillSearch" | "UnsupportedClient";
 
 export type InventoryDetail = InventoryDetail_Serialize | InventoryDetail_Deserialize;
 
@@ -1037,6 +1038,33 @@ export type SearchHit = {
 	target_kind: TargetKind,
 	target_route: string,
 	target_id: string,
+};
+
+export type SkillBodyExcerpt = {
+	before: string,
+	matched: string,
+	after: string,
+};
+
+export type SkillBodyHit = {
+	group: Group,
+	excerpt: SkillBodyExcerpt,
+};
+
+export type SkillBodyPage = SkillBodyPage_Serialize | SkillBodyPage_Deserialize;
+
+export type SkillBodyPage_Deserialize = {
+	items: SkillBodyHit[],
+	next?: number | null,
+	checked: number,
+	skipped: number,
+};
+
+export type SkillBodyPage_Serialize = {
+	items: SkillBodyHit[],
+	next: number | null,
+	checked: number,
+	skipped: number,
 };
 
 export type SkillPreview = {

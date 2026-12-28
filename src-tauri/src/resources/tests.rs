@@ -1119,3 +1119,82 @@ fn preview_and_registration_follow_physical_skill() {
     assert!(list(&db, Filter::default()).unwrap().items.is_empty());
     assert_eq!(fs::read_to_string(file).unwrap(), "# changed");
 }
+
+#[test]
+fn skill_body_search_pages_filtered_files_and_respects_preview_limits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("codex");
+    let markdown = |name: &str, body: &str| {
+        format!("\u{feff}--- \r\nname: {name}\r\ndescription: 查找探针\r\n--- \r\n{body}")
+    };
+    for ordinal in 0..50 {
+        let name = format!("candidate-{ordinal:02}");
+        fixture(&root, &name, &markdown(&name, "Only in metadata"));
+    }
+    let matching = fixture(&root, "match", &markdown("match", "从这里查找探针再继续"));
+    let stale = fixture(&root, "stale", &markdown("stale", "查找探针"));
+    fixture(
+        &root,
+        "restricted",
+        &markdown("restricted", "password: 查找探针"),
+    );
+    fixture(
+        &root,
+        "large",
+        &markdown(
+            "z-large",
+            &("查找探针".to_owned() + &" ".repeat(256 * 1024)),
+        ),
+    );
+    fixture(&root, ".system/builtin", &markdown("builtin", "查找探针"));
+    let mut db = crate::storage::open(&tmp.path().join("index.db")).unwrap();
+    let agent = codex::discover(root, Discovery::Environment)
+        .unwrap()
+        .unwrap();
+    rebuild(&mut db, vec![agent.clone()]).unwrap();
+    let matching = agents::read_skill_file(&matching).unwrap().id;
+    preference(&db, &matching, true, true).unwrap();
+    fs::write(stale, markdown("stale", "已修改：查找探针")).unwrap();
+
+    let run = |filter: Filter| serde_json::to_value(search::bodies(&db, filter).unwrap()).unwrap();
+    let filter = |offset| Filter {
+        keyword: "查找探针".into(),
+        instance: Some(agent.id.clone()),
+        offset,
+        ..Default::default()
+    };
+    let first = run(filter(0));
+    assert_eq!(
+        first,
+        serde_json::json!({"items": [], "next": 50, "checked": 50, "skipped": 0})
+    );
+    let second = run(filter(50));
+    assert_eq!(second["checked"], 4);
+    assert_eq!(second["skipped"], 3);
+    assert!(second["next"].is_null());
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second["items"][0]["group"]["ids"][0], matching);
+    assert_eq!(
+        second["items"][0]["excerpt"],
+        serde_json::json!({
+            "before": "从这里", "matched": "查找探针", "after": "再继续"
+        })
+    );
+    let favorites = run(Filter {
+        favorite: true,
+        authored: true,
+        ..filter(0)
+    });
+    assert_eq!(favorites["checked"], 1);
+    assert_eq!(favorites["items"], second["items"]);
+    assert!(matches!(
+        search::bodies(
+            &db,
+            Filter {
+                keyword: "查".into(),
+                ..filter(0)
+            }
+        ),
+        Err(IndexError::InvalidSkillSearch)
+    ));
+}

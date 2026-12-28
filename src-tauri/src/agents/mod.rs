@@ -99,14 +99,26 @@ impl SkillFile {
 }
 
 pub(super) fn read_skill_file(file: &Path) -> Result<SkillFile, IndexError> {
+    read_skill_file_bounded(file, u64::MAX)
+}
+
+pub(super) fn read_skill_file_bounded(
+    file: &Path,
+    max_bytes: u64,
+) -> Result<SkillFile, IndexError> {
     let physical = file.canonicalize()?;
     if !physical.metadata()?.is_file() {
         return Err(IndexError::InvalidConfig);
     }
-    let mut handle = fs::File::open(&physical)?;
+    let handle = fs::File::open(&physical)?;
     let id = file_id(&handle)?;
     let mut bytes = Vec::new();
-    handle.read_to_end(&mut bytes)?;
+    handle
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(IndexError::RestrictedPreview);
+    }
     Ok(SkillFile {
         id,
         path: path_text(&physical)?,

@@ -119,6 +119,7 @@ pub fn bindings() -> Builder<tauri::Wry> {
             list_resources,
             get_resource,
             preview_skill,
+            search_skill_bodies,
             unregister,
             compare_resources,
             set_preference
@@ -238,6 +239,14 @@ async fn preview_skill(
 ) -> Result<resources::SkillPreview, Failure> {
     resources::preview(&index(&app)?, &id, &expected_version).map_err(|e| e.at(reference(&id)))
 }
+#[tauri::command]
+async fn search_skill_bodies(
+    app: tauri::AppHandle,
+    filter: Filter,
+) -> Result<resources::search::SkillBodyPage, Failure> {
+    resources::search::bodies(&index(&app)?, filter).map_err(|e| e.at("search_skill_bodies"))
+}
+
 #[tauri::command]
 async fn unregister(
     app: tauri::AppHandle,

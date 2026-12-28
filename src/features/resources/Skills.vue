@@ -4,7 +4,7 @@ import SkillPreview from './SkillPreview.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { commands, type Agent, type Detail_Serialize, type Filter_Deserialize,
-  type Group, type Failure, type Client, type Binding, type Error_Serialize, type LibraryError } from '../../generated/bindings'
+  type Group, type SkillBodyExcerpt, type Failure, type Client, type Binding, type Error_Serialize, type LibraryError } from '../../generated/bindings'
 import { savedText, usePreferences } from '../../app/preferences'
 import { libraryError, operationError } from '../../app/translations'
 import { Archive, BookOpen, FileText, GitCompare, Pencil, Plus, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
@@ -25,6 +25,9 @@ const labels = {
     favorite: '收藏', authored: '自制', more: '下一页', back: '上一页', copies: '副本',
     Normal: '正常', Missing: '缺少 SKILL.md', Invalid: '格式异常',
     Disabled: '配置停用', Enabled: '配置启用', Unconfigured: '未配置', Unknown: '配置状态未知',
+    bodyMode: '搜索正文', bodySubmit: '查找', bodyHint: '输入至少 2 个字符，在当前筛选范围内查找 SKILL.md 正文。',
+    bodyLoading: '正在查找正文…', bodyEmpty: '本批未找到匹配项。', bodyNext: '查找下一批',
+    bodyStatus: (checked: number, skipped: number) => '本批检查 ' + checked + ' 组' + (skipped ? '，跳过 ' + skipped + ' 组' : ''),
     snapshot: '只读扫描快照 · 用户范围 · 未验证实际加载', busy: '正在扫描…',
   },
   en: {
@@ -33,13 +36,22 @@ const labels = {
     favorite: 'Favorite', authored: 'Self-made', more: 'Next', back: 'Previous', copies: 'Copies',
     Normal: 'Valid', Missing: 'Missing SKILL.md', Invalid: 'Invalid format',
     Disabled: 'Disabled in config', Enabled: 'Enabled in config', Unconfigured: 'Not configured', Unknown: 'Configuration unknown',
+    bodyMode: 'Search body', bodySubmit: 'Find', bodyHint: 'Enter at least 2 characters to search SKILL.md bodies in the filtered catalog.',
+    bodyLoading: 'Searching bodies…', bodyEmpty: 'No matches in this batch.', bodyNext: 'Search next batch',
+    bodyStatus: (checked: number, skipped: number) => 'Groups checked this batch: ' + checked + (skipped ? ' · Skipped: ' + skipped : ''),
     snapshot: 'Read-only snapshot · User scope · Loading unverified', busy: 'Scanning…',
   },
 }
 const t = computed(() => labels[ui.locale])
 const agents = ref<Agent[]>([])
 const filter = reactive<Filter_Deserialize>({keyword:'', instance:null, source:null, favorite:false, authored:false, offset:0})
-const groups = ref<Group[]>([])
+const groups = ref<(Group & { excerpt?: SkillBodyExcerpt })[]>([])
+const bodyMode = ref(false)
+const bodyKeyword = ref('')
+const bodyLoading = ref(false)
+const bodyStatus = ref<{ checked: number; skipped: number }>()
+const canSearchBody = computed(() => Array.from(filter.keyword.trim()).length >= 2)
+const activeKeyword = computed(() => bodyMode.value ? bodyKeyword.value : filter.keyword)
 const next = ref<number | null>(null)
 const current = ref<Detail_Serialize>()
 const selected = ref<string | null>(localStorage.getItem('codex.selected'))
@@ -271,10 +283,17 @@ async function load(offset = 0, target?: string) {
   groups.value = []
   next.value = null
   filter.offset = offset
-  const result = await commands.listResources({...filter})
+  bodyStatus.value = undefined
+  const searchBody = bodyMode.value
+  bodyLoading.value = searchBody && bodyKeyword.value !== ''
+  if (searchBody && !bodyKeyword.value && !target) return
+  const result = await (bodyLoading.value ? commands.searchSkillBodies({ ...filter, keyword: bodyKeyword.value })
+    : commands.listResources({ ...filter }))
   if (request !== revision) return
+  bodyLoading.value = false
   if (result.status === 'error') { error.value = result.error; return }
-  groups.value = result.data.items
+  groups.value = result.data.items.map(item => 'excerpt' in item ? { ...item.group, excerpt: item.excerpt } : item)
+  if ('checked' in result.data) bodyStatus.value = result.data
   next.value = result.data.next
   const ids = groups.value.flatMap(g => g.ids)
   if (target) await select(target)
@@ -310,7 +329,20 @@ async function toggle(key: 'favorite' | 'authored') {
   if (result.status === 'error') { error.value = result.error; return }
   await load(filter.offset)
 }
-watch(() => [filter.keyword, filter.source, filter.instance, filter.favorite, filter.authored], () => load())
+function submitBodySearch() {
+  if (!bodyMode.value || !canSearchBody.value) return
+  const keyword = filter.keyword.trim()
+  if (keyword === bodyKeyword.value) void load()
+  else bodyKeyword.value = keyword
+}
+
+function clearSearch() {
+  filter.keyword = ''
+  bodyKeyword.value = ''
+}
+
+watch([bodyMode, activeKeyword, () => filter.source, () => filter.instance,
+  () => filter.favorite, () => filter.authored], () => load())
 watch(() => [props.target, props.binding, props.library, props.project], (_, old) => {
   if (props.library !== undefined) skillInventory.value = 'Library'
   else if (props.project) skillInventory.value = 'Project'
@@ -344,9 +376,15 @@ void discover('open')
     <template #list>
       <header><h1>{{ ui.t.skills }}</h1><button class="maintenance-link" :disabled="busy || dirty" @click="discover('rebuild')">{{ busy ? t.busy : t.rebuild }}</button></header>
       <fieldset class="filters" :disabled="busy || dirty">
-        <label class="flex items-center gap-2"><Search :size="14"/><input v-model="filter.keyword" :placeholder="ui.t.search" :aria-label="ui.t.search">
-          <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="filter.keyword = ''"><X :size="14"/></button>
+        <label class="flex items-center gap-2"><Search :size="14" aria-hidden="true"/>
+          <input v-model="filter.keyword" :placeholder="bodyMode ? t.bodyMode : ui.t.search" :aria-label="bodyMode ? t.bodyMode : ui.t.search"
+            @keyup.enter="submitBodySearch">
+          <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="clearSearch"><X :size="14"/></button>
         </label>
+        <div class="skill-tools">
+          <button :aria-pressed="bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''"><FileText :size="14" aria-hidden="true"/>{{ t.bodyMode }}</button>
+          <button v-if="bodyMode" :disabled="!canSearchBody" @click="submitBodySearch">{{ t.bodySubmit }}</button>
+        </div>
         <div class="skill-tools">
           <button @click="skillInventory = 'Library'"><Archive :size="14"/>{{ ui.t.libraryUi.title }}</button>
           <button @click="discover('refresh')"><RefreshCw :size="14"/>{{ t.refresh }}</button>
@@ -384,6 +422,14 @@ void discover('open')
         </details>
       </fieldset>
       <p v-if="error" role="alert" class="p-4">{{ ui.t[error.kind] }} · {{ error.context }}</p>
+      <div v-else-if="bodyMode" class="p-3 text-sm" role="status">
+        <p v-if="bodyLoading">{{ t.bodyLoading }}</p>
+        <template v-else-if="bodyStatus">
+          <p><strong>{{ bodyKeyword }}</strong> · {{ t.bodyStatus(bodyStatus.checked, bodyStatus.skipped) }}</p>
+          <p v-if="!groups.length">{{ t.bodyEmpty }}</p>
+        </template>
+        <p v-else>{{ t.bodyHint }}</p>
+      </div>
       <p v-else-if="!busy && !groups.length" class="p-4">{{ ui.t.empty }}</p>
       <button v-for="g in groups" :key="g.ids[0]" class="resource catalog-row" :disabled="busy"
         :aria-pressed="!!selected && g.ids.includes(selected)" @click="select(g.ids[0])">
@@ -392,9 +438,10 @@ void discover('open')
           <span v-if="g.status !== 'Normal' || g.ids.length > 1">{{ t[g.status] }} · {{ g.ids.length }}</span>
           <ClientIcon v-for="client in g.clients" :key="client" :client="client" :label="ui.t[`client${client}`]"/>
         </small>
+        <span v-if="g.excerpt" class="body-excerpt">{{ g.excerpt.before }}<mark>{{ g.excerpt.matched }}</mark>{{ g.excerpt.after }}</span>
       </button>
-      <button v-if="filter.offset" :disabled="busy" @click="load(filter.offset - 50)">{{ t.back }}</button>
-      <button v-if="next !== null" :disabled="busy" @click="load(next)">{{ t.more }}</button>
+      <button v-if="filter.offset" :disabled="busy || bodyLoading" @click="load(filter.offset - 50)">{{ t.back }}</button>
+      <button v-if="next !== null" :disabled="busy" @click="load(next)">{{ bodyMode ? t.bodyNext : t.more }}</button>
     </template>
     <template #detail>
       <header class="detail-title">
@@ -527,6 +574,8 @@ textarea { width: 100%; padding: 8px; border: 1px solid var(--line); color: var(
 .skill-tools select { width:100%; text-overflow:ellipsis }
 .skill-tools button[aria-pressed=true] { background:var(--active); border-color:var(--accent) }
 .skill-extra summary { padding:0 }
+.catalog-row > .body-excerpt { grid-row:3; grid-column-end:-1; white-space:pre-line; overflow-wrap:anywhere }
+.body-excerpt mark { background:var(--active); color:var(--accent); font-weight:650 }
 .detail-label,.binding-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
 .detail-label { font:inherit; color:inherit }
 .links-title { display:flex; gap:8px; align-items:center }

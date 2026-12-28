@@ -395,3 +395,54 @@ it('renders indexed Skills immediately without issuing a full refresh on mount',
   expect(calls).not.toHaveBeenCalledWith('refresh_skills', {})
   view.unmount()
 })
+
+
+it('searches Skill bodies on submit and keeps the active filter and term when continuing past an empty batch', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  localStorage.setItem('ui.language', 'en')
+  const calls = vi.fn((cmd, args) => {
+    switch (cmd) {
+      case 'list_agents': return []
+      case 'list_resources': return { items: [], next: null }
+      case 'search_skill_bodies': return args.filter.offset === 0
+        ? { items: [], next: 50, checked: 50, skipped: 1 }
+        : { items: [{
+          group: { name: 'fixture', description: '', ids: ['body-hit'], clients: ['Codex'], status: 'Normal' },
+          excerpt: { before: 'Read ', matched: '<img>', after: ' literally' },
+        }], next: null, checked: 1, skipped: 0 }
+      case 'get_resource': return {
+        summary: { id: args.id, kind: 'Skill', name: 'fixture', path: '/fixture/SKILL.md',
+          description: '', version: 'v1', status: 'Normal', favorite: true, authored: false },
+        bindings: [],
+      } satisfies Detail_Serialize
+      default: throw Error(cmd)
+    }
+  })
+  mockIPC(calls)
+  const view = mount(Skills, { global: { plugins: [createPinia()] } })
+  await flushPromises()
+  const click = async (label: string) => {
+    await view.findAll('button').find(button => button.text() === label)!.trigger('click')
+    await flushPromises()
+  }
+  await click('Favorite')
+  await click('Search body')
+  const input = view.get('input[aria-label="Search body"]')
+  await input.setValue('<img>')
+  await flushPromises()
+  expect(calls.mock.calls.some(([cmd]) => cmd === 'search_skill_bodies')).toBe(false)
+  await click('Find')
+  expect(calls).toHaveBeenCalledWith('search_skill_bodies', {
+    filter: expect.objectContaining({ keyword: '<img>', favorite: true, offset: 0 }),
+  })
+  expect(view.get('[role=status]').text()).toContain('Skipped: 1')
+  await input.setValue('unsubmitted')
+  await click('Search next batch')
+  expect(calls).toHaveBeenCalledWith('search_skill_bodies', {
+    filter: expect.objectContaining({ keyword: '<img>', favorite: true, offset: 50 }),
+  })
+  expect(view.get('.resource mark').text()).toBe('<img>')
+  expect(view.find('.resource img').exists()).toBe(false)
+  expect(view.get('article h1').text()).toBe('fixture')
+  view.unmount()
+})
