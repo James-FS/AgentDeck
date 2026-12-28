@@ -4,6 +4,8 @@ AgentDeck 是面向 Windows 的本地桌面工具，用于整理 AI 编程客户
 
 桌面版目前处于发布准备阶段。生产版启动、内存门槛和部分 Windows 集成项仍待验收，当前构建适合本机试用。 [验证范围](docs/desktop-development.md#验证范围)
 
+[v0.1.0 预发行说明](docs/releases/v0.1.0.md) · [MIT 许可证](LICENSE)
+
 ## 桌面版
 
 - [Windows 用户指南](docs/refactor/p7-user-guide.md)介绍 Windows x64 和 WebView2 要求、安装与免安装形式，以及独立的数据目录。
