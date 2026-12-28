@@ -1,0 +1,54 @@
+name: P0 checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  p0-checks:
+    name: Windows · fmt / test / clippy / bindings / build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      # 版本固定（唯一来源）：src-tauri/rust-toolchain.toml 写死了
+      # channel = 1.100.1、profile = minimal、components = [rustfmt, clippy]、
+      # targets = [x86_64-pc-windows-msvc]。在 src-tauri 目录下让 rustup 读它，
+      # 不要在 workflow 里另抄一遍版本号，避免两处漂移。
+      - name: Install Rust toolchain from src-tauri/rust-toolchain.toml
+        working-directory: src-tauri
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+          $v = rustc --version
+          Write-Output $v
+          if ($v -notmatch '^rustc 1\.100\.1 ') { throw "unexpected rustc: $v" }
+          cargo --version
+          cargo fmt --version
+          cargo clippy --version
+
+      # Node 固定到本机验证过的 24.22.3（runner 预装的 Node 是 22.x）。
+      # 缓存只缓存 npm 下载目录，键为 src/package-lock.json —— src/ 是独立 npm 工程。
+      - name: Set up Node 24.22.3 (npm cache for src/)
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      # 与本地完全同一条路径：fmt → test → clippy → 生成 bindings 前后 SHA 比对
+      # → npm ci → npm run build → release 构建（custom-protocol）。
+      # 该脚本会自行 Set-Location 到 src-tauri，并从 rust-toolchain.toml 取得固定工具链。
+      - name: Run src-tauri/check.ps1
+        run: pwsh -NoProfile -File src-tauri/check.ps1

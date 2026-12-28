@@ -1,0 +1,33 @@
+{
+  "name": "agentdeck-p0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build",
+    "dev": "vite",
+    "test": "vitest run",
+    "test:e2e": "playwright test --config playwright.config.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.9.0",
+    "lucide-vue-next": "0.548.0",
+    "pinia": "3.0.3",
+    "reka-ui": "2.6.1",
+    "vue": "3.5.22",
+    "vue-router": "4.6.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@tailwindcss/vite": "4.1.17",
+    "@types/web-bluetooth": "0.0.21",
+    "@vitejs/plugin-vue": "6.0.1",
+    "@vue/test-utils": "2.6.0",
+    "jsdom": "31.3.0",
+    "tailwindcss": "4.1.17",
+    "typescript": "5.9.3",
+    "vite": "7.1.12",
+    "vitest": "5.1.2",
+    "vue-component-type-helpers": "3.1.1",
+    "vue-tsc": "3.1.1"
+  }
+}

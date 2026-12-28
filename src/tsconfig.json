@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true,"module":"ESNext","target":"ES2022","moduleResolution":"Bundler","types":["vite/client","web-bluetooth"],"noEmit":true},"include":["app","features","shared","generated","tests/unit"]}

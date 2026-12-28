@@ -1,0 +1,44 @@
+{
+  "productName": "AgentDeck P0",
+  "identifier": "dev.agentdeck.p0",
+  "version": "0.1.0",
+  "build": {
+    "frontendDist": "../src/dist",
+    "devUrl": "http://localhost:5173"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "AgentDeck P0", "create": false, "width": 1280, "height": 820, "center": true, "preventOverflow": true
+      }
+    ],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "main-events",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "core:window:allow-close",
+            "core:window:allow-destroy"
+          ]
+        },
+        {
+          "identifier": "popover-events",
+          "windows": ["popover"],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "core:window:allow-close"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}
