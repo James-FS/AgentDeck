@@ -7,6 +7,8 @@ node_modules/
 **/.tsbuildinfo
 work/
 coverage/
+src/test-results/
+/src-tauri/verify-ui.stdout.txt
 __pycache__/
 *.pyc
 .env

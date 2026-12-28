@@ -1,0 +1,38 @@
+import { createRouter, createWebHashHistory, type RouteLocationNormalized } from 'vue-router'
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import Skills from '../features/resources/Skills.vue'
+import Overview from '../features/overview/Overview.vue'
+import Resources from '../features/resources/Resources.vue'
+import Agents from '../features/agents/Agents.vue'
+import Usage from '../features/usage/Usage.vue'
+import History from '../features/history/History.vue'
+import Settings from '../features/settings/Settings.vue'
+
+const pages = {
+  overview: Overview, skills: isTauri() ? Skills : () => import('../features/resources/BrowserSkills.vue'), plugins: Resources, mcp: Resources,
+  clients: Agents, projects: Agents, analytics: Usage, sessions: Usage,
+  history: History, settings: Settings,
+}
+
+const last = localStorage.getItem('ui.page')
+export const router = createRouter({
+  history: createWebHashHistory(),
+  routes: [
+    ...Object.entries(pages).map(([name, component]) => ({
+      path: '/' + name, name, component,
+      props: (route: RouteLocationNormalized) => {
+        const query = route.query
+        const value = (key: string) => typeof query[key] === 'string' ? query[key] : undefined
+        if (name === 'skills') return { page: name, target: value('target'), binding: value('binding'),
+          library: value('library'), distribution: value('distribution'), project: value('project') }
+        if (name === 'plugins' || name === 'mcp') return { page: name, binding: value('binding') }
+        return { page: name }
+      },
+    })),
+    { path: '/:pathMatch(.*)*', redirect: { name: last && Object.hasOwn(pages, last) ? last : 'overview' } },
+  ],
+})
+router.afterEach((to, _, failure) => {
+  if (!failure && (!isTauri() || getCurrentWindow().label === 'main')) localStorage.setItem('ui.page', String(to.name))
+})

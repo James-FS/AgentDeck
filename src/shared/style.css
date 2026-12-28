@@ -1,0 +1,291 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fff, #1b1d20);
+  --panel: light-dark(#f5f7f8, #16191c);
+  --line: light-dark(#e3e5e8, #32353a);
+  --ink: light-dark(#20242a, #e7e9ed);
+  --quiet: light-dark(#616976, #a4aab5);
+  --accent: light-dark(#286554, #96d5bf);
+  --solid: light-dark(#2e735e, #8ecbb5);
+  --on-solid: light-dark(#fff, #151b1a);
+  --danger: light-dark(#a53439, #ff9a9d);
+  --codex: light-dark(#4069a4, #91b8ef);
+  --claude: light-dark(#a95835, #edaa85);
+  --harness: light-dark(#6851a5, #b6a1ec);
+  --active: light-dark(#deede8, #223d37);
+  --hover: light-dark(#eef0f2, #272a2f);
+  --space: 8px;
+  --small: 12px;
+  --meta: 13px;
+  --body: 14px;
+  --title: 18px;
+  --kpi: 24px;
+  font: var(--body)/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--ink);
+  background: var(--surface);
+}
+[data-theme="dark"] { color-scheme: dark }
+[data-theme="light"] { color-scheme: light }
+button, input, select { font: inherit }
+button, select { cursor: pointer }
+svg { flex: none; stroke-width: 1.65 }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+h1 { font-size: var(--title); font-weight: 600 }
+h2, small, footer { font-size: var(--small); color: var(--quiet) }
+h2 { font-weight: 500 }
+p, dt { color: var(--quiet) }
+.shell { height: 100dvh; display: grid; grid-template-columns: 204px minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto }
+nav { display: flex; flex-direction: column; overflow: auto; padding: 0 var(--space); background: var(--panel); border-right: 1px solid var(--line) }
+.brand { min-height: 56px; padding-inline: 8px; font-size: var(--title); letter-spacing: -.4px }
+.brand > svg { padding:4px; width:28px; height:28px; color:var(--on-solid); background:var(--solid); border-radius:7px }
+nav section { padding-bottom: 12px }
+nav section:last-child { margin-top: auto; border-top: 1px solid var(--line); padding-top: 8px }
+nav h2 { padding: 4px 8px }
+nav a, .summary { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 5px }
+nav a:hover, .summary:hover, .resource:hover, [role=radio]:hover { background: var(--hover) }
+nav .router-link-active, .resource[aria-pressed=true], [role=radio][data-state=checked] {
+  color: var(--accent); background: var(--active); font-weight: 600
+}
+main { overflow: auto }
+footer { grid-column: 1/-1; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--panel); flex-wrap: wrap }
+header { display: flex; align-items: center; gap: var(--space); height: 56px; padding-inline: 20px; border-bottom: 1px solid var(--line) }
+header span { font-size: var(--small); color: var(--quiet) }
+article { padding: clamp(16px, 3vw, 32px); max-width: 940px; overflow-wrap: anywhere }
+article h1 { font-size: var(--kpi); margin-bottom: var(--space) }
+article h2 { margin: 24px 0 8px }
+article b { font-size: var(--kpi); font-weight: 550; font-variant-numeric: tabular-nums }
+.split { display: grid; height: 100%; min-width: 412px }
+.split section { min-width: 0; overflow: auto }
+.divider { touch-action: none; cursor: col-resize; display: grid; justify-content: center }
+.divider::before { content: ""; width: 1px; background: var(--line) }
+.divider:is(:hover,:active,:focus-visible)::before { width: 3px; background: var(--accent) }
+.filters { display: grid; gap: 8px; padding: 12px }
+.filters label, select { padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; min-width: 0 }
+.filters label:focus-within { border-color: var(--accent) }
+.filters input { min-width: 0; width: 100%; outline: none }
+select { color: var(--quiet); background: var(--surface); font-size: var(--small) }
+dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 16px; margin-block: 24px; border-block: 1px solid var(--line); padding-block: 16px; font-size: var(--meta) }
+pre { white-space: pre-wrap; padding: 12px; background: var(--panel); font-size: var(--meta) }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 16px; border-bottom: 1px solid var(--line) }
+[role=radio] { border: 1px solid var(--line); border-radius: 4px; padding: 4px 12px }
+body { -webkit-font-smoothing: antialiased }
+h1, .brand { letter-spacing: -.025em }
+main { min-width:0; background:var(--surface) }
+main > header, .split > section > header { position:sticky; top:0; z-index:2; background:var(--surface); flex-wrap:wrap; height:auto; min-height:56px; padding-block:8px }
+main > header > h1, .split > section > header > h1 { margin-right:auto }
+article > h2, article section > h2 { font-size:var(--body); color:var(--ink); font-weight:600 }
+article { margin-inline:auto }
+button:disabled { opacity:.55; cursor:not-allowed }
+button:not(:disabled):hover { background-color:var(--hover) }
+button, a, select, input { transition:background-color .12s, border-color .12s }
+:where(article,.split) :where(button:not(.resource),a.action), .toolbar-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:30px; padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:var(--meta); font-weight:500
+}
+:where(article) :where(input:not([type=checkbox],[type=radio],[type=file]),select,textarea) {
+  background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-width:0; max-width:100%
+}
+:where(article) a:not(.summary) { color:var(--accent); font-weight:500 }
+:where(article) a:hover { text-decoration:underline }
+button.primary, .split button.primary:not(.resource) { color:var(--on-solid); background:var(--solid); border-color:transparent }
+button.primary:not(:disabled):hover { background:var(--accent) }
+button.destructive, [role=alert] { color:var(--danger) }
+:is(dd,dt,small,code) { min-width:0; overflow-wrap:anywhere }
+summary { cursor:pointer; font-weight:500; color:var(--quiet); font-size:var(--meta); padding-block:6px }
+summary:hover { color:var(--accent) }
+details > summary + * { margin-top:8px }
+nav { padding-inline:12px; overflow-x:hidden }
+nav h2 { font-weight:600; margin-block:4px; padding-inline:12px }
+nav a { padding:8px 12px; gap:12px; margin-bottom:2px; border-radius:6px; min-height:36px }
+nav a > svg { color:var(--quiet) }
+nav a.router-link-active { box-shadow:inset 3px 0 var(--solid) }
+nav a.router-link-active > svg { color:var(--accent); stroke-width:2 }
+nav .router-link-active:hover { background:var(--active) }
+.shell .desktop-search:hover { border-color:var(--quiet); color:var(--ink) }
+.desktop-search kbd { padding:1px 4px; background:var(--panel); border:1px solid var(--line); border-radius:4px }
+.shell .rail-toggle { color:var(--quiet) }
+.shell .rail-toggle:hover { color:var(--ink) }
+main { scroll-padding-block-start:64px }
+@media (prefers-reduced-motion:reduce) {
+  button, a, select, input { transition:none }
+}
+.brand { gap:8px; min-height:60px }
+.brand strong { font-size:var(--title) }
+.rail-toggle { margin-left:auto; padding:4px; border-radius:4px }
+.shell .desktop-search { margin:0 0 16px; border:1px solid var(--line); padding:8px; background:var(--surface); border-radius:6px; color:var(--quiet); font-size:var(--meta); white-space:nowrap }
+.shell .desktop-search span { overflow:hidden; text-overflow:ellipsis }
+kbd { font:var(--small) "Segoe UI",sans-serif }
+footer:empty { display:none }
+.status-line { display:flex; align-items:center; gap:8px }
+.status-line svg { color:var(--accent) }
+.shell.compact { grid-template-columns:60px minmax(0,1fr) }
+.compact nav :is(h2,span,strong,kbd,.brand > svg) { display:none }
+.compact nav :is(a,.brand,.desktop-search) { justify-content:center; padding-inline:0 }
+.compact .rail-toggle { margin:auto }
+@media (max-width:960px) {
+  .shell { grid-template-columns:60px minmax(0,1fr) }
+  nav :is(h2,span,strong,kbd,.rail-toggle) { display:none }
+  nav :is(a,.brand,.desktop-search) { justify-content:center; padding-inline:0 }
+  .compact nav .brand > svg { display:block }
+  nav section { padding-bottom:8px }
+}
+@media (max-height:720px) {
+  .brand { min-height:44px }
+  nav section { padding-bottom:4px }
+  nav h2 { margin-block:0 }
+  nav a { padding-block:5px }
+  .shell .desktop-search { margin-bottom:8px }
+}
+.split > section { container-type:inline-size }
+.split > section:first-child { background:color-mix(in srgb,var(--panel) 42%,var(--surface)) }
+.split > section:first-child > header { padding-inline:12px; background:var(--surface) }
+.split > section:last-child > header { font-weight:600; color:var(--quiet); font-size:var(--meta) }
+.split article { padding:clamp(16px,4cqi,32px) }
+.filters { min-width:0; border-bottom:1px solid var(--line) }
+.filters label, .filters select { background:var(--surface); border-radius:6px; min-height:32px; width:100% }
+.filters label.flex-1 { width:auto }
+.filters input { font-size:var(--meta) }
+.filters > label:focus-within { border-color:var(--accent); outline:2px solid var(--active) }
+.filters .clear-search { border:0; padding:2px; min-height:20px; color:var(--quiet) }
+.filters > summary,.filters > details > summary { font-size:var(--small); padding-block:2px }
+.filters :is(button,select) { font-size:var(--meta) }
+.split .filters button[aria-pressed=true],.split .resource-tools button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:var(--active) }
+.split .catalog-row { height:auto; min-height:56px; grid-template-columns:18px minmax(0,1fr) auto; padding:9px 12px; gap:2px 9px }
+.catalog-row > svg { grid-column:1; grid-row:1/3; color:var(--quiet) }
+.catalog-row[aria-pressed=true] > svg { color:var(--accent) }
+.catalog-row > strong,.catalog-row > span { grid-column:2 }
+.resource.catalog-row > small { grid-column:3; font-weight:400; font-size:var(--small) }
+.catalog-row > small .client-icon { display:inline-flex }
+.resource-detail > h1 { line-height:1.3; margin-bottom:8px }
+.resource-detail > p { line-height:1.65 }
+.resource-detail dl { grid-template-columns:minmax(92px,auto) minmax(0,1fr); gap:12px 18px; padding-block:18px }
+.resource-detail dt { font-size:var(--meta) }
+.resource-detail dd { font-weight:500 }
+.resource-detail dd summary { padding:0; color:var(--accent) }
+.resource-detail code { font:var(--small)/1.6 Consolas,monospace; user-select:all }
+.resource-detail > h2 { margin-top:22px }
+@container(max-width:420px) {
+  .resource-detail dl { grid-template-columns:1fr; gap:4px }
+  .resource-detail dd { margin-bottom:8px }
+}
+@container(max-width:250px) {
+  .split .catalog-row { grid-template-columns:minmax(0,1fr) auto; padding-inline:8px }
+  .catalog-row > svg { display:none }
+  .catalog-row > strong,.catalog-row > span { grid-column:1 }
+  .resource.catalog-row > small { grid-column:2 }
+}
+.resource { display:grid; width:100%; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:19px 17px; height:44px;
+  column-gap:8px; text-align:left; padding:4px 12px 3px; border-bottom:1px solid var(--line); align-items:center }
+.resource strong, .resource span, .resource small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.resource strong { font-weight:600 }
+.resource span { grid-row:2; color:var(--quiet); font-size:var(--small); font-weight:400 }
+.resource small { grid-column:2; grid-row:1/3; max-width:106px }
+.split .resource[aria-pressed=true] { background:var(--active); box-shadow:inset 3px 0 var(--solid) }
+@container (max-width:240px) {
+  .resource small { max-width:64px }
+  .split > section > header { padding-inline:8px }
+  dl { grid-template-columns:1fr; gap:4px }
+}
+.heading-line { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.heading-line h2 { margin:0; margin-right:auto }
+.empty-state { text-align:center; padding:40px 16px; color:var(--quiet) }
+.path-label { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--quiet); font-size:var(--meta) }
+.agent-mark { display:inline-flex; align-items:center; gap:6px; font-size:var(--meta); font-weight:600 }
+.agent-mark::before { content:""; width:8px; height:8px; flex:none; border-radius:50%; background:var(--agent-color,var(--quiet)) }
+[data-client="Codex"] { --agent-color:var(--codex) }
+[data-client="ClaudeCode"] { --agent-color:var(--claude) }
+[data-client="DeepSeekHarness"] { --agent-color:var(--harness) }
+
+
+/* Token categories have the same order and color in charts and details. */
+[data-series="0"] { --part:var(--solid) }
+[data-series="1"] { --part:var(--codex) }
+[data-series="2"] { --part:var(--claude) }
+[data-series="3"] { --part:var(--harness) }
+[data-series="4"] { --part:var(--quiet) }
+[data-kind=input_uncached] { --part:var(--codex) }
+[data-kind=cache_read] { --part:var(--solid) }
+[data-kind=cache_write] { --part:var(--harness) }
+[data-kind=output_total] { --part:var(--claude) }
+.segmented { display:inline-flex; align-items:center; flex-wrap:wrap; gap:2px; padding:3px; border-radius:8px; background:var(--panel) }
+.segmented button { min-height:26px; padding:3px 10px; font-size:var(--small); border:1px solid transparent; color:var(--quiet); background:transparent }
+.segmented button[aria-pressed=true] { color:var(--accent); border-color:var(--line); background:var(--surface); font-weight:600; box-shadow:0 1px 2px #00000008 }
+
+/* No continuously animated or full-window blur. Only overlapping panels need sampling. */
+@media not (prefers-reduced-transparency:reduce) {
+  @media (forced-colors:none) {
+    :root[data-material=glass] {
+      --glaze:light-dark(#ffffffa8,#22282ec9);
+      --rim:light-dark(#ffffffee,#ffffff26);
+      --edge:light-dark(#325e7324,#b3d1e526);
+      --lens:inset 0 1px 0 var(--rim),inset 0 -1px 1px #0c22330d,0 2px 5px #1126370d;
+      --active:light-dark(#d2ede6,#20433d);
+      --panel:light-dark(#ebf3f58c,#15202c8c);
+      --line:light-dark(#3d647321,#bddce71e);
+    }
+    [data-material=glass] .shell {
+      background:
+        radial-gradient(ellipse at 3% 4%,light-dark(#bceade,#18473e) 0%,transparent 37%),
+        radial-gradient(ellipse at 98% 0%,light-dark(#c8daf9,#243c60),transparent 48%),
+        radial-gradient(ellipse at 67% 72%,light-dark(#e8e2fa,#2d2848),transparent 39%),
+        radial-gradient(ellipse at 4% 100%,light-dark(#dcdcf7,#312d49),transparent 36%),
+        light-dark(#f4f8f9,#131c23);
+    }
+    [data-material=glass] main { background:color-mix(in srgb,var(--surface) 45%,transparent) }
+    [data-material=glass] nav { background:linear-gradient(150deg,var(--glaze),transparent 68%); box-shadow:inset -1px 0 var(--rim); border-color:var(--edge) }
+    [data-material=glass] :is(main > header,.split > section > header) {
+      background:var(--glaze); backdrop-filter:blur(15px) saturate(145%);
+      border-color:var(--edge); box-shadow:inset 0 -1px var(--rim);
+    }
+    [data-material=glass] :is(.desktop-search,.segmented,[role=radiogroup]) {
+      border-radius:15px; border:1px solid var(--edge); background:var(--glaze); box-shadow:var(--lens)
+    }
+    [data-material=glass] nav a { border-radius:12px }
+    [data-material=glass] :is(nav a.router-link-active,.settings-nav button[aria-current],.segmented button[aria-pressed=true],[role=radio][data-state=checked]) {
+      color:var(--accent); border-radius:12px; border-color:var(--edge);
+      background:linear-gradient(164deg,light-dark(#ffffffc9,#ffffff21),transparent 53%,light-dark(#ffffff63,#ffffff0b)),var(--active);
+      box-shadow:var(--lens),0 0 0 1px var(--edge)
+    }
+    [data-material=glass] :is(.toolbar-button,button.primary) { border-radius:16px; box-shadow:var(--lens); background-image:linear-gradient(175deg,#ffffff2b,transparent 58%,#ffffff12) }
+    [data-material=glass] .shell dialog { background:var(--glaze); backdrop-filter:blur(24px) saturate(150%); border-color:var(--rim); border-radius:18px; box-shadow:0 18px 60px #0d203327 }
+    [data-material=glass] .shell footer { background:var(--glaze) }
+    /* On large rounded surfaces WebView2 uses considerably less GPU memory
+       for a single outline than for borders plus stacked inset/outset shadows. */
+    html[data-material=glass] .shell :is(.totals,.metrics-head,.overview-grid > section,.trend-panel,.session-workspace) {
+      background:var(--glaze); border:0; border-radius:16px;
+      outline:1px solid var(--edge); box-shadow:inset 0 1px var(--rim);
+    }
+    [data-material=glass] .shell :is(.totals,.metrics-head,.overview-grid > section,.trend-panel) { padding:16px 20px }
+    html[data-material=glass] .shell :is(.totals,.metrics-head) {
+      background:
+        radial-gradient(ellipse 54% 160% at 105% -65%,light-dark(#c4e7ff95,#5067c33a),transparent 80%),
+        radial-gradient(ellipse 60% 150% at -18% 142%,light-dark(#70d1bd70,#39bea335),transparent 85%),
+        var(--glaze);
+    }
+    [data-material=glass] .shell .totals { margin-bottom:12px; padding-block:12px }
+    [data-material=glass] .shell .overview-grid > section { padding-block:12px }
+    [data-material=glass] .shell .overview-grid { gap:12px }
+    [data-material=glass] .shell .metrics-head { margin:14px 0 }
+    [data-material=glass] .shell .session-workspace { overflow:hidden }
+    [data-material=glass] .shell .trend-panel { margin-bottom:12px }
+    [data-material=glass] .shell .activity-calendar { border-top:0 }
+    [data-material=glass] .shell :is(.periods > button,.view-tabs > button)[aria-pressed=true] {
+      border-radius:12px; background:linear-gradient(168deg,var(--glaze),transparent 65%),var(--active);
+      border-color:var(--edge); border-bottom-width:1px; box-shadow:var(--lens)
+    }
+    [data-material=glass] .shell :is(.view-tabs,.periods) > button { min-height:30px; padding-block:4px }
+    [data-material=glass] .shell .session-pane .scope-label { background:var(--glaze) }
+    [data-material=glass] .shell .settings-nav button[aria-current] { border-radius:9px }
+    [data-material=glass] .shell .segmented button { border-radius:12px }
+    @media (prefers-reduced-motion:no-preference) {
+      [data-material=glass] .shell :is(.segmented button,.toolbar-button,nav a,button.primary) { transition:background-color .14s,transform .16s ease-out }
+      [data-material=glass] .shell :is(.segmented button,.toolbar-button,nav a,button.primary):enabled:active,
+      [data-material=glass] .shell nav a:active { transform:scale(.97) }
+    }
+    [data-material=glass] .shell .metrics { background:var(--surface) }
+    [data-material=glass] .shell .metrics thead th { background:color-mix(in srgb,var(--active) 40%,var(--surface)) }
+    [data-material=glass] .shell .timeline i { background-image:linear-gradient(150deg,#ffffff28,transparent 52%); box-shadow:inset 1px 0 #ffffff25,inset -1px 0 #00000010 }
+  }
+}

@@ -1,0 +1,6 @@
+[toolchain]
+# Tauri builds depend on the Rust toolchain. Keep local and CI builds on the same release.
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]

@@ -1,5 +1,23 @@
 # AgentDeck
 
+AgentDeck 是面向 Windows 的本地桌面工具，用于整理 AI 编程客户端的 Skills、Plugins 和 MCP，并查看本机日志中的 Token 用量、缓存命中率和会话统计。
+
+桌面版目前处于发布准备阶段。生产版启动、内存门槛和部分 Windows 集成项仍待验收，当前构建适合本机试用。 [验证范围](docs/desktop-development.md#验证范围)
+
+[v0.1.0 预发行说明](docs/releases/v0.1.0.md) · [MIT 许可证](LICENSE)
+
+## 桌面版
+
+- [Windows 用户指南](docs/refactor/p7-user-guide.md)介绍 Windows x64 和 WebView2 要求、安装与免安装形式，以及独立的数据目录。
+- Codex、Claude Code 和 DeepSeek Harness 使用已登记实例。Kimi Code、Gemini CLI 和 OpenCode 可以手动导入受支持的本地日志或数据库。
+- 前端位于 `src/`，使用 npm。桌面后端位于 `src-tauri/`，使用 Rust 和 Tauri。 [开发指南](docs/desktop-development.md) · [Windows 打包](src-tauri/packaging/README.md)
+
+## 旧版 Web 工具
+
+<details>
+<summary>展开旧版 Web 工具的使用、开发与测试说明（仅适用于 apps/ 和 packages/）</summary>
+
+
 AgentDeck 是一个运行在本机的 Web 工具，用于盘点和管理 Codex、ZCode、Claude Code 与 DeepSeek Harness 的部分本地 Skill、插件和 MCP 配置。也可以直接登记独立 Skill 目录，不要求先安装或发现客户端。
 
 它帮助你查看资源来源、配置状态和使用范围，预览 Skill 内容，对比不同副本，并跟踪目录变化。**磁盘发现、配置启用和客户端实际加载是不同的状态**；AgentDeck 不会启动 Skill、插件或 MCP 服务进程。
@@ -340,3 +358,5 @@ Codex 原生验收覆盖 Windows / CLI 0.159.2 下，隔离配置根中的独立
 - `scripts`：Windows 一键启动脚本和扫描性能基准。
 - `fixtures`、`tests`：扫描夹具、单元/集成与浏览器测试。
 - `docs`：[第三阶段实施方案](docs/phase-three-plan.md)、[阶段验收记录](docs/phase-three-acceptance.md)，[易用性与视觉优化方案](docs/usability-and-visual-improvement-plan.md)及其[验收记录](docs/usability-and-visual-acceptance.md)，[资源管理整理实施方案](docs/resource-library-organization-plan.md)及其[验收记录](docs/resource-library-organization-acceptance.md)，[页面筛选与操作简化实施方案](docs/interaction-simplification-plan.md)及其[验收记录](docs/interaction-simplification-acceptance.md)，[资源库筛选精简实施方案](docs/resource-filter-reduction-plan.md)及其[验收记录](docs/resource-filter-reduction-acceptance.md)。验收记录描述当时执行的验证结果，当前状态应以实际运行检查为准。
+
+</details>

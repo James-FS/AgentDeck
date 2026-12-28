@@ -1,0 +1,444 @@
+mod startup;
+pub mod summary;
+mod tray;
+mod watch;
+use crate::{
+    commands::{self, ResourcesChanged},
+    usage,
+};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::{
+    path::PathBuf,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Manager, RunEvent};
+use tauri_specta::Event;
+
+#[derive(Serialize, Deserialize, Type, Debug, Clone, Copy)]
+pub enum DesktopError {
+    Database,
+    Library,
+    Settings,
+    Unsupported,
+    StartupRead,
+    StartupWrite,
+    InvalidQuery,
+    InvalidLanguage,
+    TraySetup,
+    TrayMenu,
+    WatchPathMissing,
+    WatchIo,
+    WatchNotify,
+    Window,
+    Busy,
+    Scan,
+    Usage,
+    Event,
+}
+impl From<rusqlite::Error> for DesktopError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Database
+    }
+}
+impl From<tauri::Error> for DesktopError {
+    fn from(_: tauri::Error) -> Self {
+        Self::Event
+    }
+}
+#[derive(Serialize, Deserialize, Type, Clone, Event)]
+pub struct ScanProgress {
+    task_id: u32,
+    stage: String,
+    progress: u32,
+    done: bool,
+    error: Option<DesktopError>,
+}
+#[derive(Serialize, Deserialize, Type, Clone, Event)]
+pub struct UsageUpdated {
+    pub source: String,
+    #[specta(type=Option<f64>)]
+    pub range_start: Option<i64>,
+    #[specta(type=Option<f64>)]
+    pub range_end: Option<i64>,
+}
+#[derive(Serialize, Deserialize, Type, Clone, Event)]
+pub struct QuotaUpdated {
+    pub instance_id: String,
+    #[specta(type=Option<f64>)]
+    pub snapshot_at: Option<i64>,
+    pub status: String,
+}
+#[derive(Serialize, Deserialize, Type, Clone, Event)]
+pub struct DesktopAction {
+    route: String,
+}
+#[derive(Serialize, Deserialize, Type, Clone, Event)]
+pub struct DesktopStateChanged {}
+#[derive(Serialize, Type)]
+pub struct DesktopState {
+    collection_paused: bool,
+    autostart_enabled: Option<bool>,
+    autostart_supported: bool,
+    autostart_error: Option<DesktopError>,
+    tray_ready: bool,
+    tray_reason: Option<DesktopError>,
+    version: String,
+    app_data_dir: PathBuf,
+    watcher_sources: Vec<PathBuf>,
+    watcher_error: Option<DesktopError>,
+    refresh_error: Option<DesktopError>,
+    #[specta(type=Option<f64>)]
+    last_scan_at: Option<i64>,
+    #[specta(type=Option<f64>)]
+    last_usage_refresh_at: Option<i64>,
+}
+#[derive(Default)]
+struct Activity {
+    paused: bool,
+    sources: Vec<PathBuf>,
+    error: Option<DesktopError>,
+    refresh_error: Option<DesktopError>,
+    language: tray::Language,
+    scan: Option<i64>,
+    usage: Option<i64>,
+}
+struct Desktop {
+    dir: PathBuf,
+    startup: startup::Autostart,
+    activity: Mutex<Activity>,
+    tray: Result<tray::Items, DesktopError>,
+    worker: OnceLock<watch::Worker>,
+    refresh: Mutex<()>,
+}
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+fn isolated() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("AGENTDECK_TEST_ROOT").is_some()
+}
+pub fn state(app: &AppHandle) -> DesktopState {
+    let d = app.state::<Desktop>();
+    let enabled = d.startup.enabled();
+    let a = d.activity.lock().unwrap();
+    DesktopState {
+        collection_paused: a.paused,
+        autostart_enabled: enabled.ok(),
+        autostart_error: enabled.err(),
+        autostart_supported: d.startup.supported(),
+        tray_ready: d.tray.is_ok(),
+        tray_reason: d.tray.as_ref().err().cloned(),
+        version: app.package_info().version.to_string(),
+        app_data_dir: d.dir.clone(),
+        watcher_sources: a.sources.clone(),
+        watcher_error: a.error,
+        refresh_error: a.refresh_error,
+        last_scan_at: a.scan,
+        last_usage_refresh_at: a.usage,
+    }
+}
+fn changed(app: &AppHandle) {
+    if let Err(e) = (DesktopStateChanged {}).emit(app) {
+        eprintln!("desktop event: {e}")
+    }
+}
+pub fn startup(app: &AppHandle, enabled: bool) -> Result<DesktopState, DesktopError> {
+    app.state::<Desktop>().startup.set(enabled)?;
+    changed(app);
+    Ok(state(app))
+}
+impl Activity {
+    fn pause(&mut self, path: PathBuf, paused: bool) -> std::io::Result<()> {
+        if self.paused == paused {
+            return Ok(());
+        }
+        if paused {
+            std::fs::write(path, [])?
+        } else if let Err(e) = std::fs::remove_file(path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e);
+        }
+        self.paused = paused;
+        Ok(())
+    }
+}
+pub fn pause(app: &AppHandle, paused: bool) -> Result<DesktopState, DesktopError> {
+    let d = app.state::<Desktop>();
+    d.activity
+        .lock()
+        .unwrap()
+        .pause(d.dir.join("collection.paused"), paused)
+        .map_err(|_| DesktopError::Settings)?;
+    let language = d.activity.lock().unwrap().language;
+    if let Ok(items) = &d.tray
+        && let Err(e) = tray::relabel(items, language, paused)
+    {
+        eprintln!("pause menu: {e}")
+    }
+    rewatch(app);
+    changed(app);
+    Ok(state(app))
+}
+pub fn set_language(app: &AppHandle, value: &str) -> Result<(), DesktopError> {
+    let language = tray::Language::parse(value)?;
+    let d = app.state::<Desktop>();
+    let paused = d.activity.lock().unwrap().paused;
+    let items = d.tray.as_ref().map_err(|e| *e)?;
+    tray::relabel(items, language, paused).map_err(|e| {
+        eprintln!("tray menu: {e}");
+        DesktopError::TrayMenu
+    })?;
+    d.activity.lock().unwrap().language = language;
+    Ok(())
+}
+pub fn rewatch(app: &AppHandle) {
+    let d = app.state::<Desktop>();
+    d.worker.get().unwrap().configure();
+}
+pub fn overview(app: &AppHandle) -> Result<summary::OverviewSummary, DesktopError> {
+    let db = commands::open_index(app).map_err(|_| DesktopError::Database)?;
+    let tx = db.unchecked_transaction()?;
+    let d = app.state::<Desktop>();
+    let error = {
+        let a = d.activity.lock().unwrap();
+        (a.error, a.refresh_error)
+    };
+    summary::summary(&tx, error)
+}
+pub fn library_created(app: &AppHandle) {
+    rewatch(app);
+    if let Err(e) = (ResourcesChanged {
+        source: "library".into(),
+    })
+    .emit(app)
+    {
+        eprintln!("library event: {e}")
+    }
+}
+pub fn resource_event(app: &AppHandle, source: String) {
+    app.state::<Desktop>().activity.lock().unwrap().scan = Some(now());
+    if let Err(e) = (ResourcesChanged { source }).emit(app) {
+        eprintln!("resources event: {e}")
+    }
+    changed(app);
+}
+pub fn collect(
+    app: &AppHandle,
+    full: bool,
+) -> Result<usage::collect::RefreshUsage, usage::UsageError> {
+    let mut db = commands::open_index(app).map_err(|_| usage::UsageError::Database)?;
+    let before: i64 = db.query_row(
+        "SELECT coalesce(max(rowid),0) FROM usage_records",
+        [],
+        |r| r.get(0),
+    )?;
+    let report = usage::collect::refresh(&mut db, full)?;
+    app.state::<Desktop>().activity.lock().unwrap().usage = Some(now());
+    let mut stmt=db.prepare("SELECT source_key,min(occurred_at_ms),max(occurred_at_ms)+1 FROM usage_records WHERE rowid>? GROUP BY source_key")?;
+    for row in stmt.query_map([before], |r| {
+        Ok(UsageUpdated {
+            source: r.get(0)?,
+            range_start: r.get(1)?,
+            range_end: r.get(2)?,
+        })
+    })? {
+        if let Err(e) = row?.emit(app) {
+            eprintln!("usage event: {e}")
+        }
+    }
+    if report.inserted == 0
+        && let Err(e) = (UsageUpdated {
+            source: "all".into(),
+            range_start: None,
+            range_end: None,
+        })
+        .emit(app)
+    {
+        eprintln!("usage event: {e}")
+    }
+    changed(app);
+    Ok(report)
+}
+// One pass over registered items and distributions. No file writes or recursive discovery.
+fn review_library(
+    db: &rusqlite::Connection,
+    activity: &Mutex<Activity>,
+    source: &str,
+) -> Result<Option<ResourcesChanged>, DesktopError> {
+    let tx = db.unchecked_transaction()?;
+    crate::library::health(&tx).map_err(|_| DesktopError::Library)?;
+    let mut a = activity.lock().unwrap();
+    if a.paused {
+        return Ok(None);
+    }
+    a.scan = Some(now());
+    Ok(Some(ResourcesChanged {
+        source: source.into(),
+    }))
+}
+pub fn refresh(
+    app: &AppHandle,
+    resources: bool,
+    usage: bool,
+    source: String,
+    automatic: bool,
+) -> Result<(), DesktopError> {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    let d = app.state::<Desktop>();
+    let _guard = if automatic {
+        d.refresh.lock().unwrap()
+    } else {
+        d.refresh.try_lock().map_err(|_| DesktopError::Busy)?
+    };
+    let paused = || automatic && d.activity.lock().unwrap().paused;
+    if paused() {
+        return Ok(());
+    }
+    let task_id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let progress = |stage: &str, progress, done, error| {
+        if let Err(e) = (ScanProgress {
+            task_id,
+            stage: stage.into(),
+            progress,
+            done,
+            error,
+        })
+        .emit(app)
+        {
+            eprintln!("progress event: {e}")
+        }
+    };
+    let result = (|| {
+        if resources {
+            progress("resources", 0, false, None);
+            commands::refresh(app, None).map_err(|_| DesktopError::Scan)?;
+            resource_event(app, source.clone());
+            rewatch(app);
+        }
+        if source == "library" {
+            progress("library", 0, false, None);
+            let db = rusqlite::Connection::open_with_flags(
+                d.dir.join("skills.db"),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            if let Some(event) = review_library(&db, &d.activity, &source)?
+                && !resources
+                && let Err(e) = event.emit(app)
+            {
+                eprintln!("library event: {e}")
+            }
+        }
+        if usage && !paused() {
+            progress("usage", if resources { 50 } else { 0 }, false, None);
+            collect(app, false).map_err(|_| DesktopError::Usage)?;
+        }
+        Ok(())
+    })();
+    if automatic || (resources && usage) {
+        d.activity.lock().unwrap().refresh_error = result.err();
+        changed(app);
+    }
+    progress("done", 100, true, result.err());
+    result
+}
+pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), DesktopError> {
+    tray::open(app, route).map_err(|_| DesktopError::Window)
+}
+fn show_main(silent: bool, tray_ready: bool) -> bool {
+    !silent || !tray_ready
+}
+#[test]
+fn tray_startup() {
+    assert!(!show_main(true, true));
+    assert!(show_main(true, false));
+    assert!(show_main(false, true));
+}
+pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
+    let cycle = std::env::args().any(|v| v == "--cycle");
+    let silent = std::env::args().any(|v| v == "--silent");
+    let app = tauri::Builder::default()
+        .invoke_handler(api.invoke_handler())
+        .setup(move |app| {
+            api.mount_events(app)?;
+            let dir = commands::data_dir(app.handle())
+                .map_err(|_| std::io::Error::other("app data directory unavailable"))?;
+            crate::storage::prepare_directory(&dir)?;
+            let paused = dir.join("collection.paused").try_exists()?;
+            let tray = tray::install(app.handle(), paused).map_err(|e| {
+                eprintln!("tray setup: {e}");
+                DesktopError::TraySetup
+            });
+            let show = show_main(silent, tray.is_ok());
+            app.manage(Desktop {
+                dir,
+                startup: startup::Autostart::system(isolated())?,
+                activity: Mutex::new(Activity {
+                    paused,
+                    ..Default::default()
+                }),
+                tray,
+                worker: OnceLock::new(),
+                refresh: Mutex::new(()),
+            });
+            let desktop = app.state::<Desktop>();
+            let worker = desktop
+                .worker
+                .get_or_init(|| watch::Worker::start(app.handle().clone()));
+            worker.configure();
+            if show {
+                tray::open(app.handle(), None)?;
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("build app");
+    let mut reopened = false;
+    app.run(move |handle, event| match event {
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } if cycle && !reopened => {
+            api.prevent_exit();
+            reopened = true;
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                if let Err(e) = tray::open(&h, None) {
+                    eprintln!("cycle: {e}");
+                    h.exit(1)
+                }
+            });
+        }
+        RunEvent::ExitRequested {
+            api, code: None, ..
+        } if !cycle && handle.state::<Desktop>().tray.is_ok() => api.prevent_exit(),
+        RunEvent::Exit => handle.state::<Desktop>().worker.get().unwrap().stop(),
+        _ => (),
+    });
+}
+#[test]
+fn pause_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("collection.paused");
+    let mut a = Activity::default();
+    a.pause(marker.clone(), true).unwrap();
+    assert!(a.paused && marker.exists());
+    a.pause(marker.clone(), false).unwrap();
+    assert!(!a.paused && !marker.exists());
+    a.pause(marker.clone(), true).unwrap();
+    std::fs::remove_file(&marker).unwrap();
+    a.pause(marker, false).unwrap();
+    assert!(!a.paused);
+}
+
+#[test]
+fn directory_event() {
+    watch::directory_event()
+}

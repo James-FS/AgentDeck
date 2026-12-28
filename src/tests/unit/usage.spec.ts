@@ -1,0 +1,391 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
+import Usage from '../../features/usage/Usage.vue'
+import type { UsageGroup_Serialize } from '../../generated/bindings'
+
+afterEach(() => {
+  clearMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+const timestamp = Date.UTC(2026, 11, 20, 10)
+const metrics: UsageGroup_Serialize = {
+  bucket: '2026-12-20', models: ['fixture-model'], instance_id: 'fixture-agent', account_id: null, project_id: null,
+  start_ms: timestamp, end_ms: timestamp + 1000, requests: 2, input_uncached: null, output_total: 17,
+  cache_read: 0, cache_write: null, reasoning: 6, measured_tps: 10, estimated_tps: null, unavailable: 1,
+  avg_ttft_ms: 100, avg_request_ms: null, measured_samples: 1, estimated_samples: 0,
+  ttft_samples: 1, duration_samples: 0, cache_samples: 0, cache_input: null, cache_hits: null, complete_tokens: 0,
+}
+const agents = [{ id: 'fixture-agent', name: 'Fixture agent', client: 'Codex', root: '/fixture', discovery: 'Manual', capabilities: [] }]
+const projects = [{ id: 'project:one', name: 'Fixture project', root: '/fixture/project', proof: 'Registered' }]
+
+async function open(page: 'analytics' | 'sessions', desktop = true) {
+  vi.stubGlobal('isTauri', desktop)
+  localStorage.setItem('ui.language', 'en')
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ name: 'analytics', path: '/analytics', component: Usage }, { name: 'sessions', path: '/sessions', component: Usage }],
+  })
+  await router.push({ name: page })
+  const view = mount(Usage, { props: { page }, global: { plugins: [createPinia(), router] } })
+  await flushPromises()
+  const buttons = (label: string) => view.findAll('button').filter(button => button.text() === label)
+  const click = async (label: string, index = 0) => {
+    await buttons(label)[index].trigger('click')
+    await flushPromises()
+  }
+  return { view, buttons, click, router }
+}
+
+it('shows desktop guidance without querying IPC in the browser', async () => {
+  const calls = vi.fn()
+  mockIPC(calls)
+  const { view } = await open('analytics', false)
+  expect(view.text()).toContain('Open the desktop app')
+  expect(calls).not.toHaveBeenCalled()
+  view.unmount()
+})
+
+it('switches dimensions, filters using the registered root, and preserves unavailable metrics', async () => {
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return projects
+    if (command === 'get_usage_summary') {
+      const type = args.query.dimension
+      const project = args.query.project_id === 'unassigned' ? null : args.query.project_id
+      return [{ ...metrics, bucket: ({ Trend: '2026-12-20', Model: 'fixture-model', Agent: 'fixture-agent',
+        Project: project, Heatmap: '0-10' } as Record<string, string | null>)[type], project_id: project }]
+    }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await open('analytics')
+  for (const [metric, text] of [['input_uncached', 'Unavailable'], ['cache_read', '0'],
+    ['cache_write', 'Unavailable'], ['output_total', '17'], ['reasoning', '6'], ['measured_tps', '10'],
+    ['estimated_tps', 'Unavailable'], ['avg_ttft_ms', '100'], ['avg_request_ms', 'Unavailable']]) {
+    expect(view.get('[data-metric="' + metric + '"]').text()).toBe(text)
+  }
+  expect(view.text()).toContain('Reasoning is included in total output.')
+  expect(view.findAll('.days > span, .days > a')).toHaveLength(91)
+  expect(view.findAll('.days a')).toHaveLength(1)
+  expect(view.get('.days a').attributes('href')).toContain('2026-12-20')
+  await click('Model')
+  expect(view.get('tbody th').text()).toBe('fixture-model')
+  await click('Agent')
+  expect(view.get('tbody th').text()).toBe('Fixture agent')
+  await click('Project')
+  await view.get('select[aria-label="Project"]').setValue('/fixture/project')
+  await view.get('select[aria-label="Agent"]').setValue('fixture-agent')
+  await view.get('input[aria-label="Model"]').setValue('fixture-model')
+  await flushPromises()
+  expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({
+    project_id: '/fixture/project', model: 'fixture-model', instance_id: 'fixture-agent', dimension: 'Project',
+  }) })
+  expect(view.get('tbody th').text()).toBe('Fixture project')
+  await click('Heatmap')
+  expect(view.get('table[aria-label="Requests by weekday and hour (UTC)"]').findAll('tbody td')).toHaveLength(168)
+  expect(view.get('button.heat').attributes('aria-label')).toBe('Sun 10 · Requests · 2')
+  await view.get('select[aria-label="Project"]').setValue('unassigned')
+  await flushPromises()
+  expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension: 'Project', project_id: 'unassigned' }) })
+  expect(view.get('tbody th').text()).toBe('Unassigned')
+  await click('Model')
+  expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension:'Model',project_id:'unassigned' }) })
+  await click('Clear filters')
+  expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension:'Model',project_id:null,model:null,instance_id:null }) })
+  expect(view.get('#usage-models option').attributes('value')).toBe('fixture-model')
+  view.unmount()
+})
+
+it('requires confirmation for a rebuild and a bounded half-open clear', async () => {
+  const calls = vi.fn((command) => {
+    if (command === 'list_agents' || command === 'list_projects' || command === 'get_usage_summary') return []
+    if (command === 'refresh_usage') return { scanned_files: 3, unreadable_sessions: 0, inserted: 2, unsupported_files: 1, skipped_lines: 5, unsafe_entries: 0, ambiguous_files: 1, quota_updates: 1 }
+    if (command === 'clear_usage_range') return null
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, buttons, click } = await open('analytics')
+  await click('Incremental refresh')
+  expect(calls).toHaveBeenCalledWith('refresh_usage', { fullRescan: false })
+  expect(view.get('.counters').text()).toContain('Unsupported files · 1')
+  expect(view.get('.counters').text()).toContain('Files with ambiguous ownership · 1')
+  expect(view.get('.counters').text()).toContain('Local quota updates · 1')
+  await click('Full rebuild')
+  expect(calls).not.toHaveBeenCalledWith('refresh_usage', { fullRescan: true })
+  await click('Full rebuild', 1)
+  expect(calls).toHaveBeenCalledWith('refresh_usage', { fullRescan: true })
+  expect(buttons('Clear usage range')[0].attributes('disabled')).toBeDefined()
+  await view.get('input[aria-label="From (UTC, inclusive)"]').setValue('2026-12-20T10:00')
+  await view.get('input[aria-label="Until (UTC, exclusive)"]').setValue('2026-12-21T10:00')
+  await click('Clear usage range')
+  expect(view.text()).toContain('Old records stay excluded')
+  expect(calls.mock.calls.some(([name]) => name === 'clear_usage_range')).toBe(false)
+  await click('Confirm clear range')
+  expect(calls).toHaveBeenCalledWith('clear_usage_range', { scope: { start_ms: timestamp, end_ms: timestamp + 86400000 } })
+  expect(view.text()).toContain('The selected usage range was cleared.')
+  view.unmount()
+})
+
+it('requires quota authorization and keeps the pre-existing snapshot when refresh fails', async () => {
+  let approved = false
+  const snapshot = { source: 'Official', windows: [{ used_ratio: 0.25, reset_at_ms: null, period_ms: 60000 }],
+    fetched_at_ms: timestamp, expires_at_ms: null }
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects' || command === 'get_usage_summary') return []
+    if (command === 'get_quota') return { authorized: approved, snapshot, status: 'Available' }
+    if (command === 'set_quota_authorization') { approved = args.authorized; return null }
+    if (command === 'refresh_quota') return Promise.reject(approved ? 'ProviderUnavailable' : 'AuthorizationRequired')
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click, buttons } = await open('analytics')
+  await view.get('select[aria-label="Quota instance"]').setValue('fixture-agent')
+  await flushPromises()
+  await click('Refresh official quota')
+  expect(view.get('[role="alert"]').text()).toContain('Authorization is required')
+  await click('Allow official quota requests')
+  expect(buttons('Allow official quota requests')[0].attributes('aria-pressed')).toBe('true')
+  expect(calls).toHaveBeenCalledWith('set_quota_authorization', { instanceId: 'fixture-agent', authorized: true })
+  await click('Refresh official quota')
+  expect(view.get('[role="alert"]').text()).toContain('provider is unavailable')
+  expect(view.get('[aria-label="Subscription quota"]').text()).toContain('2026-12-20T10:00:00.000Z')
+  expect(view.get('[aria-label="Subscription quota"]').text()).toContain('25%')
+  view.unmount()
+})
+
+it('pages sessions and ignores an out-of-order detail response', async () => {
+  const id = (name: string) => JSON.stringify(['source', name])
+  const first = Array.from({ length: 50 }, (_, index) => ({ ...metrics, bucket: id('session-' + index) }))
+  const second = { ...metrics, bucket: id('latest-detail'), account_id: 'account', project_id: '/fixture/project' }
+  let resolveOld!: (value: UsageGroup_Serialize) => void
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return projects
+    if (command === 'list_sessions') return args.offset === 50 ? [second] : first
+    if (command === 'get_session') return args.sessionId === second.bucket ? second : new Promise(resolve => { resolveOld = resolve })
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await open('sessions')
+  await click('session-0')
+  await click('Next')
+  expect(calls).toHaveBeenLastCalledWith('list_sessions', { query: expect.objectContaining({ dimension: 'Session' }), offset: 50 })
+  await click('latest-detail')
+  expect(calls).toHaveBeenLastCalledWith('get_session', { sessionId: second.bucket })
+  resolveOld(first[0])
+  await flushPromises()
+  expect(view.get('.session-total strong').text()).toBe('17')
+  expect(view.findAll('.segments i')).toHaveLength(4)
+  expect(view.get('.legend').text()).toContain('Uncached input')
+  expect(view.get('section[aria-label="Session details"]').text()).toContain('Fixture project')
+  expect(view.get('section[aria-label="Session details"]').text()).toContain('latest-detail')
+  expect(view.get('section[aria-label="Session details"]').text()).not.toContain('session-0')
+  await click('Previous')
+  expect(calls).toHaveBeenLastCalledWith('list_sessions', { query: expect.any(Object), offset: 0 })
+  view.unmount()
+})
+
+
+it('switches the UTC window, changes metric sets and drills into the filtered day', async () => {
+  const calls = vi.fn((command, _args) => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return [metrics, { ...metrics, bucket: '2026-12-21' }]
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await open('analytics')
+  await click('Last 7 days')
+  const { query } = calls.mock.lastCall![1] as { query: { start_ms:number; end_ms:number } }
+  expect(query.end_ms - query.start_ms).toBe(7 * 86400000)
+  expect(query.start_ms % 86400000).toBe(0)
+  await click('All time')
+  await click('Performance')
+  expect(view.get('table.metrics').classes()).toContain('performance')
+  await click('Token breakdown')
+  expect(view.get('table.metrics').classes()).not.toContain('performance')
+  expect(view.get('.total-tokens strong').text()).toBe('34')
+  expect(view.findAll('.timeline .maximum')).toHaveLength(2)
+  expect(view.findAll('.peak-value')).toHaveLength(1)
+  expect(view.get('.timeline a').attributes('aria-label')).toBe(view.get('.chart-readout').text())
+  expect(view.get('.timeline a').attributes('href')).toContain('2026-12-20')
+  expect(view.get('.timeline a').attributes('href')).toContain('2026-12-21')
+  view.unmount()
+})
+
+
+it('labels an expired local quota without requiring authorization or inventing an account', async () => {
+  const calls = vi.fn(command => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects' || command === 'get_usage_summary') return []
+    if (command === 'get_quota') return {
+      authorized: false, status: 'Expired', snapshot: {
+        source: 'Local', fetched_at_ms: timestamp, expires_at_ms: timestamp + 60_000,
+        windows: [{ used_ratio: 0.5, reset_at_ms: timestamp + 60_000, period_ms: 18_000_000 }],
+      },
+    }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view } = await open('analytics')
+  await view.get('select[aria-label="Quota instance"]').setValue('fixture-agent')
+  await flushPromises()
+  const quota = view.get('[aria-label="Subscription quota"]').text()
+  expect(quota).toContain('Expired')
+  expect(quota).toContain('The account is unverified')
+  expect(quota).toContain('50%')
+  expect(quota).toContain('2026-12-20T10:01:00.000Z')
+  expect(calls.mock.calls.some(([command]) => command === 'refresh_quota')).toBe(false)
+  view.unmount()
+})
+
+it('refreshes an authorized expired Codex window once when viewing the saved selection', async () => {
+  localStorage.setItem('usage.analytics.quotaAgent', 'fixture-agent')
+  const calls = vi.fn(command => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects' || command === 'get_usage_summary') return []
+    if (command === 'get_quota' || command === 'refresh_quota') return {
+      authorized: true, status: command === 'get_quota' ? 'Expired' : 'Available',
+      snapshot: { source: 'Official', fetched_at_ms: timestamp, expires_at_ms: timestamp + 60000,
+        windows: [{ used_ratio: command === 'get_quota' ? 0.2 : 0.4, reset_at_ms: timestamp + 60000, period_ms: 18000000 }] },
+    }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view } = await open('analytics')
+  expect(calls.mock.calls.filter(([key]) => key === 'refresh_quota')).toHaveLength(1)
+  expect(view.get('[aria-label="Subscription quota"]').text()).toContain('40%')
+  view.unmount()
+})
+
+it('weights cache reads by eligible input, includes unknown models in shares and sorts missing speeds last', async () => {
+  const rows = [
+    { ...metrics, bucket:'a', input_uncached:200, cache_read:800, output_total:100,
+      cache_samples:1, cache_input:1000, cache_hits:800, measured_tps:30 },
+    { ...metrics, bucket:'b', input_uncached:100, cache_read:200, cache_write:200, output_total:50,
+      cache_samples:1, cache_input:500, cache_hits:200, measured_tps:80 },
+    { ...metrics, bucket:null, output_total:550, measured_samples:0, measured_tps:null },
+  ]
+  localStorage.setItem('usage.analytics.dimension','Model')
+  mockIPC(command => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return rows
+    throw Error(command)
+  })
+  const {view,click} = await open('analytics')
+  expect(view.get('.total-tokens strong').text()).toBe('2,200')
+  expect(view.get('.metrics-head').text()).toContain('66.7%')
+  expect(view.get('.ranking a').text()).toContain('50.0%')
+  const unknown = view.findAll('.ranking a').find(a => a.text().includes('Unknown model'))!
+  expect(unknown.attributes('href')).toContain('unknown=1')
+  await click('Cache')
+  expect(view.get('.cache-overview').text()).toContain('1,000')
+  expect(view.get('.cache-overview').text()).toContain('1,500')
+  expect(view.findAll('.ranking a')).toHaveLength(2)
+  await click('Performance')
+  expect(view.get('.ranking a').text()).toContain('80 tok/s')
+  await view.get('th.perf button').trigger('click')
+  expect(view.findAll('tbody th').map(th=>th.text())).toEqual(['b','a','Unknown model'])
+  await view.get('th.perf button').trigger('click')
+  expect(view.findAll('tbody th').map(th=>th.text())).toEqual(['a','b','Unknown model'])
+  await click('Estimated')
+  expect(view.get('.ranking').text()).toContain('No samples')
+  view.unmount()
+})
+
+it('preserves unknown-model and weekday hour restrictions and lets the user clear both', async () => {
+  const calls = vi.fn((command, _args) => {
+    if (command === 'list_agents' || command === 'list_projects' || command === 'list_sessions') return []
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, router } = await open('sessions')
+  await router.push({ name:'sessions', query:{ unknown:'1',model:'',slot:'2-08',sort:'tokens' } })
+  await flushPromises()
+  expect(calls).toHaveBeenLastCalledWith('list_sessions',{query:expect.objectContaining({
+    model:'',weekday_hour:'2-08',order_by_tokens:true,
+  }),offset:0})
+  await view.get('[aria-label="Clear weekday and hour filter"]').trigger('click')
+  await view.get('[aria-label="Clear unknown model filter"]').trigger('click')
+  await flushPromises()
+  expect(calls).toHaveBeenLastCalledWith('list_sessions',{query:expect.objectContaining({
+    model:null,weekday_hour:null,
+  }),offset:0})
+  view.unmount()
+})
+
+it('requires a confirmed path for local Kimi usage and reports incomplete sessions', async () => {
+  const calls = vi.fn((command, _args) => {
+    if (command === 'list_agents' || command === 'list_projects' || command === 'get_usage_summary') return []
+    if (command === 'import_local_usage') return { scanned_files:1, unreadable_sessions:1, inserted:2, unsupported_files:0, skipped_lines:0, unsafe_entries:0, ambiguous_files:0, quota_updates:0 }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,click}=await open('analytics')
+  await click('Import local usage')
+  await view.get('.usage-import input').setValue('/fixture/kimi')
+  await click('Cancel')
+  expect(calls.mock.calls.map(([command]) => command)).not.toContain('import_local_usage')
+  await click('Import local usage')
+  expect(view.get('.usage-import button[type=submit]').attributes('disabled')).toBeDefined()
+  await view.get('.usage-import input').setValue('/fixture/kimi')
+  await view.get('.usage-import').trigger('submit')
+  await flushPromises()
+  expect(calls).toHaveBeenCalledWith('import_local_usage',{source:'KimiCode',root:'/fixture/kimi'})
+  expect(view.get('.counters .issue').text()).toContain('Unreadable or incomplete sessions · 1')
+  expect(JSON.stringify(localStorage)).not.toContain('/fixture/kimi')
+  view.unmount()
+})
+
+it('keeps missing days distinct from real zero days and drills into bounded hours', async () => {
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return args.query.dimension === 'Hour'
+      ? [{...metrics,bucket:'2026-12-20T10'}]
+      : [{ ...metrics,output_total:0 },{ ...metrics,bucket:'2026-12-22' }]
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,click}=await open('analytics')
+  expect(view.findAll('.timeline .absent')).toHaveLength(1)
+  expect(view.get('.timeline .zero').text()).toBe('0')
+  await click('Breakdown')
+  expect(view.findAll('.timeline .column i')).toHaveLength(4)
+  await view.get('[aria-label="From (UTC, inclusive)"]').setValue('2026-12-20T10:10')
+  await view.get('[aria-label="Until (UTC, exclusive)"]').setValue('2026-12-20T10:40')
+  await flushPromises()
+  await click('Hourly')
+  const href=decodeURIComponent(view.get<HTMLAnchorElement>('.timeline a').element.href)
+  expect(href).toContain('2026-12-20T10:10')
+  expect(href).toContain('2026-12-20T10:40')
+  view.unmount()
+})
+
+it('requests only one bounded model breakdown and discards it after the chart mode changes', async () => {
+  let finish!: (rows: unknown[]) => void
+  const calls = vi.fn((command, _args) => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return [metrics]
+    if (command === 'get_trend_models') return new Promise(resolve => { finish=resolve })
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,click}=await open('analytics')
+  expect(calls.mock.calls.some(([command])=>command==='get_trend_models')).toBe(false)
+  await click('By model')
+  expect(calls).toHaveBeenLastCalledWith('get_trend_models',{query:expect.objectContaining({
+    start_ms:Date.UTC(2026,11,20),end_ms:Date.UTC(2026,11,21),
+  })})
+  await click('Hit rate')
+  finish([{bucket:'2026-12-20',model:'stale',tokens:99}])
+  await flushPromises()
+  expect(view.findAll('[data-series]')).toHaveLength(0)
+  expect(view.get('.timeline .zero').text()).toBe('—')
+  expect(calls.mock.calls.filter(([command])=>command==='get_trend_models')).toHaveLength(1)
+  view.unmount()
+})
