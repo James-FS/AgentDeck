@@ -1,9 +1,26 @@
 # AgentDeck 文档中心
 
+[AgentDeck 首页](../README.md) · [Windows 用户指南](refactor/p7-user-guide.md) · [GitHub Releases](https://github.com/James-FS/AgentDeck/releases)
+
+## 安装与使用
+
 | 我要做什么 | 从这里开始 |
 | --- | --- |
-| 安装和运行桌面版 | [仓库 README](../README.md) · [Windows 用户指南](refactor/p7-user-guide.md) |
-| 了解新版结构、从界面定位代码 | [A01 项目架构](project/项目架构.md) · [A02 功能地图与 72 条命令索引](project/功能地图.md) |
+| 下载或切换版本 | [v0.1.0 发布说明](releases/v0.1.0.md) · [安装、启动与卸载](refactor/p7-user-guide.md#安装启动与卸载) |
+| 查找和管理资源 | [登记客户端](refactor/p7-user-guide.md#第一次整理资源) · [搜索 Skill 正文](refactor/p7-user-guide.md#搜索和预览-skill) · [插件与 MCP](refactor/p7-user-guide.md#插件与-mcp) |
+| 多个客户端共用 Skill | [选择登记方式](refactor/p7-user-guide.md#选择登记方式) · [分发、转换与修复](refactor/p7-user-guide.md#分发转换与修复) |
+| 整理项目 | [项目工作空间](refactor/p7-user-guide.md#项目工作空间) · [绑定和编辑文档](refactor/p7-user-guide.md#绑定和编辑文档) · [检查指令和配置](refactor/p7-user-guide.md#检查指令和配置) |
+| 排查用量与额度 | [筛选用量和会话](refactor/p7-user-guide.md#筛选用量和会话) · [手动导入](refactor/p7-user-guide.md#手动导入其他客户端) · [清理与额度](refactor/p7-user-guide.md#清理与额度) |
+| 设置和迁移 | [托盘与快捷键](refactor/p7-user-guide.md#设置托盘与快捷键) · [本地数据包](refactor/p7-user-guide.md#导出和导入本地数据包) · [故障与恢复](refactor/p7-user-guide.md#故障与恢复) |
+
+## 开发与协作
+
+桌面前端位于 [`src/`](../src/)，Rust 和 Tauri 后端位于 [`src-tauri/`](../src-tauri/)。构建当前分支请从[桌面开发指南](desktop-development.md)开始。下列架构、开发和整合文档包含阶段性记录，命令和接口请与当前源码核对。
+
+| 我要做什么 | 从这里开始 |
+| --- | --- |
+| 本机构建和发布 | [Windows 构建](desktop-development.md#windows-构建) · [打包说明](../src-tauri/packaging/README.md) · [验证范围](desktop-development.md#验证范围) |
+| 了解新版结构、从界面定位代码 | [A01 项目架构](project/项目架构.md) · [A02 功能地图与源码定位](project/功能地图.md) |
 | 修改新版前后端 | [A03 Vue 前端开发](development/Vue前端开发.md) · [A04 Rust 后端开发](development/Rust后端开发.md) |
 | 变更通信契约或存储 | [A05 IPC 通信规范](development/IPC通信规范.md) · [A06 数据库与迁移](development/数据库与迁移.md) |
 | 准备新版整合 | [A07 最终项目目录迁移清单](ai/plans/最终项目目录迁移清单.md) · [A08 Git 文件管理与交付清单](ai/plans/Git文件管理与交付清单.md) |
@@ -17,9 +34,9 @@
 | 改代码或审查异常处理 | [编码规范](development/编码规范.md) |
 | 选择测试、判断何时回归 | [测试与验收](development/测试与验收.md) |
 
-## 当前工作树
+## 方案与交接
 
-Windows 桌面版在本地 main。前端位于 src/，桌面后端位于 src-tauri/。 [当前交接](refactor/handoff-current.md) · [正式方案](refactor/design.md) · [验收记录](refactor/acceptance.md)
+[正式方案](refactor/design.md) · [验收记录](refactor/acceptance.md) · [桌面工作空间交接记录](refactor/handoff-agent-workspace-live.md) · [早期交接记录](refactor/handoff-current.md)
 
 ## 既有资料
 
