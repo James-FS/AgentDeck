@@ -134,6 +134,15 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
             <span/>
           </button>
         </div>
+        <div v-if="native" class="panel-preferences">
+          <strong>{{ ui.t.live.panel }}</strong>
+          <label class="opacity">{{ ui.t.live.opacity }}
+            <input v-model="ui.panelOpacity" type="range" min="60" max="100" step="4" :aria-label="ui.t.live.opacity"/>
+            <output>{{ ui.panelOpacity }}%</output>
+          </label>
+          <label><input type="checkbox" v-model="ui.panelAuto" true-value="on" false-value="off"/> {{ ui.t.live.auto }}</label>
+          <small>{{ ui.t.live.autoHelp }}</small>
+        </div>
       </section>
       <section id="general" tabindex="-1" class="setting">
         <h2>{{ t.general }}<small>{{ ui.t.language }}</small></h2>
@@ -231,6 +240,12 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 .settings-page [role=radio]:hover { color: var(--ink); background: var(--hover) }
 .settings-page :is(#general,#appearance) { display:flex; justify-content:space-between; align-items:center; gap:12px }
 .settings-page #appearance { flex-wrap:wrap }
+.panel-preferences { width:100%; display:grid; grid-template-columns:auto 1fr; gap:10px 16px; align-items:center; border-top:1px solid var(--line); padding-top:14px }
+.panel-preferences label { display:flex; align-items:center; gap:8px }
+.panel-preferences .opacity, .panel-preferences small { justify-self:end; text-align:right }
+.panel-preferences output { min-width:36px }
+.panel-preferences input[type=range] { width:clamp(78px,11vw,144px) }
+@media(max-width:800px) { .panel-preferences {grid-template-columns:1fr} .panel-preferences .opacity,.panel-preferences small {justify-self:start; text-align:left} }
 .material-setting { width:100%; display:flex; gap:20px; align-items:center; justify-content:space-between; padding-top:8px }
 .material-setting strong { font-weight:600 }
 .material-setting p { margin:3px 0 0 }

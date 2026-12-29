@@ -11,15 +11,13 @@ import { commands, events, type Failure } from '../generated/bindings'
 import { savedText, usePreferences } from './preferences'
 import { useDesktop } from './desktop'
 import GlobalSearch from './GlobalSearch.vue'
-import MonitorWidget from '../features/usage/MonitorWidget.vue'
 import Popover from '../features/overview/Popover.vue'
 
 const ui = usePreferences()
 const desktop = useDesktop()
 const router = useRouter()
 const current = isTauri() ? getCurrentWindow() : null
-const widget = current?.label === 'monitor'
-const popover = current?.label === 'popover' || widget
+const popover = current?.label === 'popover'
 const searching = ref(false)
 const content = ref<HTMLElement>()
 const searchButton = ref<HTMLButtonElement>()
@@ -118,7 +116,9 @@ onMounted(async () => {
   ]
   if (!popover) {
     listeners.push(subscribe(events.desktopAction.listen(({ payload }) => {
-      if (router.hasRoute(payload.route)) void router.push({ name: payload.route })
+      if (payload.route === 'analytics#quota') {
+        void router.push({ name:'analytics', hash:'#quota' }).then(() => document.getElementById('quota')?.scrollIntoView())
+      } else if (router.hasRoute(payload.route)) void router.push({ name: payload.route })
     })))
     listeners.push(subscribe(current.onCloseRequested(async event => {
       event.preventDefault()
@@ -159,8 +159,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <MonitorWidget v-if="widget" :event-error="eventError" />
-  <Popover v-else-if="popover" />
+  <Popover v-if="popover" :event-error="eventError" />
   <div v-else class="shell" :class="{ compact: rail === 'compact', windowed: current }">
     <button class="skip-main" @click="content!.focus()">{{ ui.t.layout.skip }}</button>
     <nav :aria-label="ui.t.layout.navigation">

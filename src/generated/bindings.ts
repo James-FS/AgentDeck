@@ -35,6 +35,7 @@ export const commands = {
 	getRecentPerformance: (options?: InvokeOptions) => typedError<RecentPerformance_Serialize | null, UsageError>(__TAURI_INVOKE("get_recent_performance", undefined, options)),
 	getLiveMonitor: (options?: InvokeOptions) => typedError<LiveMonitor_Serialize, UsageError>(__TAURI_INVOKE("get_live_monitor", undefined, options)),
 	showMonitor: (options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("show_monitor", undefined, options)),
+	configurePanel: (pinned: boolean | null, mini: boolean, scale: number | null, options?: InvokeOptions) => typedError<boolean, DesktopError>(__TAURI_INVOKE("configure_panel", { pinned, mini, scale }, options)),
 	clearUsageRange: (scope: ClearScope_Deserialize, options?: InvokeOptions) => typedError<null, UsageError>(__TAURI_INVOKE("clear_usage_range", { scope }, options)),
 	getQuota: (instanceId: string, accountId: string | null, options?: InvokeOptions) => typedError<QuotaState_Serialize, QuotaError>(__TAURI_INVOKE("get_quota", { instanceId, accountId }, options)),
 	setQuotaAuthorization: (instanceId: string, authorized: boolean, options?: InvokeOptions) => typedError<null, QuotaError>(__TAURI_INVOKE("set_quota_authorization", { instanceId, authorized }, options)),

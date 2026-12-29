@@ -1,6 +1,6 @@
 use super::*;
 use tauri::{
-    WebviewWindowBuilder, WindowEvent,
+    Emitter, WebviewWindowBuilder, WindowEvent,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -64,25 +64,29 @@ fn build(app: &AppHandle, popover: bool, route: Option<String>) -> tauri::Result
         config.url = tauri::WebviewUrl::App(format!("index.html#/{route}").into())
     }
     let mut builder = WebviewWindowBuilder::from_config(app, &config)?
-        .visible(!isolated())
-        .focused(!isolated());
+        .visible(!popover && !isolated())
+        .focused(!popover && !isolated());
     if let Some(dir) = std::env::var_os("AGENTDECK_P0_WEBVIEW") {
         builder = builder.data_directory(dir.into())
     }
     if popover {
         builder = builder
-            .inner_size(380., 480.)
+            .title("AgentDeck · Monitor")
+            .inner_size(380., 548.)
+            .transparent(true)
+            .shadow(false)
+            .maximizable(false)
             .decorations(false)
             .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true)
-            .center()
     }
     let window = builder.build()?;
     if popover {
         let w = window.clone();
         window.on_window_event(move |event| {
             if matches!(event, WindowEvent::Focused(false))
+                && !w.state::<Desktop>().pinned.load(Ordering::Relaxed)
                 && let Err(e) = w.destroy()
             {
                 eprintln!("popover close: {e}")
@@ -106,13 +110,90 @@ pub fn open(app: &AppHandle, route: Option<String>) -> tauri::Result<()> {
         build(app, false, route)
     }
 }
-fn toggle(app: &AppHandle) -> tauri::Result<()> {
+pub(super) fn panel(app: &AppHandle, pin: bool) -> tauri::Result<()> {
+    let state = app.state::<Desktop>();
     if let Some(w) = app.get_webview_window("popover") {
-        w.destroy()
-    } else {
-        build(app, true, None)
+        if !pin && !state.pinned.load(Ordering::Relaxed) {
+            return w.destroy();
+        }
+        state.pinned.store(true, Ordering::Relaxed);
+        w.emit("panel-expand", ())?;
+        if !isolated() {
+            w.set_focus()?
+        }
+        return Ok(());
     }
+    state.pinned.store(pin, Ordering::Relaxed);
+    build(app, true, None)
 }
+
+// WebView2 zoom and the Windows desktop scale can differ. Keep the full
+// rectangle in the work area, including after expanding a dragged mini bar.
+fn fit(origin: i32, extent: u32, desired: i32, size: u32) -> i32 {
+    desired.clamp(origin, origin + extent.saturating_sub(size) as i32)
+}
+pub fn configure_panel(
+    window: tauri::WebviewWindow,
+    pinned: Option<bool>,
+    mini: bool,
+    scale: f64,
+) -> Result<bool, DesktopError> {
+    if window.label() != "popover" || !scale.is_finite() || scale <= 0. || scale > 10. {
+        return Err(DesktopError::InvalidQuery);
+    }
+    let state = window.state::<Desktop>();
+    let pin = pinned.unwrap_or_else(|| state.pinned.load(Ordering::Relaxed));
+    let initial = pinned.is_none();
+    let screen = if initial {
+        let mouse = window.cursor_position()?;
+        window.monitor_from_point(mouse.x, mouse.y)?
+    } else {
+        window.current_monitor()?
+    }
+    .ok_or(DesktopError::Window)?;
+    let area = screen.work_area();
+    let px = |n: f64| (n * scale).round() as u32;
+    let width = px(380.).min(area.size.width);
+    let height = px(if pin && mini { 44. } else { 548. }).min(area.size.height);
+    let old = window.outer_position()?;
+    let old_size = window.outer_size()?;
+    let dock = initial || !pin;
+    let margin = px(12.) as i32;
+    let right = area.position.x + area.size.width as i32;
+    let bottom = area.position.y + area.size.height as i32;
+    let x = if dock {
+        right - width as i32 - margin
+    } else {
+        old.x
+    };
+    let y = if dock {
+        bottom - height as i32 - margin
+    } else if old.y + old_size.height as i32 >= bottom - margin - 1 {
+        old.y + old_size.height as i32 - height as i32
+    } else {
+        old.y
+    };
+    window.set_size(tauri::PhysicalSize::new(width, height))?;
+    window.set_position(tauri::PhysicalPosition::new(
+        fit(area.position.x, area.size.width, x, width),
+        fit(area.position.y, area.size.height, y, height),
+    ))?;
+    state.pinned.store(pin, Ordering::Relaxed);
+    if initial && !isolated() {
+        window.show()?;
+        window.set_focus()?
+    }
+    Ok(pin)
+}
+
+#[test]
+fn panel_stays_inside_secondary_desktop() {
+    assert_eq!(fit(-1920, 1920, -70, 380), -380);
+    assert_eq!(fit(0, 1040, 980, 548), 492);
+    assert_eq!(fit(32, 480, 5, 480), 32);
+    assert_eq!(fit(-100, 1080, 400, 44), 400);
+}
+
 fn action(app: &AppHandle, id: &str) -> Result<(), DesktopError> {
     match id {
         "open" | "settings" => {
@@ -175,7 +256,7 @@ pub fn install(app: &AppHandle, paused: bool) -> tauri::Result<Items> {
             ) {
                 let h = tray.app_handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(e) = toggle(&h) {
+                    if let Err(e) = panel(&h, false) {
                         eprintln!("popover: {e}")
                     }
                 });

@@ -65,6 +65,7 @@ pub fn bindings() -> Builder<tauri::Wry> {
             get_recent_performance,
             get_live_monitor,
             show_monitor,
+            configure_panel,
             clear_usage_range,
             get_quota,
             set_quota_authorization,
@@ -987,6 +988,15 @@ async fn get_live_monitor(app: tauri::AppHandle) -> Result<usage::live::LiveMoni
 }
 
 #[tauri::command]
+async fn configure_panel(
+    window: tauri::WebviewWindow,
+    pinned: Option<bool>,
+    mini: bool,
+    scale: f64,
+) -> Result<bool, DesktopError> {
+    desktop::configure_panel(window, pinned, mini, scale)
+}
+#[tauri::command]
 async fn show_monitor(app: tauri::AppHandle) -> Result<(), DesktopError> {
     desktop::show_monitor(&app)
 }
@@ -1161,6 +1171,7 @@ async fn open_main_window(
                 | "clients"
                 | "projects"
                 | "analytics"
+                | "analytics#quota"
                 | "monitor"
                 | "sessions"
                 | "history"

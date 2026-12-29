@@ -23,6 +23,8 @@ function preference<T extends string>(key: string, options: readonly T[]) {
 
 export const usePreferences = defineStore('preferences', () => {
   const theme = preference('ui.theme', themes)
+  const panelAuto = preference('ui.panel.auto', ['off','on'] as const)
+  const panelOpacity = preference('ui.panel.opacity', ['96','100','92','88','84','80','76','72','68','64','60'] as const)
   const material = preference('ui.material', ['plain', 'glass'] as const)
   const language = preference('ui.language', languages)
   const browserLanguage = ref(navigator.language)
@@ -36,5 +38,5 @@ export const usePreferences = defineStore('preferences', () => {
     document.documentElement.dataset.theme = theme.value
     document.documentElement.dataset.material = material.value
   })
-  return { theme, language, material, locale, t }
+  return { theme, language, material, panelAuto, panelOpacity, locale, t }
 })

@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -113,6 +113,7 @@ struct Desktop {
     startup: startup::Autostart,
     activity: Mutex<Activity>,
     tray: Result<tray::Items, DesktopError>,
+    pinned: AtomicBool,
     worker: OnceLock<watch::Worker>,
     refresh: Mutex<()>,
 }
@@ -368,33 +369,9 @@ pub fn live_monitor(app: &AppHandle) -> Result<usage::live::LiveMonitor, usage::
     usage::live::snapshot(&db, now(), events)
 }
 pub fn show_monitor(app: &AppHandle) -> Result<(), DesktopError> {
-    if let Some(window) = app.get_webview_window("monitor") {
-        if !isolated() {
-            window.show()?;
-            window.unminimize()?;
-            window.set_focus()?;
-        }
-        return Ok(());
-    }
-    let mut config = app.config().app.windows[0].clone();
-    config.label = "monitor".into();
-    config.title = "AgentDeck · Live".into();
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?
-        .visible(!isolated())
-        .focused(!isolated())
-        .inner_size(320., 216.)
-        .resizable(false)
-        .maximizable(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true);
-    if let Some(dir) = std::env::var_os("AGENTDECK_P0_WEBVIEW") {
-        builder = builder.data_directory(dir.into());
-    }
-    builder.build().map_err(|_| DesktopError::Window)?;
-    Ok(())
+    tray::panel(app, true).map_err(|_| DesktopError::Window)
 }
+pub use tray::configure_panel;
 pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), DesktopError> {
     tray::open(app, route).map_err(|_| DesktopError::Window)
 }
@@ -432,6 +409,7 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
                     ..Default::default()
                 }),
                 tray,
+                pinned: AtomicBool::new(false),
                 worker: OnceLock::new(),
                 refresh: Mutex::new(()),
             });

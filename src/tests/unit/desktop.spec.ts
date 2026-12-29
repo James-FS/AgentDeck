@@ -186,7 +186,7 @@ it('syncs tray language, honors unsupported startup and updates pause and startu
   mockIPC(calls, { shouldMockEvents: true })
   const { view, click } = await open('settings')
   expect(calls).toHaveBeenCalledWith('set_tray_language', { language:'en' })
-  expect(view.get('input[type=checkbox]').attributes('disabled')).toBeDefined()
+  expect(view.get('.startup input[type=checkbox]').attributes('disabled')).toBeDefined()
   expect(view.text()).toContain('This run')
   expect(view.text()).toContain('Watched folder is missing')
   await click('Pause collection')
@@ -194,7 +194,7 @@ it('syncs tray language, honors unsupported startup and updates pause and startu
   current = { ...current, autostart_supported:true, autostart_enabled:false }
   await emit('desktop-state-changed', {})
   await flushPromises()
-  view.get<HTMLInputElement>('input[type=checkbox]').element.click()
+  view.get<HTMLInputElement>('.startup input[type=checkbox]').element.click()
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('set_autostart', { enabled:true })
   await click('简体中文')
@@ -212,7 +212,7 @@ it('restores the autostart checkbox when writing startup settings fails', async 
   })
   mockIPC(calls, { shouldMockEvents: true })
   const { view, store } = await open('settings')
-  const checkbox = view.get<HTMLInputElement>('input[type=checkbox]').element
+  const checkbox = view.get<HTMLInputElement>('.startup input[type=checkbox]').element
   expect(checkbox.checked).toBe(false)
   checkbox.click()
   await flushPromises()
@@ -251,6 +251,8 @@ it('renders the same summary in popover and closes through the popover capabilit
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'get_tray_summary') return summary
+    if (command === 'configure_panel') return false
+    if (command === 'get_live_monitor') return {today:null,latest:null,sessions:[]}
     if (command === 'open_main_window') return null
     if (command === 'refresh_all') return null
     throw Error(command)

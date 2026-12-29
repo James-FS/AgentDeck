@@ -4,7 +4,8 @@ import type { QuotaSummary_Serialize } from '../../generated/bindings'
 import { clientOf, instanceLabel } from '../../shared/display'
 import { usePreferences } from '../../app/preferences'
 
-const props = withDefaults(defineProps<{ quotas: QuotaSummary_Serialize[]; heading?: boolean }>(), { heading: true })
+const props = withDefaults(defineProps<{ quotas: QuotaSummary_Serialize[]; heading?: boolean; interactive?: boolean }>(), { heading: true })
+const emit = defineEmits<{ details:[] }>()
 const ui = usePreferences()
 const t = computed(() => ui.t.usageUi)
 const percent = computed(() => new Intl.NumberFormat(ui.locale, { style:'percent', maximumFractionDigits:1 }))
@@ -30,10 +31,10 @@ function period(ms: number) {
   <template v-else>
     <section v-for="quota in ordered" :key="quota.instance_id + ':' + quota.account_id"
       class="quota-row" :data-client="clientOf(quota.instance_id)">
-      <div class="identity">
+      <component :is="interactive ? 'button' : 'div'" class="identity" @click="interactive && emit('details')">
         <strong class="agent-mark" :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
         <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' }">{{ ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status }}</span>
-      </div>
+      </component>
       <template v-if="quota.state.snapshot">
         <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window">
           <div class="window-line">
@@ -69,6 +70,8 @@ function period(ms: number) {
 .quota-row { padding-block:9px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .quota-row + .quota-row { border-top:1px solid var(--line) }
 .identity { align-items:center; color:var(--quiet); font-size:var(--small) }
+.quota-row button.identity { display:flex; width:100%; border:0; border-radius:0; padding:0; min-height:24px; background:transparent; text-align:left }
+button.identity:hover strong { color:var(--accent); text-decoration:underline }
 .identity strong, .window-line b { color:var(--ink) }
 .identity strong { min-width: 0; max-width: 100%; font-weight: 550 }
 .identity .quota-state { font-size: var(--small); font-weight: 500; color: var(--quiet) }

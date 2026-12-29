@@ -52,6 +52,8 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
                   points:[{at,tokens:2200,output:180}] }] }
             }
             case 'show_monitor': return
+            case 'configure_panel': return (args as unknown as {pinned:boolean|null}).pinned === true
+            case 'open_main_window': document.body.dataset.opened = (args as unknown as {route:string}).route; return
             case 'get_tray_summary':
             case 'get_overview_summary': return {
               trend, today, local_day: today.bucket, resources: { skills: 2, plugins: 1, mcp: 1, managed: 1, abnormal: 0 },
@@ -700,4 +702,25 @@ test('live monitor changes time and metric, supports keyboard inspection and ope
   await expect(page.locator('.session-heading')).toContainText('session-01')
   await page.locator('a.origin').click()
   await expect(page.locator('.readings')).toBeVisible()
+})
+
+test('the same tray panel pins, collapses and opens usage, monitor and quota details', async ({page}) => {
+  await desktop(page,'zh','light','popover')
+  await page.setViewportSize({width:380,height:548})
+  await page.goto('/#/overview')
+  await expect(page.locator('.pop-kpi')).toContainText('2,720')
+  await expect(page.locator('.pulse')).toContainText('425 ms')
+  await expect(page.locator('.popover input')).toHaveCount(0)
+  for (const [element,route] of [['.pop-kpi','analytics'],['.pulse','monitor'],['.quota-link','analytics#quota'],['button.identity','analytics#quota']]) {
+    await page.locator(element).first().click()
+    await expect(page.locator('body')).toHaveAttribute('data-opened',route)
+  }
+  await page.getByRole('button',{name:'置顶',exact:true}).click()
+  await page.getByRole('button',{name:'迷你模式'}).click()
+  await expect(page.locator('.mini')).toContainText('40%')
+  await expect(page.locator('.pop-actions')).toHaveCount(0)
+  await page.getByRole('button',{name:'展开监控'}).click()
+  await page.getByRole('button',{name:'取消置顶'}).click()
+  await expect(page.getByRole('button',{name:'迷你模式'})).toHaveCount(0)
+  await expect(page.locator('.pop-actions')).toBeVisible()
 })
