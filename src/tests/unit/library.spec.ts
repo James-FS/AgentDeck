@@ -157,6 +157,38 @@ it.each([
   view.unmount()
 })
 
+it('keeps the visible source, its distributions and confirmation target aligned while filtering', async () => {
+  const other = { ...distribution, id:'other-link', library_item_id:plugin.id, entry_path:'/fixture/other' }
+  const calls = vi.fn((command) => {
+    if (command === 'list_library') return { root:'/library', items:[skill,plugin], distributions:[distribution, other] }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await openLibrary()
+  const search = view.get('input[aria-label="Search managed resources"]')
+  await search.setValue(' PLUGIN ')
+  expect(view.get('button.resource[aria-pressed=true]').text()).toContain(plugin.name)
+  expect(view.get('article h1').text()).toBe(plugin.name)
+  expect(view.get('.distributions').text()).toContain(other.entry_path)
+  expect(view.get('.distributions').text()).not.toContain(distribution.entry_path)
+  await click('Remove distribution')
+  expect(view.get('.confirm').text()).toContain(other.entry_path)
+  expect(view.get('fieldset.filters').attributes()).toHaveProperty('disabled')
+  await click('Cancel')
+  await click('Delete managed source')
+  expect(view.get('.confirm').text()).toContain(plugin.name)
+  expect(view.get('.confirm').text()).toContain('1 distribution')
+  await click('Cancel')
+  await search.setValue('absent')
+  expect(view.find('button.resource').exists()).toBe(false)
+  expect(view.find('article h1').exists()).toBe(false)
+  expect(view.find('.remove-source').exists()).toBe(false)
+  await search.setValue('')
+  expect(view.get('article h1').text()).toBe(skill.name)
+  expect(calls.mock.calls.map(([cmd]) => cmd)).toEqual(['list_library'])
+  view.unmount()
+})
+
 it('refuses to remove a changed link and reports the remaining distributions on deletion', async () => {
   const calls = vi.fn((command) => {
     if (command === 'list_library') return { root: '/library', items: [skill], distributions: [distribution] }

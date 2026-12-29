@@ -159,7 +159,7 @@ pub(crate) fn file_id(file: &fs::File) -> std::io::Result<String> {
     Ok(format!("skill:{}:{}", info.dev(), info.ino()))
 }
 
-use crate::resources::inventory::{Entry, Project};
+use crate::resources::inventory::{Entry, Project, Storage};
 pub(crate) mod instructions;
 
 // Only direct, physical child directories in the documented cache/profile layout.
@@ -180,12 +180,18 @@ fn children(root: &Path, path: &Path) -> Result<Vec<PathBuf>, IndexError> {
     Ok(dirs)
 }
 
+struct ProjectSkillPath {
+    target: PathBuf,
+    source: PathBuf,
+    storage: Storage,
+}
+
 fn registered_skill_paths(
     db: &rusqlite::Connection,
     project: &Project,
     relative: &str,
     flat: bool,
-) -> Result<Vec<PathBuf>, IndexError> {
+) -> Result<Vec<ProjectSkillPath>, IndexError> {
     let skills = Path::new(project.root()).join(relative);
     if !skills.try_exists()? {
         return Ok(Vec::new());
@@ -202,13 +208,17 @@ fn registered_skill_paths(
         let kind = candidate.file_type()?;
         let mut path = candidate.path();
         if kind.is_symlink() || kind.is_dir() && path.canonicalize()? != path {
-            let expected = crate::library::project_source(db, &project.id, &path)
+            let (source, storage) = crate::library::project_source(db, project, &path)
                 .map_err(|_| IndexError::InvalidRoot)?;
             path.push("SKILL.md");
-            if path.canonicalize()? != expected {
+            if path.canonicalize()? != source {
                 return Err(IndexError::InvalidRoot);
             }
-            paths.push(path);
+            paths.push(ProjectSkillPath {
+                target: path,
+                source,
+                storage,
+            });
             continue;
         }
         if kind.is_dir() {
@@ -222,7 +232,11 @@ fn registered_skill_paths(
         if path.canonicalize()? != path {
             return Err(IndexError::InvalidRoot);
         }
-        paths.push(path);
+        paths.push(ProjectSkillPath {
+            target: path.clone(),
+            source: path,
+            storage: Storage::Native,
+        });
     }
     Ok(paths)
 }

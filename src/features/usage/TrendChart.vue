@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
 import { usePreferences } from '../../app/preferences'
 import { commands, type UsageQuery_Deserialize as Query, type ModelBucket_Serialize as ModelBucket, type UsageGroup_Serialize as Group } from '../../generated/bindings'
 import { tokenParts, summaryTokens } from '../overview/useSummary'
-import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView, vDrill } from './insights'
+import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView } from './insights'
 
 const emit = defineEmits<{ legend: [names: string[]] }>()
-const selected = defineModel<string>('selected')
+const selected = defineModel<string>('selected', { required:true })
 const props = defineProps<{
   rows: Group[]
   query: Query
   dates: string[]
-  target: (row: Group) => RouteLocationRaw
   title: string
   current?: string
 }>()
@@ -91,7 +89,6 @@ const points = computed(() => {
   })
 })
 const selectedPoint = computed(() => points.value.find(point => point.key === selected.value))
-const compact = computed(() => new Intl.NumberFormat(ui.locale, { notation: 'compact', maximumFractionDigits: 1 }))
 const peak = computed(() => Math.max(0, ...points.value.map(p => p.value ?? 0)))
 const top = computed(() => points.value.findIndex(p => p.value === peak.value))
 const timeline = ref<HTMLElement>()
@@ -133,20 +130,17 @@ function tick(key: string, index: number) {
     <small v-if="cacheOnly" class="chart-key">{{ t.cacheScale }}</small>
     <p v-if="loading" class="empty-state" role="status">{{ ui.t.usageUi.read }}</p>
     <p v-else-if="error" class="empty-state" role="alert">{{ error }}</p>
-    <div v-else ref="timeline" class="timeline" :class="{ dense: points.length > 8, selectable: selected !== undefined }">
+    <div v-else ref="timeline" class="timeline" :class="{ dense: points.length > 8 }" role="group" :aria-label="title">
       <span v-if="!rows.length" class="chart-empty">{{ ui.t.usageUi.noData }}</span>
-      <div v-for="({key, row, value, readout, preview}, index) in points" :key="key" class="slot" :class="{current: key === current}">
-        <component v-if="row || selected !== undefined" :is="selected === undefined ? 'RouterLink' : 'button'"
-          v-drill="selected === undefined ? 'column' : null"
-          v-bind="selected === undefined ? { to: target(row!) } : { type: 'button', tabindex: selected === key ? 0 : -1, 'aria-pressed': selected === key }"
-          :aria-label="selected === undefined ? readout : undefined"
-          :aria-description="selected !== undefined ? readout : undefined" :data-bucket="key" class="chart-point"
+      <div v-for="({key, row, value, readout}, index) in points" :key="key" class="slot">
+        <button type="button" :tabindex="selected === key ? 0 : -1" :aria-pressed="selected === key"
+          :aria-label="readout" :data-bucket="key" class="chart-point"
           :class="{maximum: peak > 0 && peak === value}"
-          @click="selected !== undefined && (selected = key)" @keydown="selected !== undefined && moveSelection($event, index)">
-          <span class="chart-readout" aria-hidden="true">{{ selected === undefined ? readout : key + ' · ' + preview }}</span>
-          <span v-if="selected === undefined && peak > 0 && index === top" class="peak-value" aria-hidden="true">{{ cacheOnly ? percent(peak) : number.format(peak) }}</span>
-          <span v-if="selected !== undefined && value" class="bar-value">
-            {{ cacheOnly ? percent(value) : compact.format(value) }}
+          @click="selected = key" @keydown="moveSelection($event, index)">
+          <span class="chart-readout" aria-hidden="true">{{ readout }}</span>
+          <span v-if="points.length > 1 && peak > 0 && index === top" class="peak-value" aria-hidden="true"
+            :style="{ '--center': (index + .5) / points.length * 100 + 'cqw' }">
+            {{ t.peak }}{{ key === current ? '' : ' · ' + (cacheOnly ? percent(peak) : number.format(peak)) }}
           </span>
           <span v-if="row && value" class="column" :style="{height:(cacheOnly ? value * 100 : value / peak * 100) + '%'}">
             <template v-if="mode === 'byModel'">
@@ -159,13 +153,11 @@ function tick(key: string, index: number) {
           </span>
           <span v-else-if="row" class="zero">{{ value === null ? '—' : cacheOnly ? '0%' : '0' }}</span>
           <span v-else class="absent"/>
-          <span v-if="selected !== undefined" class="tick">{{ tick(key,index) }}</span>
-        </component>
-        <span v-else class="absent" role="img" :title="key + ' · ' + t.noBucket" :aria-label="key + ' · ' + t.noBucket"></span>
-        <small v-if="selected === undefined" class="tick">{{ tick(key,index) }}</small>
+          <span v-if="tick(key,index)" class="tick">{{ tick(key,index) }}</span>
+        </button>
       </div>
     </div>
-    <slot name="selection" :segments="selectedPoint?.segments"/>
+    <slot name="selection" :segments="selectedPoint?.segments" :row="selectedPoint?.row" :preview="selectedPoint?.preview"/>
   </div>
 </template>
 
@@ -180,37 +172,31 @@ function tick(key: string, index: number) {
 .timeline::before { content:""; position:absolute; inset:32px 0 0; z-index:-1; background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 33.33%) }
 .chart-empty { pointer-events:none; position:absolute; inset: 48% auto auto 50%; transform:translate(-50%,-50%); color:var(--quiet); background:var(--surface); padding:4px 12px; font-size:var(--meta); z-index:1 }
 .slot { flex:1; min-width:0; height:100%; text-align:center }
-.timeline .chart-point { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; min-height:0; padding:0; border:0; background:transparent; color:inherit; text-decoration:none; border-radius:4px 4px 0 0 }
-.timeline .chart-point:is(:hover,:focus-visible,[aria-pressed=true]) { background:color-mix(in srgb,var(--active) 55%,transparent) }
-.bar-value { flex: none; margin-bottom: 4px; color: var(--quiet); font-size: var(--small); line-height: 1.25; white-space: nowrap }
-[aria-pressed=true] .bar-value { color: var(--accent); font-weight: 600 }
-.selectable .chart-point { width:100%; position:static; border:0; padding:0 }
-.selectable .tick { position:absolute; top:100%; margin:4px 0 0; transform:none; padding:2px 6px; border-radius:4px; color:var(--quiet); font-size:var(--small); font-weight:450 }
-.selectable [aria-pressed=true] .tick { color:var(--accent); background:var(--active); font-weight:600 }
-.selectable .absent { width:100% }
+.timeline .chart-point { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; width:100%; height:100%; min-height:0; padding:0; border:0; background:transparent; color:inherit; border-radius:4px 4px 0 0 }
+.timeline .chart-point:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--active) 55%,transparent) }
+.dense .chart-point[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent) }
+.tick { position:absolute; top:100%; margin-top:4px; padding:2px 5px; border-radius:4px; color:var(--quiet); font-size:var(--small); font-weight:450; white-space:nowrap }
+[aria-pressed=true] .tick { color:var(--accent); background:var(--active); font-weight:600; text-decoration:underline; text-underline-offset:2px }
 .column { display:flex; flex-direction:column-reverse; width:min(60%,52px); flex:none; min-height:2px; overflow:hidden; border-radius:3px 3px 0 0 }
 .dense .column { width:72% }
 .column i { background:var(--part) }
 .column .solid { flex:1; background:light-dark(#9ebcb6, #52736e) }
-.chart-point:is(:hover,:focus-visible,[aria-pressed=true]) .solid { background:var(--solid) }
-.timeline:not(.selectable) .maximum .solid, .timeline:not(.selectable) .current .solid { background:var(--solid) }
-.absent { display:block; height:100%; background:radial-gradient(circle at 50% calc(100% - 4px),var(--quiet) 1.5px,transparent 2px) }
-.tick { display:block; width:max-content; margin:6px 0 0 50%; transform:translateX(-50%); white-space:nowrap; font-variant-numeric:tabular-nums }
-.dense .slot:first-child .tick { margin-left:0; transform:none }
-.dense .slot:last-child .tick { margin-left:auto; transform:none }
-.current .tick { color:var(--accent); font-weight:600 }
-.peak-value,.zero { font-size:var(--small); color:var(--accent); font-weight:600; white-space:nowrap; margin-bottom:4px }
-.dense .slot:first-child .peak-value { align-self:start }
-.dense .slot:last-child .peak-value { align-self:end }
+.chart-point[aria-pressed=true] .solid { background:var(--solid) }
+.absent { width:4px; height:4px; margin-bottom:4px; border-radius:50%; background:var(--quiet) }
+.peak-value,.zero { font-size:var(--small); color:var(--quiet); font-weight:500; white-space:nowrap; margin-bottom:4px }
+.peak-value {
+  position:absolute; top:6px; left:0; pointer-events:none;
+  transform:translateX(clamp(0px, var(--center) - 50%, 100cqw - 100%));
+}
+.dense .slot:first-child .tick { align-self:start }
+.dense .slot:last-child .tick { align-self:end }
 .chart-readout { display:none; position:absolute; top:5px; left:50%; transform:translateX(-50%); z-index:1; width:max-content; max-width:100%; overflow-wrap:anywhere; background:var(--ink); color:var(--surface); padding:4px 10px; font-size:var(--small); border-radius:6px; pointer-events:none }
-.timeline a:is(:hover,:focus-visible) .chart-readout { display:block; box-shadow:0 2px 8px #0002 }
-.timeline:has(a:is(:hover,:focus-visible)) .peak-value { visibility:hidden }
-.timeline:has(a:hover) a:not(:hover) .chart-readout { display:none }
-.selectable .chart-point:is(:hover,:focus-visible) .chart-readout { display:block }
-.selectable:has(.chart-point:hover) .chart-point:not(:hover) .chart-readout { display:none }
+.chart-point:is(:hover,:focus-visible) .chart-readout { display:block }
+.timeline:has(.chart-point:is(:hover,:focus-visible)) .peak-value { visibility:hidden }
+.timeline:has(.chart-point:hover) .chart-point:not(:hover) .chart-readout { display:none }
 @media (forced-colors:active) {
   .column { border: 1px solid ButtonText }
-  .chart-point[aria-pressed=true] .column { background: Highlight }
+  .chart-point[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-2px }
 }
 @container (max-width:540px) {
   .chart-heading { justify-content:space-between }
@@ -221,7 +207,7 @@ function tick(key: string, index: number) {
   .timeline { gap:2px }
 }
 @container (max-width:460px) {
-  .peak-value, .bar-value { display:none }
+  .peak-value { display:none }
   .chart-heading { gap:6px }
   .timeline { padding-top:56px; height:180px }
   .dense .tick { display:none }

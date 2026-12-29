@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { isTauri } from '@tauri-apps/api/core'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, ArrowUpRight, Clock3, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Clock3, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
 import { clientOf, instanceLabel, localTime, manualNames, manualSources } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
 import { dismissMenu } from '../../shared/menu'
@@ -53,6 +53,14 @@ const order = savedText(key + '.order','recent')
 const dimension = ref<Dimension>(dimensions.find(value => value === localStorage.getItem(key + '.dimension')) ?? 'Trend')
 const grainLabels = { Hour:'hourly', Trend:'daily', Month:'monthly' } as const
 const origin = computed(() => queryValue('from'))
+const workspace = computed(() => queryValue('workspace'))
+const workspaceTab = computed(() => queryValue('workspaceTab'))
+const previousView = computed(() => {
+  if (origin.value === 'analytics' && workspace.value) {
+    return { name:'analytics', query:{ from:'projects', workspace:workspace.value, workspaceTab:workspaceTab.value } }
+  }
+  return { name:origin.value }
+})
 watch(dimension, value => localStorage.setItem(key + '.dimension', value))
 watch(() => route.query, () => {
   for (const field of ['start', 'end', 'agent', 'model', 'project'] as const) {
@@ -117,7 +125,36 @@ const query = computed<UsageQuery_Deserialize>(() => ({
   weekday_hour: page === 'sessions' && weekdayHour.value ? weekdayHour.value : null,
   project_id: project.value || null, utc_offset_minutes: 0,
 }))
-const filtersOpen = ref(true)
+const filtersOpen = ref(page === 'sessions' || route.hash === '#usage-controls')
+const filterToggle = ref<HTMLButtonElement>()
+const firstDate = ref<HTMLInputElement>()
+const filtersVisible = computed(() => filtersOpen.value || !validRange.value)
+async function showDates() {
+  filtersOpen.value = true
+  await nextTick()
+  firstDate.value!.focus()
+}
+function closeFilters() {
+  if (!validRange.value) return
+  filtersOpen.value = false
+  filterToggle.value!.focus()
+}
+const rangeLabel = computed(() => {
+  const stamp = (value:string) => value.replace('T',' ').replace(/:00\.000$/, '')
+  return start.value || end.value
+    ? (start.value ? stamp(start.value) : '…') + ' → ' + (end.value ? stamp(end.value) : '…')
+    : words.value.customDates
+})
+const activeFilters = computed(() => [
+  { key:'agent', name:t.value.agent, value:agent.value && agentName(agent.value) },
+  { key:'model', name:t.value.model, value:unknown.value ? words.value.unknown : model.value.trim() },
+  { key:'project', name:t.value.project, value:project.value === unassigned ? t.value.unassigned : project.value && projectName(project.value) },
+] as const)
+function removeFilter(key: 'agent' | 'model' | 'project') {
+  filters[key].value = ''
+  if (key === 'model') unknown.value = ''
+  filterToggle.value!.focus()
+}
 const presets = [['day',1], ['week',7], ['month',30], ['all',0]] as const
 const maintenance = ref<HTMLDetailsElement>()
 watch(action, next => {
@@ -141,7 +178,7 @@ function matchesPeriod(days: number) {
   const range = period(days)
   return start.value === range.start && end.value === range.end
 }
-const heatRows = computed(() => new Map(rows.value.map(row => [row.bucket, row])))
+const rowsByBucket = computed(() => new Map(rows.value.map(row => [row.bucket, row])))
 const visibleRows = computed(() => page === 'sessions'
   ? session.value ? [session.value] : []
   : heatCell.value ? rows.value.filter(row => row.bucket === heatCell.value) : rows.value)
@@ -155,6 +192,21 @@ const timeline = computed(() => {
   const last = end.value ? bounds.value.end_ms - 1 : bucketStart(rows.value[rows.value.length - 1].bucket!,interval.value)
   return timeWindow(first, last, interval.value, chartPage.value)
 })
+const selectedBucket = computed({
+  get() {
+    const keys = timeline.value.keys
+    if (keys.includes(viewState.analyticsBucket)) return viewState.analyticsBucket
+    // A paged chart window can consist entirely of gaps.
+    return keys.filter(key => rowsByBucket.value.has(key)).at(-1) ?? keys[keys.length - 1]
+  },
+  set(key: string) { viewState.analyticsBucket = key },
+})
+const trendPanel = ref<HTMLElement>()
+const detailPanel = ref<HTMLElement>()
+function jumpTo(panel: HTMLElement) {
+  panel.focus({ preventScroll: true })
+  panel.scrollIntoView({ block: 'start' })
+}
 const chartQuery = computed(() => {
   const keys = timeline.value.keys
   return {
@@ -171,7 +223,7 @@ const calendar = computed(() => {
   const first = monday - 84 * 86400000
   return Array.from({length: (last-first)/86400000 + 1}, (_,i) => {
     const date = new Date(first + i*86400000).toISOString().slice(0,10)
-    const row = heatRows.value.get(date)
+    const row = rowsByBucket.value.get(date)
     const label = date + ' · ' + (row ? t.value.requests + ' ' + display(row.requests) : ui.t.noRecord)
     const time = first + i * 86400000
     return { date, row, label, outside: time + 86400000 <= bounds.value.start_ms || time >= bounds.value.end_ms }
@@ -295,6 +347,10 @@ function heatLevel(row: Group | undefined) {
 function drill(row: Group) {
   const next: Record<string,string> = { start:start.value, end:end.value, agent:agent.value,
     project:project.value, model:model.value, unknown:unknown.value, from:'analytics', sort:'tokens' }
+  if (origin.value === 'projects' && workspace.value) {
+    next.workspace = workspace.value
+    if (workspaceTab.value) next.workspaceTab = workspaceTab.value
+  }
   if (query.value.dimension === 'Model') {
     next.model = row.bucket ?? ''
     next.unknown = row.bucket === null ? '1' : ''
@@ -355,7 +411,9 @@ onBeforeUnmount(() => {
   ++revision
   ++detailRevision
 })
-function revealSection() {
+async function revealSection() {
+  if (!desktop) return
+  if (route.hash === '#usage-controls') await showDates()
   if (route.hash === '#quota' || route.hash === '#usage-controls') {
     document.getElementById(route.hash.slice(1))?.scrollIntoView({ block: 'start' })
   }
@@ -377,8 +435,8 @@ if (desktop) {
 
 <template>
   <header class="usage-heading">
-    <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="{name:origin}" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
-    <RouterLink v-else-if="origin === 'projects' && queryValue('workspace')" :to="{name:'projects', query:{ workspace:queryValue('workspace'), tab:queryValue('workspaceTab') }}" class="origin" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="previousView" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <RouterLink v-else-if="origin === 'projects' && workspace" :to="{name:'projects', query:{ workspace, tab:workspaceTab }}" class="origin" :aria-label="ui.t.documents.workspace" :title="ui.t.documents.workspace"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <h1>{{ ui.t[page] }}</h1>
     <template v-if="desktop && page === 'analytics'">
       <button class="toolbar-button" :disabled="busy || !!action" @click="run('refresh')"><RefreshCw :size="14" aria-hidden="true"/>{{ t.refresh }}</button>
@@ -397,18 +455,30 @@ if (desktop) {
   <article v-else class="usage" :class="{ sessions: page === 'sessions' }">
     <div class="periods">
       <button v-for="[key,days] in presets" :key="key" :aria-pressed="matchesPeriod(days)" :disabled="busy" @click="choosePeriod(days)">{{ ui.t.layout[key] }}</button>
-      <small><Clock3 :size="14" aria-hidden="true"/> UTC</small>
-      <button class="filter-toggle" :aria-expanded="filtersOpen" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
-        <ListFilter :size="14" aria-hidden="true"/>{{ filtersOpen ? ui.t.layout.hideFilters : ui.t.layout.filters }}
+      <button v-if="page === 'analytics'" class="date-range"
+        :title="t.start + ' → ' + t.end" :disabled="busy" @click="showDates">
+        <CalendarDays :size="14" aria-hidden="true"/>{{ rangeLabel }} · UTC
       </button>
-      <button v-if="narrowed" class="clear-filters" :disabled="busy" @click="clearFilters"><X :size="14" aria-hidden="true"/>{{ words.clearFilters }}</button>
+      <small v-else><Clock3 :size="14" aria-hidden="true"/> UTC</small>
+      <button ref="filterToggle" class="filter-toggle" :aria-expanded="filtersVisible" :disabled="!validRange" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
+        <ListFilter :size="14" aria-hidden="true"/>{{ filtersVisible ? ui.t.layout.hideFilters : ui.t.layout.filters }}
+      </button>
+      <template v-if="narrowed && !filtersVisible">
+        <template v-for="item in activeFilters" :key="item.key">
+          <button v-if="item.value" class="applied-filter" :title="item.name + ' · ' + item.value" :disabled="busy"
+            :aria-label="words.removeFilter + ' · ' + item.name + ' · ' + item.value" @click="removeFilter(item.key)">
+            <span>{{ item.name }} · {{ item.value }}</span><X :size="14" aria-hidden="true"/>
+          </button>
+        </template>
+      </template>
+      <button v-if="narrowed" class="clear-filters" :disabled="busy" @click="clearFilters(); filterToggle!.focus()">{{ words.clearFilters }}</button>
       <div v-if="page === 'sessions'" class="segmented session-order">
         <button :aria-pressed="order === 'recent'" @click="order = 'recent'">{{ words.recent }}</button>
         <button :aria-pressed="order === 'tokens'" @click="order = 'tokens'">{{ words.largest }}</button>
       </div>
     </div>
-    <fieldset v-show="filtersOpen" id="usage-controls" class="controls" :disabled="busy">
-      <label>{{ t.start }}<input v-model="start" type="datetime-local" step="0.001" :aria-label="t.start"></label>
+    <fieldset v-show="filtersVisible" id="usage-controls" class="controls" :disabled="busy" @keydown.esc="closeFilters">
+      <label>{{ t.start }}<input ref="firstDate" v-model="start" type="datetime-local" step="0.001" :aria-label="t.start"></label>
       <label>{{ t.end }}<input v-model="end" type="datetime-local" step="0.001" :aria-label="t.end"></label>
       <label>{{ t.agent }}
         <select v-model="agent" :aria-label="t.agent">
@@ -503,20 +573,37 @@ if (desktop) {
         <span v-for="part in tokenParts" :key="part" :data-kind="part">{{ t.tokens[part] }} <strong>{{ display(total(part)) }}</strong></span>
         <small v-if="partial">{{ words.partial }}</small>
       </div>
-      <section v-if="dimension === 'Trend'" class="trend-panel">
-        <TrendChart :rows="rows" :dates="timeline.keys" :query="chartQuery" :target="drill" :title="words.trend">
+      <section v-if="dimension === 'Trend'" ref="trendPanel" tabindex="-1" class="trend-panel" :aria-label="words.trend">
+        <TrendChart v-model:selected="selectedBucket" :rows="rows" :dates="timeline.keys" :query="chartQuery" :title="words.trend">
+          <button class="jump-link" @click="jumpTo(detailPanel!)"><ArrowDown :size="14" aria-hidden="true"/>{{ words.jumpDetails }}</button>
+          <button v-if="interval === 'Trend'" class="calendar-toggle" :aria-expanded="viewState.calendarOpen"
+            aria-controls="usage-calendar" @click="viewState.calendarOpen = !viewState.calendarOpen">
+            <CalendarDays :size="14" aria-hidden="true"/>{{ ui.t.calendar }}
+          </button>
           <div v-if="timeline.older || timeline.newer" class="chart-pager">
             <button :disabled="!timeline.older" :aria-label="words.older" @click="chartPage++"><ChevronLeft :size="14" aria-hidden="true"/></button>
             <button :disabled="!timeline.newer" :aria-label="words.newer" @click="chartPage--"><ChevronRight :size="14" aria-hidden="true"/></button>
           </div>
+          <template #selection="{ row, preview }">
+            <div class="period-summary">
+              <span aria-live="polite">
+                <time :datetime="selectedBucket">{{ periodLabel(selectedBucket) }} UTC</time>
+                <strong>{{ preview }}</strong>
+                <small v-if="row">{{ t.requests }} {{ display(row.requests) }}</small>
+              </span>
+              <RouterLink v-if="row" class="period-sessions" v-drill="'selected-period'" :to="drill(row)">
+                {{ interval === 'Hour' ? words.viewHour : interval === 'Month' ? words.viewMonth : words.viewSessions }}
+                <ArrowRight :size="14" aria-hidden="true"/>
+              </RouterLink>
+            </div>
+          </template>
         </TrendChart>
-        <div class="axis">
-          <small>{{ periodLabel(timeline.keys[0]) }}<template v-if="timeline.keys.length > 1"> – {{ periodLabel(timeline.keys.at(-1)!) }}</template> · UTC</small>
-          <small>{{ timeline.older || timeline.newer ? words.trendScope : words.readDate }}</small>
+        <div v-if="timeline.older || timeline.newer" class="axis">
+          <small>{{ periodLabel(timeline.keys[0]) }} – {{ periodLabel(timeline.keys.at(-1)!) }} · UTC</small>
+          <small>{{ words.trendScope }}</small>
         </div>
       </section>
-      <details v-if="query.dimension === 'Trend'" class="activity-calendar">
-        <summary>{{ ui.t.calendar }}</summary>
+      <section v-if="query.dimension === 'Trend'" v-show="viewState.calendarOpen" class="activity-calendar" id="usage-calendar" :aria-label="ui.t.calendar">
         <small>{{ ui.t.calendarScope }}</small>
         <div class="days">
           <small v-for="name in t.weekdays.slice(1).concat(t.weekdays[0])" :key="name">{{ name }}</small>
@@ -527,7 +614,7 @@ if (desktop) {
           </template>
         </div>
         <div class="axis"><small>{{ calendar[0].date }}</small><small>{{ calendar[calendar.length-1].date }}</small></div>
-      </details>
+      </section>
     </template>
     <div v-if="page === 'analytics' && query.dimension === 'Heatmap' && rows.length" class="scroll" role="region" :aria-label="t.heatmapLabel" tabindex="0">
       <table class="heatmap" :aria-label="t.heatmapLabel">
@@ -537,11 +624,11 @@ if (desktop) {
           <tr v-for="(day, dayIndex) in t.weekdays" :key="day">
             <th scope="row">{{ day }}</th>
             <td v-for="hour in 24" :key="hour">
-              <button v-if="heatRows.has(cellKey(dayIndex, hour - 1))" class="heat"
-                :data-level="heatLevel(heatRows.get(cellKey(dayIndex, hour - 1)))"
-                :aria-label="day + ' ' + (hour - 1) + ' · ' + t.requests + ' · ' + heatRows.get(cellKey(dayIndex, hour - 1))!.requests"
+              <button v-if="rowsByBucket.has(cellKey(dayIndex, hour - 1))" class="heat"
+                :data-level="heatLevel(rowsByBucket.get(cellKey(dayIndex, hour - 1)))"
+                :aria-label="day + ' ' + (hour - 1) + ' · ' + t.requests + ' · ' + rowsByBucket.get(cellKey(dayIndex, hour - 1))!.requests"
                 :aria-pressed="heatCell === cellKey(dayIndex, hour - 1)"
-                @click="heatCell = cellKey(dayIndex, hour - 1)">{{ heatRows.get(cellKey(dayIndex, hour - 1))!.requests }}</button>
+                @click="heatCell = cellKey(dayIndex, hour - 1)">{{ rowsByBucket.get(cellKey(dayIndex, hour - 1))!.requests }}</button>
               <span v-else class="heat empty-cell" aria-hidden="true">·</span>
             </td>
           </tr>
@@ -565,7 +652,7 @@ if (desktop) {
             <button v-if="more" :disabled="loading" @click="read(offset + 50)">{{ ui.t.inventoryNext }}</button>
           </div>
       </div>
-      <div class="inspector" :key="sessionId">
+      <div ref="detailPanel" class="inspector" :key="sessionId" :tabindex="page === 'analytics' ? -1 : undefined">
         <template v-if="page === 'sessions'">
           <p v-if="rows.length && !session && !missing && !error" class="empty-state session-empty"><MessagesSquare :size="20" aria-hidden="true"/>{{ ui.t.layout.choose }}</p>
           <p v-if="missing">{{ t.noSession }}</p>
@@ -606,6 +693,7 @@ if (desktop) {
           </section>
         </template>
         <UsageTable v-if="visibleRows.length" v-model="metricView" :ranking="ranking" @trend="modelTrend" :rows="visibleRows" :label="label" :drill="drill"
+          :selected="page === 'analytics' && dimension === 'Trend' ? selectedBucket : undefined" @back-to-trend="jumpTo(trendPanel!)"
           :sessions="page === 'sessions'" :title="page === 'sessions' ? t.sessionDetail : t.dimensions[dimension]"/>
         <SessionPerformance v-if="page === 'sessions' && metricView === 'performance' && sessionId && session"
           :key="sessionId" :session-id="sessionId" :query="query" :refresh="state.usage"/>
@@ -617,8 +705,7 @@ if (desktop) {
 </template>
 
 <style scoped>
-.activity-calendar { padding:2px 0; border-top:1px solid var(--line) }
-.activity-calendar[open] { margin-bottom:18px }
+.activity-calendar { padding:12px 0; border-bottom:1px solid var(--line) }
 .days { display:grid; grid-auto-flow:column; grid-template:repeat(7,16px) / auto repeat(13,1fr); gap:4px; margin:10px 0 }
 .days small { line-height:16px; padding-right:4px }
 .days span.outside { background:transparent; border:1px dashed var(--line) }
@@ -668,19 +755,23 @@ table { border-collapse: collapse; width: 100%; }
 .maintenance div button:enabled:hover, .maintenance summary:hover { background:var(--hover) }
 .periods, .periods small { display:flex; flex-wrap:wrap; align-items:center; gap:4px }
 .periods small { margin-left:8px }
-.periods > .clear-filters { background:var(--active); color:var(--accent); font-size:var(--small); margin-inline-start:6px }
+.periods > .clear-filters { color:var(--accent); font-size:var(--small) }
+.periods > .applied-filter { background:var(--active); color:var(--accent); font-size:var(--small); max-width:min(100%,230px) }
+.applied-filter span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.periods > .date-range { gap:6px; font-size:var(--small); text-align:start; font-variant-numeric:tabular-nums }
 .periods > button { padding:4px 10px; font-size:var(--meta); font-weight:500 }
 .periods > button[aria-pressed=true] { color:var(--accent); background:var(--active); font-weight:600 }
 .controls input:focus-visible,.controls select:focus-visible { outline:2px solid var(--accent) }
 .view-tabs > button[aria-pressed=true] { color:var(--accent); font-weight:600 }
 .periods > button,.view-tabs > button { background:transparent; border-color:transparent; color:var(--quiet) }
 .periods > button:not(:disabled):hover,.view-tabs > button:not(:disabled):hover { color:var(--ink); background:var(--hover); border-color:transparent }
-.periods .filter-toggle { margin-left:8px; font-size:var(--small); border-color:var(--line); color:var(--ink) }
+.periods .filter-toggle { margin-left:4px; font-size:var(--small); border-color:var(--line); color:var(--ink) }
+.usage:not(.sessions) .filter-toggle { margin-left:auto }
 .periods .filter-toggle[aria-expanded=true] { background:var(--panel) }
 .view-tabs { border-bottom:1px solid var(--line); gap:4px; padding:0; margin:0; border-top:none }
 .view-tabs > button { padding:8px 12px; border-radius:0; border-bottom:2px solid transparent }
 .view-tabs > button[aria-pressed=true] { color:var(--accent); background:transparent; border-bottom-color:var(--solid) }
-.metrics-head { display: grid; grid-template-columns: minmax(max-content, 1.4fr) minmax(max-content, .9fr) minmax(max-content, 1.1fr) minmax(max-content, 1fr); gap: 12px; padding: 14px 0 10px }
+.metrics-head { display: grid; grid-template-columns: minmax(max-content, 1.4fr) minmax(max-content, .9fr) minmax(max-content, 1.1fr) minmax(max-content, 1fr); gap: 12px; padding: 10px 0 6px }
 .metrics-head > div { min-width:0 }
 .metrics-head small { display: flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
 .metrics-head strong { display: block; margin-top: 4px; line-height: 1.3; font-size: var(--kpi); font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; color: var(--ink) }
@@ -698,10 +789,17 @@ table { border-collapse: collapse; width: 100%; }
 .breakdown-strip strong { color:var(--ink); font-weight:500; margin-left:4px }
 .breakdown-strip small { margin-left:auto }
 .usage :deep(.timeline) { height: clamp(140px, 18vh, 220px) }
-.trend-panel { border-top: 1px solid var(--line); padding: 12px 0 }
+.trend-panel { border-block:1px solid var(--line); padding:12px 0 8px }
+.calendar-toggle, .jump-link { min-height:28px; padding:3px 8px; font-size:var(--small); color:var(--quiet); background:transparent; border-color:transparent }
+.calendar-toggle[aria-expanded=true] { background:var(--active); color:var(--accent) }
+.period-summary, .period-summary > span, .period-sessions { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px }
+.period-summary { margin-top:8px; min-height:28px; justify-content:space-between; color:var(--quiet); font-size:var(--meta) }
+.period-summary strong { color:var(--ink); font-weight:600 }
+.period-sessions { min-height:28px; gap:4px; font-weight:550; font-size:var(--meta) }
+@media (min-height:761px) { .jump-link { display:none } }
 .chart-pager { display:flex; gap:4px }
 .chart-pager button { padding:3px 6px; min-height:26px }
-.axis { display:flex; justify-content:space-between; align-items:baseline; gap:4px 16px; margin-top:12px; flex-wrap:wrap }
+.axis { display:flex; justify-content:space-between; align-items:baseline; gap:4px 16px; margin-top:4px; flex-wrap:wrap }
 .scope-label { display:block; position:sticky; top:0; z-index:1; background:var(--panel); padding:8px 12px; border-bottom:1px solid var(--line) }
 .scope-compare { margin:10px 0; padding:8px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:var(--meta); background:var(--active); color:var(--accent); border-radius:7px }
 @container (max-width:635px) {

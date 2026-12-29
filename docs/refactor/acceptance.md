@@ -636,3 +636,55 @@ Windows x64，Node 24.22.3，Edge / WebView2 159，Cargo 1.100.1。工作区 `ma
 未修改仓库 Rust 业务源码。隔离调试副本仅为开发服务改用 localhost 35482 端口。补跑 `cargo.exe fmt --check`、`cargo.exe test --offline --locked -j 4`（[185/185](../../work/desktop-ui-20261229/rust-tests.log)）、`cargo.exe clippy --offline --locked --all-targets -j 4 -- -D warnings`（[通过](../../work/desktop-ui-20261229/rust-clippy.log)）。在隔离目录运行调试程序 `--export`，导出绑定与工作树逐字节一致。
 
 未在正式数据目录启动新版、切换 Windows 系统显示缩放或手动点击系统托盘。三档证据来自 Windows WebView2 进程缩放。P7、Q1、外部发布及此前的系统文件选择器待验项保持原结论。
+
+## P7-UI 用量与总览 · 2026-12-29
+
+基线 `03dc0e9`，范围为 [Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第一批。Windows x64，隔离工作区 [usage-ui-20261229](../../work/usage-ui-20261229/)。测试使用合成数据。实机试用在测试结束后单独进行。
+
+**前端和视觉**
+
+- 隔离副本执行 `npm.cmd ci --offline`、[`npm.cmd run build`](../../work/usage-ui-20261229/third-build.log)、[`npm.cmd run test`](../../work/usage-ui-20261229/candidate-unit.log) 和 [`npm.cmd run test:e2e -- --workers=2`](../../work/usage-ui-20261229/candidate-e2e.log)。类型检查与构建通过，Vitest 133/133、Edge Playwright 58/58。原柱子链接断言迁移至显式会话入口，仍校验时间边界。复测修正了新用例中的 URL 编码假设和窄表横向可见性判断，另核对每行上下边界、固定列及会话链接。
+- [36 组同场景对照](../../work/usage-ui-20261229/review.html)覆盖 800×600、960×600、961×640、1280×800、1440×900 和 1920×1080，中英文、明暗、普通及玻璃。七天样本默认趋势首屏，1280×800 完整明细从 0 行升至 4 行，1440×900 从 2 行升至 6 行。800×600 首屏仍放不下完整明细，键盘跳至明细、返回趋势及表内横向滚动通过。见[原始测量](../../work/usage-ui-20261229/before/results.json)和[打包资源测量](../../work/usage-ui-20261229/release/results.json)。
+
+**独立复核**
+
+首轮退回两项。长列表向上定位采用了滚动中的表头容器，返回时也未重新定位；改为检测实际吸顶单元格并在挂载和选中变化时对齐。十位数峰值靠近图表两端时裁切，改为将标签限制在图表宽度内。独立审查员复测 89 天样本、800/960/961/1280px 宽度、双向翻页、Home/End、会话返回及三种明细模式，通过。新增 90 天 Playwright 回归。[复测记录](../../work/usage-ui-20261229/reviewer/extra-result.log) · [定位](../../work/usage-ui-20261229/reviewer/verified-afterReturn.png) · [峰值](../../work/usage-ui-20261229/reviewer/verified-tail.png)
+
+**Windows 实测与交付**
+
+- `cargo.exe build --offline --locked -j 4` 后执行项目 [WebView2 脚本](../../.agents/skills/agentdeck-ui-design/scripts/webview.mjs)，[三档各 11 页通过](../../work/usage-ui-20261229/native-final.log)。另将 44 天合成记录注入隔离客户端目录，通过原生 IPC 刷新，[三档各读入 44 条](../../work/usage-ui-20261229/native-usage-final.log)，复验总览、历史、趋势翻页、单日会话和返回。[100%](../../work/usage-ui-20261229/usage-webview-ISMV5v/1/analytics.png) · [125%](../../work/usage-ui-20261229/usage-webview-ISMV5v/1.25/overview.png) · [150%](../../work/usage-ui-20261229/usage-webview-ISMV5v/1.5/historical.png)。均为 WebView2 进程缩放，未改动 Windows 系统显示设置。
+- [正式配置的本地试用构建](../../work/usage-ui-20261229/final-release.log)使用 `cargo.exe build --offline --locked --release --features custom-protocol -j 4`，版本校验通过。MSVC 调试符号缺失产生 LNK4099 警告。工作树与测试副本的 82 个前端文件、测试构建与打包的 13 个前端产物分别逐字节一致。未变更 Rust 业务代码及数据目录。另在隔离副本执行 `cargo.exe fmt --check` 和 `cargo.exe test --offline --locked -j 4`，格式检查通过，[Rust 测试 185/185](../../work/usage-ui-20261229/rust-tests.log)。
+- 按用户授权，确认无未保存编辑提示后，从设置正常退出原试用程序，核对进程结束后启动 [新版](../../work/usage-ui-20261229/preview/AgentDeck.exe)。确认本机数据的汇总、趋势、明细及会话入口已加载。记录不含真实数据、界面截图或原始日志。未提交、推送或发布，P7 签收状态不变。
+
+## P7-UI 资源工作区 · 2026-12-29
+
+范围为 [Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第二批。Windows x64，[隔离工作区](../../work/resource-ui-20261229/) 以第一批完成时的源码为基线，测试使用合成资源与隔离客户端目录。实机预览在验证结束后单独启动。
+
+**前端与截图**
+
+- 隔离执行 `npm.cmd ci --offline`、[`npm.cmd run build`](../../work/resource-ui-20261229/fourth-build.log)、[`npm.cmd run test`](../../work/resource-ui-20261229/fourth-unit.log) 和 [`npm.cmd run test:e2e -- --workers=2`](../../work/resource-ui-20261229/final-e2e.log)。类型检查与构建通过，Vitest 134/134、Edge Playwright 62/62。另跑[工作台用例](../../work/resource-ui-20261229/fourth-workbench.log) 21/21。主脚本 gzip 由 159.08 kB 降至 149.38 kB，托管库按需加载 12.16 kB。
+- [四页共 40 组改前改后](../../work/resource-ui-20261229/review.html)。覆盖中英文、明暗、普通及玻璃，尺寸从 800×600 到 1920×1080，包括 960/961px 断点、184px 列表与 220px 详情。已核对列表入口、客户端关联、组件和所属插件、配置及连接提示、分发目标与确认。对照[基线](../../work/resource-ui-20261229/before/results.json)和[打包资源测量](../../work/resource-ui-20261229/release/results.json)，新版主区域、列表与详情无横向溢出。[图集检查](../../work/resource-ui-20261229/verify-gallery.log)通过，40 组同尺寸图片和 12 张原生截图可打开。
+
+**独立审查与复测**
+
+首轮发现托管库在删除确认中按 Ctrl+K 切换对象，确认放弃后仍可能保留旧 ID 并显示新名称。修复后由确认对象保存名称、分发数和实际目标，导航获准后按托管资源与分发 ID 重建视图。取消跳转时保留原确认，放弃后不发送命令。独立审查员复测中英文、零分发与两项分发共四组。重新确认仅对新目标发出一次模拟删除命令，未执行实际删除。[复测记录](../../work/resource-ui-20261229/reviewer/verify-target.log) · [取消](../../work/resource-ui-20261229/reviewer/zh-2-3-cancel.png) · [放弃后](../../work/resource-ui-20261229/reviewer/zh-2-3-discard.png)
+
+**Windows 原生与实机试用**
+
+- `cargo.exe fmt --check` 通过，[Rust 测试](../../work/resource-ui-20261229/rust-tests.log) `cargo.exe test --offline --locked -j 4` 通过 185/185。执行 `cargo.exe build --offline --locked -j 4` 后复验[原生资源清单](../../work/resource-ui-20261229/native-inventory.log)、来源与偏好、插件和 MCP 对比、三类 Skills 对比及项目 Skills。未改动 Rust 业务代码。
+- [WebView2 全页](../../work/resource-ui-20261229/final-webview.log)三档各 11 页。[专项检查](../../work/resource-ui-20261229/final-native.log)在隔离目录通过原生 IPC 预览、新建、分发、取消解除分发，核对插件归属、MCP 未知状态与敏感值不外露。示例为 [100% Skills](../../work/resource-ui-20261229/resource-webview-ZziO1N/1/skills.png)、[125% 托管库](../../work/resource-ui-20261229/resource-webview-ZziO1N/1.25/library.png)、[150% 确认目标](../../work/resource-ui-20261229/resource-webview-ZziO1N/1.5/remove.png)。缩放限定在 WebView2 进程，未调整 Windows 全局显示设置。
+- [正式配置试用构建](../../work/resource-ui-20261229/final-release.log)使用 `cargo.exe build --offline --locked --release --features custom-protocol -j 4`，通过版本校验。链接器提示 MSVC 调试符号缺失（LNK4099）。工作树与测试副本的 82 个前端文件、测试产物与打包的 15 个前端文件逐字节一致。
+- 按用户授权确认旧版无待保存编辑，经设置退出后再启动[第二批试用程序](../../work/resource-ui-20261229/preview/AgentDeck.exe)。沿用 `dev.agentdeck.app` 和 `%LOCALAPPDATA%\AgentDeck-v2`，已确认 Skills 本机快照、客户端关联、正文预览及编辑入口加载。未在真实资源上执行写入测试，记录不含用户真实配置、内容或实机截图。本批未提交、推送或发布，P7 签收状态不变。
+
+## P7-UI 项目工作空间 · 2026-12-29
+
+[Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第三批。Windows x64，在 [project-ui-20261229](../../work/project-ui-20261229/) 使用第二批完成时的前端基线、合成项目和隔离数据。实机发现的同名目录联接登记问题另作只读扫描修复，未调整数据库结构或 IPC。
+
+- 隔离执行 `npm.cmd ci --offline`、[`npm.cmd run build`](../../work/project-ui-20261229/live-build.log)、[`npm.cmd run test`](../../work/project-ui-20261229/live-unit.log) 和 [`npm.cmd run test:e2e -- --workers=2`](../../work/project-ui-20261229/live-e2e.log)。类型检查与构建通过，Vitest 135/135、Edge 65/65。项目目录旧快捷链接断言随入口调整，覆盖登记后进入工作空间、实际查询的项目 ID、分页下限、草稿保留、用量与会话范围及返回。主脚本 gzip 150.85 kB。
+- [45 组同场景截图](../../work/project-ui-20261229/review.html)对比目录、概览、文档、指令与配置方案。覆盖 800×600 至 1920×1080、960/961px 断点、双语、明暗与两种材质。修正内嵌清单继承文章样式导致的搜索框双层边框。[打包资源测量](../../work/project-ui-20261229/release/results.json)无页面溢出或控制台报错，[图集复核](../../work/project-ui-20261229/verify-gallery.log) 45 组同尺寸图片及 15 张原生图加载正常。
+- 独立审查复现 22 个项目时 Ctrl+K 定位被弹窗的焦点恢复覆盖，以及靠近状态栏的行末菜单被截断。已在搜索框关闭后重新定位项目名，并让打开的菜单所在行完整滚入可视区。首次只调整菜单位置仍有 10.75px 裁切，新增的回归断言失败。修复后在 800×600 复测第 7、8 行，按钮下沿 566.75px，正文下沿 576px。重复搜索、Esc、异步计数乱序、放弃与取消草稿、用量返回均通过。[边缘菜单](../../work/project-ui-20261229/reviewer/last-edge.log) · [部分可见行](../../work/project-ui-20261229/reviewer/last-repeat.log) · [定位](../../work/project-ui-20261229/reviewer/last-locate.log) · [工作空间](../../work/project-ui-20261229/reviewer/last-workspace.log)
+- `cargo.exe fmt --check` 和 [`cargo.exe test --offline --locked -j 5`](../../work/project-ui-20261229/alias-tests.log) 通过 186/186。[专项 WebView2](../../work/project-ui-20261229/alias-native.log) 使用隔离调试构建与本地合成 Codex、Claude Code 目录。通过原生 IPC 复测路径输入、刷新、登记、项目 Skills、MCP、文档、指令、配置方案、用量和会话的项目根目录、返回页签与取消登记。核对 [100% 概览](../../work/project-ui-20261229/project-webview-qQE8on/1/overview.png)、[125% Skills](../../work/project-ui-20261229/project-webview-qQE8on/1.25/skills.png)、[150% MCP](../../work/project-ui-20261229/project-webview-qQE8on/1.5/mcp.png)。[登记焦点补修前的全页脚本](../../work/project-ui-20261229/verified-webview.log)每档 11 页。缩放仅限 WebView2 进程，未改 Windows 系统显示设置。
+- [试用构建](../../work/project-ui-20261229/alias-release.log)使用 `cargo.exe build --offline --locked --release --features custom-protocol -j 5`，通过 `--verify-install 0.1.0`。MSVC 调试符号缺失提示 LNK4099。82 个前端文件、82 个 Rust 构建输入和 15 个前端产物分别与受测副本逐字节一致。
+- 本机空目录在后台扫描时反复替换输入框。[补测先复现](../../work/project-ui-20261229/focus-before.log)，再将加载占位限制到首次读取，保留已呈现的登记表单、焦点和现有概览数量。独立审查员用最终打包资源复核双语输入框、选区和延迟计数，验证[刷新](../../work/project-ui-20261229/reviewer/refresh.log)与[已有行定位](../../work/project-ui-20261229/reviewer/refresh-locate.log)。
+- 用户授权登记当前仓库时，原生扫描拒绝 Claude Code 同项目同名目录联接，注册事务回滚。[相同样本的旧版失败记录](../../work/project-ui-20261229/alias-baseline.log)。修复后按项目内独立推导并校验的物理路径读取，保持客户端入口身份，未登记为托管分发。验证跨项目、异名、改指后拒绝与事务回滚。三档 WebView2 通过表单登记、刷新、同一 Skill 跨客户端身份及原联接保留检查。[独立复测 16/16](../../work/project-ui-20261229/reviewer/ntfs-results.log)。已有托管链接改指同名共享目录的组合情形只复核了代码路径。
+- 依次通过应用内退出切换试用版，核对原进程结束后启动[最终构建](../../work/project-ui-20261229/workspace/AgentDeck.exe)。沿用正式标识和数据目录，按用户确认登记本仓库。实机已打开对应项目并核对三组七项与技能计数。未更改用户客户端配置、技能目录联接或资源正文。未提交、推送或发布，P7 仍待签收。

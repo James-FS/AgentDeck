@@ -350,6 +350,7 @@ it('opens Managed Library and confirms native copy, conversion, and Recycle Bin 
     await flushPromises()
   }
   await click('Managed Library')
+  await vi.dynamicImportSettled()
   expect(calls).toHaveBeenCalledWith('list_library', {})
   expect(view.text()).toContain('Library root · /library')
   await click('Back to Skills snapshot')

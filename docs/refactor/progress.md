@@ -574,3 +574,21 @@ F9–F13、F15–F16、F18–F23、F25、F28–F34、F46–F49、F51–F52，D1�
 | 桌面外壳和各工作区 | `src/app`、`src/shared`、`src/features`、`src/index.html`。共用导航、快捷跳转、分栏、主题和焦点规则，优化 11 个主页面、托管库、托盘浮窗和项目子视图 | 已实现，视觉和交互回归通过 |
 | 可复验规范 | `src/tests`、`AGENTS.md`、[UI 技能](../../.agents/skills/agentdeck-ui-design/SKILL.md)。使用已锁定的前端依赖和 Windows WebView2 隔离环境 | 已运行三档缩放，独立复审通过 |
 | 交付 | [30 个场景改前改后](../../work/desktop-ui-20261229/review.html) · [本地试用程序](../../work/desktop-ui-20261229/preview/AgentDeck.exe) · [验收记录](acceptance.md#p7-ui-工作台改版--2026-12-29) | 已构建并验证版本，未接管实机进程，P7 仍待产品签收 |
+
+## P7-UI 用量与总览 · 2026-12-29
+
+[Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第一批，基线 `main@03dc0e9`。适用 F12、F19、F28–F34、F51 和 D17、D19。Lead 负责前端、验证与集成，独立 UI 审查员复核。边界为 `src/features/usage`、总览、翻译、相关测试与界面规范。沿用已有 IPC、分页、采集及数据目录。
+
+已完成筛选收纳、趋势点选、时段会话入口、明细定位、今日读数和单一模型占比精简。独立复审通过，[本地试用程序](../../work/usage-ui-20261229/preview/AgentDeck.exe) 已按用户要求接管本机数据。见[验收记录](acceptance.md#p7-ui-用量与总览--2026-12-29)。资源页与项目工作空间留待后续批次。
+
+## P7-UI 资源工作区 · 2026-12-29
+
+[Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第二批。基于 `main@03dc0e9` 与第一批未提交成果，适用 F9–F11、F18–F23、F39–F48、F51–F52，沿用 D3、D6、D7、D10、D19。Lead 负责 `src/features/resources` 的 Skills、Plugins、MCP 和托管库，以及共享样式、翻译、测试和界面规范。独立审查员复核前端差异。依赖现有快照、托管库和导航契约。
+
+已分开集合与单项操作，调整详情阅读顺序，增加托管库按名称搜索。修复跨托管项导航残留旧确认的问题，独立复测通过。[40 组对照](../../work/resource-ui-20261229/review.html)和[验收证据](acceptance.md#p7-ui-资源工作区--2026-12-29)已整理。已按授权切换到[第二批试用程序](../../work/resource-ui-20261229/preview/AgentDeck.exe)，使用本机数据打开 Skills。项目工作空间未纳入本批。
+
+## P7-UI 项目工作空间 · 2026-12-29
+
+[Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第三批，基于 `main@03dc0e9` 和前两批未提交成果，适用 F9–F11、F19–F20、F23、F28、F51–F52，沿用 D3、D5–D7、D10、D19。Lead 负责项目目录、工作空间、资源与用量导航、交互、翻译和回归。独立审查员复核项目定位、草稿、操作目标及链接读取边界。
+
+项目名统一进入工作空间，页内切换文档、指令、配置方案、Skills 和 MCP，并按根目录进入分析与会话。实机补修后台刷新导致登记表单失焦、项目内同名原生目录联接阻断登记。沿用现有客户端扫描和托管验证，无新增写入操作。用户明确选择登记本仓库，已用[本机试用构建](../../work/project-ui-20261229/workspace/AgentDeck.exe)登记并打开工作空间。[对照图](../../work/project-ui-20261229/review.html) · [验收记录](acceptance.md#p7-ui-项目工作空间--2026-12-29)

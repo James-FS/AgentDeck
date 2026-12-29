@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // Load the desktop routes without a WebView or a real client profile.
-async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main') {
-  await page.addInitScript(({ language, theme, label }) => {
+async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false) {
+  await page.addInitScript(({ language, theme, label, longTrend }) => {
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
@@ -22,6 +22,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
     const skillNames = ['check-types', 'review-' + 'long-resource-name-'.repeat(5)]
     const entries = ['Plugin', 'Mcp'].map(kind => ({
       kind, binding_id: kind, resource_id: kind, instance_id: instance.id, origin: 'User', storage: 'Native', scope: 'User',
+      proof: kind === 'Plugin' ? 'Manifest' : 'Configuration', status:'Normal', version:'sample-version', owner_binding:null,
       state: 'Enabled', favorite: false, authored: false, path: instance.root, target: instance.root + '\\example.json',
       definition: kind === 'Plugin' ? { Plugin: { name: 'project-notes' } } : { Mcp: { key: 'local-docs', transport: 'Stdio' } },
     }))
@@ -40,6 +41,8 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             }
             case 'list_agents': return [instance]
             case 'list_projects': return [project]
+            case 'count_project_documents': return 2
+            case 'read_mcp_config_meta': return { format:'Json', token:'sample' }
             case 'get_tray_summary':
             case 'get_overview_summary': return {
               trend, today, local_day: today.bucket, resources: { skills: 2, plugins: 1, mcp: 1, managed: 1, abnormal: 0 },
@@ -48,7 +51,12 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
                   windows: [{ period_ms: 18000000, used_ratio: 0.4, reset_at_ms: null }] },
               } }],
             }
-            case 'get_usage_summary': return args.query.dimension === 'Model' ? [{ ...today, bucket: 'sample-model' }] : trend
+            case 'get_usage_summary':
+              if (longTrend && args.query.dimension === 'Trend') return Array.from({length:90}, (_, i) => ({
+                ...today, bucket:new Date(Date.UTC(2026,9,1+i)).toISOString().slice(0,10),
+                output_total:i === 88 || i === 31 ? 8_342_393_640 : i,
+              }))
+              return args.query.dimension === 'Model' ? [{ ...today, bucket: 'sample-model' }] : trend
             case 'list_sessions': return [session]
             case 'get_session': return session
             case 'get_recent_performance': return null
@@ -61,11 +69,25 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
                 path: instance.root + '\\skills\\' + args.id + '\\SKILL.md', version: 'a'.repeat(64), status: 'Normal', favorite: false, authored: false },
               bindings: [],
             }
+            case 'preview_skill': return { text:'# Preview · ' + args.id, entries:['SKILL.md'] }
             case 'list_library': return {
-              root: 'D:\\sample\\library', distributions: [], folders: [],
-              items: [{ id: 'lib', name: skillNames[0], kind: 'Skill', origin: 'Created', version: '1' }],
+              root: 'D:\\sample\\library', folders: [],
+              distributions: [{id:'link', library_item_id:'lib', instance_id:instance.id, scope:'User',
+                status:'Linked', entry_path:'D:\\sample\\.codex\\skills\\check-types'}],
+              items: [{ id:'lib', name:skillNames[0], kind:'Skill', origin:'Created', version:'1', created:'2026-12-20 12:00:00' },
+                { id:'lib-two', name:'review-changes', kind:'Skill', origin:'LocalCopy', version:'2', created:'2026-12-21 12:00:00' },
+                { id:'lib-three', name:'local-docs', kind:'Mcp', origin:'Created', version:'3', created:'2026-12-22 12:00:00' }],
             }
-            case 'list_inventory': return { items: entries.filter(item => item.kind === args.query.kind), next: null }
+            case 'global_search': return [{id:'lib-three',title:'local-docs',subtitle:'Library',target_kind:'LibraryItem',target_id:'lib-three',target_route:'skills'}]
+            case 'check_health': return []
+            case 'list_inventory': {
+              const matches = entries.filter(item => item.kind === args.query.kind)
+              if (location.hash.startsWith('#/projects')) {
+                sessionStorage.setItem('query.' + args.query.kind, JSON.stringify(args.query))
+                return { items: matches.map(item => ({ ...item, scope:{Project:project}, origin:'Project' })), next:null }
+              }
+              return { items:matches, next:null }
+            }
             case 'get_inventory_entry': return { entry: entries.find(item => item.binding_id === args.bindingId), components: [], owner: null }
             case 'list_operations': return [{ id: 'operation', target: instance.root, action: 'save', availability: 'Available', created: '2026-12-26 10:30:00' }]
             default: throw Error('Missing desktop fixture for ' + command)
@@ -73,7 +95,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
         },
       },
     })
-  }, { language, theme, label })
+  }, { language, theme, label, longTrend })
 }
 
 const pages = {
@@ -151,6 +173,277 @@ test('command menu restores focus and the keyboard can move across resource rows
   await expect(page.locator('.settings-nav button').first()).toBeInViewport({ ratio: 1 })
 })
 
+for (const scale of [1, 1.25, 1.5]) {
+  test('analytics shows three complete detail rows at 1280 × 800, DPR ' + scale, async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width:1280, height:800 }, deviceScaleFactor:scale })
+    try {
+      await desktop(page, scale === 1.25 ? 'en' : 'zh', scale === 1 ? 'light' : 'dark')
+      await page.goto('/#/analytics')
+      await expect(page.locator('#usage-controls')).toBeHidden()
+      const rows = page.locator('table.metrics tbody tr')
+      await expect(rows).toHaveCount(7)
+      for (const material of ['plain','glass']) {
+        await page.evaluate(value => { document.documentElement.dataset.material = value }, material)
+        const limit = await page.locator('footer').evaluate(el => el.getBoundingClientRect().top)
+        expect(await rows.nth(2).evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(limit)
+        await expect(rows.nth(2)).toBeInViewport({ratio:1})
+      }
+      await expect(rows.first()).toHaveAttribute('aria-current','true')
+      await expect(rows.first()).toContainText('2026-12-26')
+    } finally {
+      await page.close()
+    }
+  })
+}
+
+test('project lookup focuses an offscreen result after closing search and keeps the menu above the footer', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.setViewportSize({width:800,height:600})
+  await page.goto('/#/overview')
+  await page.evaluate(() => {
+    const api = (window as Window & { __TAURI_INTERNALS__: { invoke:(command:string, args:Record<string,unknown>)=>Promise<unknown> } }).__TAURI_INTERNALS__
+    const invoke = api.invoke
+    const projects = Array.from({length:22}, (_,i) => ({
+      name:'Workspace ' + i, root:'D:/fixture/' + i, id:'project-' + i, proof:'Registered',
+    }))
+    Object.assign(api, { invoke(command:string, args:Record<string,unknown>) {
+      if (command === 'list_projects') return Promise.resolve(projects)
+      if (command === 'global_search') return Promise.resolve([{
+        id:'hit', title:'Workspace 21', subtitle:'D:/fixture/21', target_kind:'Project', target_id:'project-21', target_route:'projects',
+      }])
+      return invoke(command,args)
+    } })
+  })
+  await page.locator('nav a[href="#/projects"]').click()
+  const menu = page.locator('.project-menu').nth(6)
+  await menu.locator('summary').click()
+  await expect(menu.locator('button')).toBeInViewport({ratio:1})
+  await menu.locator('button').click()
+  await expect(page.locator('.remove .cancel')).toBeFocused()
+  for (const repeat of [false,true]) {
+    if (repeat) await page.locator('.directory-search input').fill('not present')
+    await page.keyboard.press('Control+k')
+    await page.locator('dialog input').fill('Workspace 21')
+    await page.locator('dialog [role=option]').click()
+    const link = page.locator('.located .project-name')
+    await expect(link).toHaveText('Workspace 21')
+    await expect(link).toBeFocused()
+    await expect(link).toBeInViewport({ratio:1})
+    await expect(page.locator('.remove')).toHaveCount(0)
+  }
+})
+
+test('project tabs keep project scope, global filters and pending MCP edits separate', async ({page}) => {
+  await desktop(page,'en','light')
+  await page.addInitScript(() => {
+    localStorage.setItem('inventory.mcp.keyword', 'global only')
+    localStorage.setItem('inventory.mcp.scope', 'User')
+    localStorage.setItem('inventory.mcp.favorite', 'true')
+  })
+  await page.goto('/#/projects')
+  await page.locator('.project-name').click()
+  const hub = page.getByRole('navigation', {name:'Project workspace'})
+  await expect(hub.getByRole('link')).toHaveCount(7)
+  await expect(hub.locator('#project-documents small')).toHaveText('2')
+  await expect(hub.locator('#project-skills small')).toHaveText('0')
+  await hub.getByRole('link',{name:'Skills',exact:true}).click()
+  await expect(page.locator('.project-inventory')).toBeVisible()
+  await page.locator('.project-inventory input').first().fill('check')
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('query.Skill')!))).toMatchObject({
+    scope:{Project:'sample'}, origin:'Project', keyword:'check',
+  })
+  await hub.getByRole('link',{name:'MCP'}).click()
+  await page.locator('.resource-heading button.primary').click()
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('query.Mcp')!))).toMatchObject({
+    scope:{Project:'sample'}, keyword:'', favorite:false, offset:0,
+  })
+  await page.locator('textarea').fill('draft')
+  await expect(page.locator('.project-inventory .filters input').first()).toBeDisabled()
+  await expect(page.locator('.project-inventory .inventory-entry')).toBeDisabled()
+  page.once('dialog', d => d.dismiss())
+  await page.locator('.project-inventory article .heading-line .ghost').click()
+  await expect(page.locator('textarea')).toHaveValue('draft')
+  page.once('dialog', d => d.dismiss())
+  await hub.getByRole('link',{name:'Skills'}).click()
+  await expect(page.locator('textarea')).toHaveValue('draft')
+  page.once('dialog', d => d.accept())
+  await hub.getByRole('link',{name:'Project overview'}).click()
+  await expect(page.locator('.workspace-overview')).toBeVisible()
+  expect(await page.evaluate(() => ['keyword','scope','favorite'].map(k=>localStorage.getItem('inventory.mcp.'+k)))).toEqual(['global only','User','true'])
+})
+
+test('project usage uses the root and returns from a drill-down to the original project tab', async ({page}) => {
+  await desktop(page,'en','dark')
+  await page.goto('/#/projects?workspace=sample&tab=skills')
+  const hub = page.getByRole('navigation', {name:'Project workspace'})
+  await hub.getByRole('link',{name:'Analytics'}).click()
+  const root = 'D:\\sample\\tools'
+  await expect(page.locator('.period-sessions')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('usage.analytics.project'))).toBe(root)
+  await page.locator('.period-sessions').click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('usage.sessions.project'))).toBe(root)
+  await page.locator('.origin').click()
+  await expect(page.locator('.period-sessions')).toBeFocused()
+  await page.locator('.origin').click()
+  await expect(hub.locator('a[aria-current=page]')).toHaveText('Skills')
+  await hub.getByRole('link',{name:'Sessions'}).click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  await page.locator('.origin').click()
+  await expect(hub.locator('a[aria-current=page]')).toHaveText('Skills')
+})
+
+test('trend selection leaves totals alone, drills into UTC sessions and restores the chosen period', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.goto('/#/analytics')
+  const selected = page.locator('.chart-point[aria-pressed=true]')
+  const link = page.locator('.period-sessions')
+  await expect(page.locator('.chart-point[tabindex="0"]')).toHaveCount(1)
+  await expect(selected).toHaveAttribute('data-bucket','2026-12-26')
+  await expect(page.locator('.peak-value')).toContainText('3,020')
+  await page.locator('[data-bucket="2026-12-22"]').click()
+  await expect(page).toHaveURL(/#\/analytics$/)
+  await selected.press('ArrowRight')
+  await expect(selected).toBeFocused()
+  await expect(page.locator('tr[aria-current] th')).toHaveText('2026-12-23')
+  await expect(page.locator('.total-tokens strong')).toHaveText('17,042')
+  await expect(page.locator('.period-summary')).toContainText('1,300 Token')
+  await selected.press('Tab')
+  await expect(link).toBeFocused()
+  await link.press('Enter')
+  await expect(page.locator('.session-heading')).toBeVisible()
+  const params = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+  expect(params.get('start')).toBe('2026-12-23T00:00:00.000')
+  expect(params.get('end')).toBe('2026-12-24T00:00:00.000')
+  await page.locator('a.origin').click()
+  await expect(link).toBeFocused()
+  await expect(selected).toHaveAttribute('data-bucket','2026-12-23')
+  await selected.press('Home')
+  await expect(selected).toHaveAttribute('data-bucket','2026-12-20')
+  await selected.press('End')
+  await expect(selected).toHaveAttribute('data-bucket','2026-12-26')
+})
+
+test('overview shows one main reading for today, preserves local day bounds and supports return to today', async ({ page }) => {
+  await desktop(page,'en','dark')
+  await page.goto('/#/overview')
+  await expect(page.locator('.single-model .share')).toContainText('100%')
+  await expect(page.locator('.share-track')).toHaveCount(0)
+  await expect(page.locator('.day-inline')).not.toContainText('2,720')
+  await expect(page.locator('.distribution')).not.toContainText('2,720')
+  await page.locator('.chart-point[aria-pressed=true]').press('ArrowLeft')
+  await expect(page.locator('.hero-link')).toContainText('2,720')
+  await expect(page.locator('.day-inline')).toContainText('3,020')
+  const range = await page.evaluate(() => [25,26].map(day => new Date(2026,11,day).toISOString().slice(0,-1)))
+  await page.locator('.day-sessions').click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  const params = new URLSearchParams(new URL(page.url()).hash.split('?')[1])
+  expect([params.get('start'),params.get('end')]).toEqual(range)
+  await page.locator('a.origin').click()
+  await expect(page.locator('.day-sessions')).toBeFocused()
+  await page.getByRole('button',{name:'Back to today'}).click()
+  await expect(page.locator('.chart-point[aria-pressed=true]')).toHaveAttribute('data-bucket','2026-12-26')
+})
+
+test('collapsed criteria stay removable and invalid dates remain editable', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.goto('/#/analytics#usage-controls')
+  const start = page.locator('#usage-controls input[type=datetime-local]').first()
+  const end = page.locator('#usage-controls input[type=datetime-local]').last()
+  await expect(start).toBeFocused()
+  await start.fill('2026-12-26T12:00')
+  await end.fill('2026-12-26T11:00')
+  await expect(page.locator('.filter-toggle')).toBeDisabled()
+  await end.press('Escape')
+  await expect(start).toBeVisible()
+  await start.fill('2026-12-20T12:00')
+  await page.getByLabel('Agent',{exact:true}).selectOption('codex:sample')
+  await page.getByLabel('Model',{exact:true}).fill('sample-model')
+  await page.getByLabel('Model',{exact:true}).press('Escape')
+  await expect(page.locator('.filter-toggle')).toBeFocused()
+  await expect(page.locator('.applied-filter')).toHaveCount(2)
+  await page.getByRole('button',{name:'Remove filter · Model · sample-model'}).click()
+  await expect(page.locator('.applied-filter')).toHaveText('Agent · Codex')
+  const href = await page.locator('.period-sessions').getAttribute('href')
+  expect(new URLSearchParams(href!.split('?')[1]).get('agent')).toBe('codex:sample')
+  await page.locator('.clear-filters').click()
+  await expect(page.locator('.date-range')).toContainText('2026-12-20 12:00')
+  await page.locator('.date-range').click()
+  await expect(start).toBeFocused()
+})
+
+test('short windows jump between trend and details and expose metric explanations by keyboard', async ({ page }) => {
+  await page.setViewportSize({ width:800, height:600 })
+  await desktop(page,'en','dark')
+  await page.goto('/#/analytics')
+  await page.getByRole('button',{name:'Jump to details'}).press('Enter')
+  await expect(page.locator('.inspector')).toBeFocused()
+  const row = page.locator('table.metrics tbody tr').first()
+  await expect(row.locator('th')).toBeInViewport({ratio:1})
+  const rect = await row.evaluate(el => el.getBoundingClientRect())
+  expect(rect.top).toBeGreaterThanOrEqual(await page.locator('main > header').evaluate(el => el.getBoundingClientRect().bottom))
+  expect(rect.bottom).toBeLessThanOrEqual(await page.locator('footer').evaluate(el => el.getBoundingClientRect().top))
+  await row.locator('a').focus()
+  await expect(row.locator('a')).toBeInViewport({ratio:1})
+  await expect(row.locator('th')).toBeInViewport({ratio:1})
+  expect(await page.locator('main').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.getByRole('button',{name:'Cache',exact:true}).click()
+  const help = page.getByRole('button',{name:'About this metric'})
+  await help.press('Space')
+  await expect(page.locator('.metric-help')).toContainText('eligible input tokens')
+  await help.press('Space')
+  await expect(page.locator('.metric-help')).toBeHidden()
+  await page.getByRole('button',{name:'Back to trend'}).press('Enter')
+  await expect(page.locator('.trend-panel')).toBeFocused()
+  await expect(page.locator('.timeline')).toBeInViewport({ratio:1})
+})
+
+test('long trends keep a ten-digit peak and the selected detail in view across paging and return', async ({ page }) => {
+  await desktop(page,'en','dark','main',true)
+  await page.setViewportSize({width:800,height:600})
+  await page.goto('/#/analytics')
+  const selected = page.locator('.chart-point[aria-pressed=true]')
+  async function aligned() {
+    const date = await selected.getAttribute('data-bucket')
+    await expect(page.locator('tr[aria-current] th')).toHaveText(date!)
+    const bounds = await page.locator('.inspector .scroll').evaluate(pane => {
+      const row = pane.querySelector('tr[aria-current]')!.getBoundingClientRect()
+      return {
+        above: pane.querySelector('thead th')!.getBoundingClientRect().bottom - row.top,
+        below: row.bottom - (pane.getBoundingClientRect().top + pane.clientHeight),
+      }
+    })
+    expect(bounds.above).toBeLessThanOrEqual(1)
+    expect(bounds.below).toBeLessThanOrEqual(1)
+  }
+  async function peakFits() {
+    await expect(page.locator('.peak-value')).toHaveText('Peak · 8,342,394,940')
+    const fits = await page.locator('.timeline').evaluate(chart => {
+      const label = chart.querySelector('.peak-value')!.getBoundingClientRect()
+      const area = chart.getBoundingClientRect()
+      return label.width > 0 && label.left >= area.left - 1 && label.right <= area.right + 1
+    })
+    expect(fits).toBe(true)
+  }
+  await peakFits()
+  await selected.press('Home')
+  await aligned()
+  await selected.press('End')
+  await aligned()
+  await page.locator('.chart-pager button').first().click()
+  await peakFits()
+  await aligned()
+  await page.locator('.chart-pager button').last().click()
+  await aligned()
+  await selected.press('Home')
+  const day = await selected.getAttribute('data-bucket')
+  await page.locator('.period-sessions').click()
+  await page.locator('a.origin').click()
+  await expect(page.locator('.period-sessions')).toBeFocused()
+  await expect(selected).toHaveAttribute('data-bucket', day!)
+  await aligned()
+})
+
 test('session filters release space and switching metrics keeps the controls in view', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 })
   await desktop(page, 'en', 'dark')
@@ -178,6 +471,103 @@ test('cancelling a jump from Skills keeps the unsaved editor intact', async ({ p
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(draft).toHaveValue('Local unsaved changes')
   await expect(draft).toBeFocused()
+})
+
+test('Skills keeps collection actions in the list and only previews the selected file on request', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.setViewportSize({width:800,height:600})
+  await page.goto('/#/skills')
+  const list = page.locator('.split > section').first()
+  const detail = page.locator('.split > section').last()
+  await expect(detail.locator('.primary')).toHaveText('Edit')
+  await expect(detail.locator('.add-skill')).toHaveCount(0)
+  await expect(detail.locator('.preview .body')).toHaveCount(0)
+  await expect(detail.locator('.file-info dl')).toBeHidden()
+  await detail.locator('.preview summary').press('Enter')
+  await expect(detail.locator('.preview .body')).toContainText('Preview · check-types')
+  await list.locator('button.resource').last().click()
+  await expect(detail.locator('.preview .body')).toHaveCount(0)
+  await page.getByRole('separator').press('Home')
+  const add = list.locator('.add-skill summary')
+  await add.press('Enter')
+  const menu = list.locator('.add-skill .add-menu')
+  await expect(menu).toBeInViewport({ratio:1})
+  const bounds = await list.evaluate(el => el.getBoundingClientRect())
+  const rect = await menu.evaluate(el => el.getBoundingClientRect())
+  expect(rect.left).toBeGreaterThanOrEqual(bounds.left)
+  expect(rect.right).toBeLessThanOrEqual(bounds.right)
+  await menu.getByRole('button',{name:'Create Skill'}).click()
+  await expect(page.getByLabel('New Skill name')).toBeVisible()
+  await page.getByRole('button',{name:'Back to Skills snapshot'}).click()
+  await add.click()
+  await menu.getByRole('button',{name:'Import from folder'}).click()
+  await expect(page.locator('.library-filters details[open] form').first()).toBeVisible()
+})
+
+test('resource inventory separates evidence, configuration, transport and runtime state', async ({ page }) => {
+  await desktop(page,'en','dark')
+  await page.goto('/#/plugins')
+  const detail = page.locator('article.resource-detail')
+  await expect(detail.locator('.entry-facts')).toContainText('Plugin manifest')
+  await expect(detail.locator('.resource-status')).toContainText('Enabled in config')
+  await expect(detail.locator('.scan-note')).toContainText('Runtime loading unverified')
+  await expect(detail.locator('.file-info dl')).toBeHidden()
+  await detail.locator('.file-info summary').press('Enter')
+  await expect(detail.locator('.file-info dl')).toContainText('sample-version')
+  await expect(detail.locator('.file-info dl')).toBeVisible()
+  await page.locator('nav a[href="#/mcp"]').click()
+  await expect(detail.locator('.entry-facts')).toContainText('Standard input/output')
+  await expect(detail.locator('.entry-facts')).toContainText('Not tested')
+  await expect(detail.locator('.file-info dl')).toBeHidden()
+  await expect(detail.locator('.resource-tools button.primary')).toHaveCount(1)
+})
+
+test('library keeps target paths folded and exposes the full removal target before confirmation', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.goto('/#/skills?library=')
+  const search = page.getByRole('textbox',{name:'Search managed resources'})
+  const detail = page.locator('article.resource-detail')
+  await expect(detail.locator('.entry-path code')).toBeHidden()
+  await expect(detail.locator('.distributions')).toContainText('Codex')
+  await detail.getByRole('button',{name:'Remove distribution'}).click()
+  await expect(detail.locator('.confirm')).toBeFocused()
+  await expect(detail.locator('.confirm')).toContainText('D:\\sample\\.codex\\skills\\check-types')
+  await expect(search).toBeDisabled()
+  await detail.getByRole('button',{name:'Cancel'}).click()
+  await search.fill('review')
+  await expect(detail.getByRole('heading',{name:'review-changes'})).toBeVisible()
+  await expect(detail.locator('.no-targets')).toBeVisible()
+  await search.fill('no-match')
+  await expect(detail.locator('.remove-source')).toHaveCount(0)
+  await search.clear()
+  await expect(detail.locator('.entry-path')).toBeVisible()
+})
+
+test('cancelling a library jump keeps the original confirmation and accepting discards it', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.goto('/#/skills?library=')
+  await page.getByRole('textbox',{name:'Search managed resources'}).fill('review')
+  await page.locator('.remove-source').click()
+  const confirm = page.locator('.confirm')
+  await expect(confirm).toContainText('review-changes')
+  await expect(confirm).toContainText('0 distributions')
+  async function jump(accept:boolean) {
+    await page.keyboard.press('Control+k')
+    await page.locator('dialog input').fill('local-docs')
+    page.once('dialog', d => accept ? d.accept() : d.dismiss())
+    await page.locator('dialog [role=option]').click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+  }
+  await jump(false)
+  await expect(confirm).toContainText('review-changes')
+  await expect(page.locator('article h1')).toHaveText('review-changes')
+  await jump(true)
+  await expect(page.locator('article h1')).toHaveText('local-docs')
+  await expect(confirm).toHaveCount(0)
+  await expect(page.locator('.remove-source')).toBeEnabled()
+  await page.locator('.remove-source').click()
+  await expect(confirm).toContainText('local-docs')
+  await expect(confirm).not.toContainText('review-changes')
 })
 
 test('toolbar menus dismiss when tabbing past them and restore focus on Escape', async ({ page }) => {

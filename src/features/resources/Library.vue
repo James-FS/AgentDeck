@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { RefreshCw, Search, X } from 'lucide-vue-next'
+import ClientIcon from '../../shared/ClientIcon.vue'
+import { clientOf, instanceLabel } from '../../shared/display'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { savedText, usePreferences } from '../../app/preferences'
@@ -13,7 +15,7 @@ import {
   type Client, type Detail_Serialize, type FileDelta, type GithubCandidate_Deserialize, type GithubSource,
   type ImportPreview, type UpdatePreview, type TemplateTransport, type TemplatePreview_Serialize, type McpTemplate_Serialize,
   type PluginCapabilities, type NativeAction, type NativePlan_Serialize, type NativeResult_Serialize, type NativeTarget_Serialize,
-  type RemovalPreview, type ToggleRequest,
+  type Distribution, type RemovalPreview, type ToggleRequest,
 } from '../../generated/bindings'
 import SplitView from '../../shared/SplitView.vue'
 
@@ -22,11 +24,24 @@ const props = defineProps<{ agents: Agent[]; target?: string; distribution?: str
 const state = useDesktop()
 const ui = usePreferences()
 const t = computed(() => ui.t.libraryUi)
+const words = computed(() => ui.t.resourceUi)
 const desktop = isTauri()
 const snapshot = ref<Library>()
+const keyword = ref('')
+const listed = computed(() => {
+  const match = keyword.value.trim().toLowerCase()
+  return snapshot.value?.items.filter(row => row.name.toLowerCase().includes(match))
+})
+const distributionCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of snapshot.value!.distributions) {
+    counts.set(row.library_item_id, (counts.get(row.library_item_id) ?? 0) + 1)
+  }
+  return counts
+})
 const selected = savedText('library.selected')
-const item = computed(() => snapshot.value?.items.find(value => value.id === selected.value))
-const distributions = computed(() => snapshot.value?.distributions.filter(d => d.library_item_id === selected.value) ?? [])
+const item = computed(() => listed.value?.find(value => value.id === selected.value) ?? listed.value?.[0])
+const distributions = computed(() => snapshot.value?.distributions.filter(d => d.library_item_id === item.value?.id) ?? [])
 const root = ref('')
 const path = ref('')
 const name = ref('')
@@ -102,9 +117,9 @@ const busy = ref(false)
 
 type Target = { itemId: string; instanceId: string; scope: Scope }
 type Pending = { kind: 'replace'; target: Target; conflict: Exclude<LinkConflict, 'UnrelatedOrOtherManaged'> }
-  | { kind: 'remove'; id: string }
+  | { kind: 'remove'; id: string; path: string }
   | { kind: 'removeMcp'; id: string; plan: RemovalPreview }
-  | { kind: 'delete'; id: string }
+  | { kind: 'delete'; id: string; name: string; count: number }
   | { kind: 'repair'; id: string; action: RepairAction }
 const pending = ref<Pending>()
 const healthRows = computed(() => health.value?.map(issue => {
@@ -190,6 +205,7 @@ async function add(kind: 'copy' | 'create') {
 }
 
 async function changed(preferred = selected.value, status: 'success' | 'alreadyLinked' = 'success') {
+  if (preferred !== selected.value) keyword.value = ''
   health.value = undefined
   notice.value = status
   await load(preferred)
@@ -221,9 +237,9 @@ async function checkHealth() {
   else error.value = result.error
 }
 
-async function requestRemoval(id: string, status: string) {
+async function requestRemoval({ id, status, entry_path }: Distribution) {
   if (status !== 'Configured') {
-    pending.value = { kind: 'remove', id }
+    pending.value = { kind: 'remove', id, path:entry_path }
     return
   }
   const result = await commands.previewRemoveMcpDistribution(id)
@@ -263,7 +279,7 @@ function pendingText(action: Pending) {
   if (action.kind === 'replace') return t.value.conflicts[action.conflict] + ' ' + t.value.acceptImpact
   if (action.kind === 'remove') return t.value.removeImpact
   if (action.kind === 'removeMcp') return v.value.mcpRemoveImpact(action.plan.server_name)
-  if (action.kind === 'delete') return t.value.deleteImpact + ' ' + t.value.count(distributions.value.length)
+  if (action.kind === 'delete') return t.value.deleteImpact + ' ' + t.value.count(action.count)
   return action.action === 'Recreate' ? t.value.recreateImpact : t.value.forgetImpact
 }
 
@@ -321,12 +337,7 @@ async function loadNative(offset = 0) {
 type BatchAction = 'distribute' | 'authored' | 'import' | 'enable' | 'disable'
 const plan = ref<BatchAction>()
 const confirmation = ref<HTMLElement>()
-watch(plan, async action => {
-  if (action) {
-    await nextTick()
-    confirmation.value?.focus()
-  }
-})
+watch(confirmation, element => element?.focus())
 const undoId = ref<number>()
 const undone = ref<number[]>([])
 const batchTargets = computed(() => {
@@ -660,7 +671,7 @@ async function loadTarget() {
   }
 }
 if (desktop) {
-  watch(() => [props.target, props.distribution], () => run(loadTarget), { immediate: true })
+  void run(loadTarget)
   let refreshed = state.resources
   watch([() => state.resources, dirty], async () => {
     if (dirty.value || refreshed === state.resources) return
@@ -675,13 +686,29 @@ if (desktop) {
     <header><h1>{{ t.title }}</h1></header>
     <article><p>{{ t.desktop }}</p></article>
   </template>
-  <SplitView v-else>
+  <div v-else class="library-page">
+    <header class="library-actions">
+      <slot/>
+      <div :aria-label="v.actions" role="group">
+        <button v-if="panel !== 'source'" :disabled="busy || !!pending" @click="openPanel('source')">{{ v.back }}</button>
+        <button :aria-pressed="panel === 'batch'" :disabled="busy || !!pending" @click="openPanel('batch')">{{ v.batch }}</button>
+        <button :aria-pressed="panel === 'github' && !updateId" :disabled="busy || !!pending" @click="openGithub()">{{ v.github }}</button>
+        <button :aria-pressed="panel === 'template' && !templateId" :disabled="busy || !!pending" @click="run(() => openTemplate())">{{ v.templateNew }}</button>
+        <button :aria-pressed="panel === 'capabilities'" :disabled="busy || !!pending" @click="openPanel('capabilities')">{{ v.capabilities }}</button>
+      </div>
+    </header>
+    <SplitView>
     <template #list>
       <header>
         <h1>{{ t.title }}</h1>
         <button class="ghost list-refresh" :disabled="busy || !!pending" @click="run(() => load())"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
-      <fieldset class="filters" :disabled="busy || !!pending">
+      <fieldset class="filters library-filters" :disabled="busy || !!pending">
+        <label class="library-search">
+          <Search :size="14" aria-hidden="true"/>
+          <input v-model="keyword" :aria-label="words.searchLibrary" :placeholder="words.searchLibrary">
+          <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14" aria-hidden="true"/></button>
+        </label>
         <details><summary>{{ t.root }}</summary>
           <p v-if="snapshot">{{ t.root }} · {{ snapshot.root }}</p>
           <form @submit.prevent="run(updateRoot)">
@@ -741,26 +768,18 @@ if (desktop) {
       </fieldset>
       <p v-if="busy" class="p-4" role="status">{{ t.loading }}</p>
       <p v-if="snapshot && !snapshot.items.length" class="empty-state">{{ t.empty }}</p>
-      <button v-for="value in snapshot?.items" :key="value.id" class="resource catalog-row" :disabled="busy || !!pending"
-        :aria-pressed="selected === value.id" @click="select(value.id)">
+      <p v-else-if="listed && !listed.length" class="empty-state">{{ ui.t.empty }}</p>
+      <button v-for="value in listed" :key="value.id" class="resource catalog-row" :disabled="busy || !!pending"
+        :aria-pressed="item?.id === value.id" @click="select(value.id)">
         <strong :title="value.name">{{ value.name }}</strong>
         <span>{{ value.kind === 'Plugin' ? ui.t.inventoryKinds.Plugin
           : value.kind === 'Mcp' ? ui.t.inventoryKinds.Mcp : ui.t.inventoryKinds.Skill }}
           · {{ originLabel(value.origin) }}</span>
-        <small>{{ t.count(snapshot!.distributions.filter(d => d.library_item_id === value.id).length) }}</small>
+        <small>{{ t.count(distributionCounts.get(value.id) ?? 0) }}</small>
       </button>
     </template>
     <template #detail>
-      <header class="library-actions">
-        <div :aria-label="v.actions" role="group">
-          <button v-if="panel !== 'source'" :disabled="busy || !!pending" @click="openPanel('source')">{{ v.back }}</button>
-          <button :aria-pressed="panel === 'batch'" :disabled="busy || !!pending" @click="openPanel('batch')">{{ v.batch }}</button>
-          <button :aria-pressed="panel === 'github' && !updateId" :disabled="busy || !!pending" @click="openGithub()">{{ v.github }}</button>
-          <button :aria-pressed="panel === 'template' && !templateId" :disabled="busy || !!pending" @click="run(() => openTemplate())">{{ v.templateNew }}</button>
-          <button :aria-pressed="panel === 'capabilities'" :disabled="busy || !!pending" @click="openPanel('capabilities')">{{ v.capabilities }}</button>
-        </div>
-      </header>
-      <article>
+      <article :class="{ 'resource-detail': panel === 'source' }">
         <p v-if="error" role="alert">{{ libraryError(ui.t, error) }}</p>
         <p v-if="missingTarget" role="alert">{{ ui.t.desktop.missingTarget }}</p>
         <p v-if="panelError" role="alert">{{ panelError }}</p>
@@ -768,11 +787,44 @@ if (desktop) {
         <p v-if="notice" role="status">{{ t[notice] }}</p>
         <template v-if="panel === 'source'">
         <template v-if="item">
-          <h1>{{ item.name }}</h1>
-          <p>{{ originLabel(item.origin) }} · {{ t.count(distributions.length) }}</p>
-          <button v-if="githubOrigin(item.origin)" :disabled="busy || !!pending" @click="openGithub(item)">{{ v.update }}</button>
-          <button v-if="item.kind === 'Mcp'" :disabled="busy || !!pending" @click="run(() => openTemplate(item))">{{ v.templateEdit }}</button>
-          <fieldset v-if="item.kind === 'Skill'" :disabled="busy || !!pending" class="detail-fields">
+          <div class="resource-heading">
+            <h1>{{ item.name }}</h1>
+            <div class="resource-tools">
+              <button v-if="githubOrigin(item.origin)" :disabled="busy || !!pending" @click="openGithub(item)">{{ v.update }}</button>
+              <button v-if="item.kind === 'Mcp'" class="primary" :disabled="busy || !!pending" @click="run(() => openTemplate(item))">{{ v.templateEdit }}</button>
+            </div>
+          </div>
+          <div class="resource-facts library-meta">
+            <span>{{ item.kind === 'Plugin' ? ui.t.inventoryKinds.Plugin : item.kind === 'Mcp' ? ui.t.inventoryKinds.Mcp : ui.t.inventoryKinds.Skill }}</span>
+            <span>{{ githubOrigin(item.origin)?.repo ?? originLabel(item.origin) }}</span>
+            <span>{{ t.count(distributions.length) }}</span>
+          </div>
+          <section class="resource-block">
+            <div class="distribution-heading">
+              <h2 class="resource-subhead">{{ t.distributions }}</h2>
+              <button class="ghost" :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
+            </div>
+            <p v-if="!distributions.length" class="no-targets">{{ words.noTargets }}</p>
+            <ul v-else class="distributions" :aria-label="t.distributions">
+              <li v-for="distribution in distributions" :key="distribution.id" :aria-current="distribution.id === props.distribution" :class="{ located: distribution.id === props.distribution }">
+                <div class="resource-facts">
+                  <span :title="distribution.instance_id">
+                    <ClientIcon :client="clientOf(distribution.instance_id)" :label="instanceLabel(distribution.instance_id)"/>
+                    <strong>{{ agents.find(a => a.id === distribution.instance_id)?.name ?? instanceLabel(distribution.instance_id) }}</strong>
+                  </span>
+                  <span>{{ distribution.scope === 'User' ? ui.t.inventoryUserScope : ui.t.projects }}</span>
+                  <span>{{ distribution.status === 'Configured' ? words.configured : words.linked }}</span>
+                </div>
+                <details class="entry-path">
+                  <summary :title="distribution.entry_path">{{ words.entry }}</summary>
+                  <code>{{ distribution.entry_path }}</code>
+                </details>
+                <button class="ghost" :disabled="busy || !!pending" @click="run(() => requestRemoval(distribution))">{{ t.remove }}</button>
+              </li>
+            </ul>
+          </section>
+          <fieldset v-if="item.kind === 'Skill'" :disabled="busy || !!pending" class="detail-fields distribute-form">
+            <legend>{{ words.newTarget }}</legend>
             <label>{{ t.instance }}
               <select v-model="instance" :aria-label="t.instance">
                 <option value="">{{ t.pickInstance }}</option>
@@ -792,23 +844,27 @@ if (desktop) {
             </button>
           </fieldset>
           <p v-else-if="item.kind === 'Plugin'">{{ t.distributePlugin }}</p>
-          <h2>{{ t.distributions }}</h2>
-          <ul class="distributions">
-            <li v-for="distribution in distributions" :key="distribution.id"  :aria-current="distribution.id === props.distribution" :class="{ located: distribution.id === props.distribution }">
-              <p>{{ distribution.entry_path }}</p>
-              <p>{{ agents.find(a => a.id === distribution.instance_id)?.name ?? distribution.instance_id }} · {{ distribution.scope === 'User' ? ui.t.inventoryUserScope : ui.t.projects }}</p>
-              <button :disabled="busy || !!pending" @click="run(() => requestRemoval(distribution.id, distribution.status))">{{ t.remove }}</button>
-            </li>
-          </ul>
-          <button class="destructive" :disabled="busy || !!pending" @click="pending = { kind: 'delete', id: item.id }">{{ t.delete }}</button>
+          <details class="file-info" :key="item.id">
+            <summary>{{ words.info }}</summary>
+            <dl>
+              <dt>{{ ui.t.source }}</dt><dd>{{ originLabel(item.origin) }}</dd>
+              <dt>{{ ui.t.compareIndexed }}</dt><dd><code>{{ item.version }}</code></dd>
+              <dt>{{ words.created }}</dt><dd>{{ item.created }}</dd>
+            </dl>
+          </details>
+          <button class="destructive remove-source" :disabled="busy || !!pending"
+            @click="pending = { kind: 'delete', id: item.id, name: item.name, count: distributions.length }">{{ t.delete }}</button>
         </template>
-        <div v-if="pending" class="confirm">
+        <div v-if="pending" class="confirm" ref="confirmation" tabindex="-1">
           <p>{{ pendingText(pending) }}</p>
+          <p v-if="pending.kind === 'replace'">{{ item!.name }} → {{ pending.target.instanceId }}</p>
+          <p v-if="pending.kind === 'remove'"><code>{{ pending.path }}</code></p>
+          <p v-if="pending.kind === 'delete'">{{ pending.name }}</p>
           <p v-if="pending.kind === 'removeMcp'">{{ pending.plan.target_path }}</p>
           <button :disabled="busy" @click="run(() => commit(pending!))">{{ pendingLabel(pending) }}</button>
           <button :disabled="busy" @click="pending = undefined">{{ ui.t.cancel }}</button>
         </div>
-        <button class="ghost" :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
+        <button v-if="!item" class="ghost" :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
         <p v-if="healthRows?.length === 0">{{ t.healthy }}</p>
         <ul v-else-if="healthRows">
           <li v-for="issue in healthRows" :key="issue.type + issue.id">
@@ -1039,10 +1095,46 @@ if (desktop) {
         </template>
       </article>
     </template>
-  </SplitView>
+    </SplitView>
+  </div>
 </template>
 
 <style scoped>
+.library-page { display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr); height:100% }
+.library-page > .split { min-height:0 }
+.library-page > .library-actions {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 10px; min-height:44px;
+  padding:6px var(--s-3); background:var(--panel);
+}
+.library-filters { gap:6px 12px }
+.library-filters .library-search { grid-column:1 / -1; margin-bottom:2px }
+.library-filters details { min-width:0 }
+.library-filters details[open] { grid-column:1 / -1 }
+@container (min-width: 275px) {
+  .library-filters { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+.library-filters details summary { padding-block:4px; line-height:1.4 }
+.library-filters details[open] summary { color:var(--accent); font-weight:550 }
+.library-filters form label { display:grid; gap:4px; padding:0; border:none; background:none; outline:none }
+.library-filters form label input { padding:5px 8px; border:1px solid var(--line-strong); background:var(--surface); border-radius:var(--r-sm) }
+.library-filters form label input:focus-visible { outline:2px solid var(--accent) }
+.library-meta { padding:10px 0 16px; border-bottom:1px solid var(--line) }
+.distribution-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px }
+.distribution-heading h2 { margin:0 }
+.distribution-heading button, .distributions button { padding:3px 7px; min-height:26px; font-size:var(--small) }
+.no-targets { color:var(--quiet); margin:8px 0 0; font-size:var(--meta) }
+.distributions { margin:4px 0 0; padding:0; list-style:none }
+.distributions li { display:grid; grid-template-columns:minmax(0,1fr); align-items:center; gap:4px; padding:10px 0 }
+.distributions li + li { border-top:1px solid var(--line) }
+.distributions li:last-child { padding-bottom:0 }
+.distributions button { justify-self:start }
+.distributions button:hover { color:var(--danger); background:var(--danger-soft) }
+.entry-path summary { color:var(--quiet); font-size:var(--small); padding:3px 0; overflow-wrap:anywhere }
+.entry-path code { display:block; user-select:all; overflow-wrap:anywhere }
+.resource-detail .distribute-form { border-top:0; padding:10px 0 16px; margin:16px 0 0 }
+.distribute-form legend { font-size:var(--body); font-weight:600; padding:0 }
+.resource-detail .remove-source { margin-top:10px; font-size:var(--small); min-height:26px; border-color:transparent; padding:3px 5px; background:transparent }
+.resource-detail .remove-source:hover { background:var(--danger-soft) }
 .located { background: var(--active); border-radius: var(--r-sm) }
 form, .detail-fields { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s-2); margin-block: var(--s-2) }
 form p, .detail-fields p { flex-basis: 100%; margin: 0; font-size: var(--small) }
@@ -1057,14 +1149,10 @@ article > ul li p:first-child { font-family: Consolas, monospace; color: var(--i
 article > ul li button { justify-self: start }
 .folder { padding-block: var(--s-2); border-top: 1px solid var(--line); display: grid; gap: 6px }
 .folder p { margin: 0; font: var(--small)/1.4 Consolas, monospace; overflow-wrap: anywhere }
-.filters details { overflow-wrap: anywhere; border-bottom: 1px solid var(--line); padding-bottom: 4px }
-.filters details:last-child { border-bottom: 0; padding-bottom: 0 }
+.filters details { overflow-wrap:anywhere }
 .filters form { padding: 4px 0 var(--s-2) }
-@container (max-width: 680px) {
-  .library-actions { position: static }
-}
 .library-actions > div { display: flex; flex-wrap: wrap; gap: 4px }
-.library-actions button { border-color: transparent; background: transparent; padding-inline: 8px }
+.library-actions button { border-color: transparent; background: transparent; padding:4px 8px; font-size:var(--meta) }
 .library-actions button:hover { background: var(--hover) }
 @container (min-width: 460px) {
   .distributions li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-4) }

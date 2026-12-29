@@ -16,6 +16,8 @@ export const useInsightView = defineStore('insight-view', {
     overviewDay: '',
     overviewEnd: '',
     analytics: 'total' as ChartMode,
+    analyticsBucket: '',
+    calendarOpen: false,
     distribution: 'Model' as 'Model' | 'Agent',
     grain: 'Trend' as Grain,
     chartPage: 0,
@@ -26,11 +28,10 @@ export const useInsightView = defineStore('insight-view', {
   }),
 })
 
-// An identical destination can be linked from a bar, a ranking and a table.
+// An identical destination can be linked from the chart, a ranking and a table.
 // Attach to the actual link so asynchronous chart data restores focus too.
-export const vDrill: ObjectDirective<HTMLAnchorElement, string | null> = {
+export const vDrill: ObjectDirective<HTMLAnchorElement, string> = {
   mounted(el, {value}) {
-    if (value === null) return
     const view = useInsightView()
     el.addEventListener('click', () => {
       view.lastDrill = value + el.href
@@ -38,11 +39,7 @@ export const vDrill: ObjectDirective<HTMLAnchorElement, string | null> = {
     })
     if (view.returning && view.lastDrill === value + el.href) {
       view.returning = false
-      if (document.activeElement === document.body) {
-        const calendar = el.closest('details')
-        if (calendar) calendar.open = true
-        el.focus()
-      }
+      if (document.activeElement === document.body) el.focus()
     }
   },
 }

@@ -13,6 +13,7 @@ export const useDesktop = defineStore('desktop', () => {
   const stateError = ref(false)
   const languageError = ref<DesktopError | 'Event'>()
   const resources = ref(0)
+  const projectJump = ref(0)
   const usage = ref(0)
   const quota = ref(0)
   const summary = ref(0)
@@ -37,5 +38,5 @@ export const useDesktop = defineStore('desktop', () => {
     return ![...guards].some(guard => guard()) || window.confirm(message)
   }
 
-  return { state, stateError, languageError, resources, usage, quota, summary, progress, guards, readState, confirmClose }
+  return { state, stateError, languageError, resources, projectJump, usage, quota, summary, progress, guards, readState, confirmClose }
 })

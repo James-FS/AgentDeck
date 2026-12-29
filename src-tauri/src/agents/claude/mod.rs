@@ -56,14 +56,20 @@ pub(super) fn project_skills(
     for project in projects {
         for path in super::registered_skill_paths(db, project, ".claude/skills", false)? {
             let folder = path
+                .target
                 .parent()
                 .and_then(Path::file_name)
                 .expect("Skill bundle has a folder");
             let folder = path_text(Path::new(folder))?;
-            let file = read_skill_file(&path)?;
+            let file = read_skill_file(&path.source)?;
             let name = parse(&file.bytes, &folder).map(|(name, _)| name);
             rows.push(inventory::Entry::project_skill(
-                &agent.id, project, &path, file, name,
+                &agent.id,
+                project,
+                &path.target,
+                path.storage,
+                file,
+                name,
             )?);
         }
     }

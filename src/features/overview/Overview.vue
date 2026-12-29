@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { AlertTriangle, ArrowRight, ArrowUpRight, Blocks, BookOpen, ChevronLeft, ChevronRight, Database, Plug, RefreshCw } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
+import { useDesktop } from '../../app/desktop'
 import { locateTarget, type DesktopTarget } from '../../app/targets'
 import { commands, type UsageGroup_Serialize as Group } from '../../generated/bindings'
 import { clientOf, instanceLabel } from '../../shared/display'
@@ -16,6 +17,7 @@ import QuotaSummary from './QuotaSummary.vue'
 const ui = usePreferences()
 const router = useRouter()
 const desktop = isTauri()
+const app = useDesktop()
 const { summary, error, loading, read } = useSummary()
 const icons = { skills: BookOpen, plugins: Blocks, mcp: Plug }
 const linkError = ref('')
@@ -73,6 +75,7 @@ watch([summary, () => viewState.overviewEnd], async ([current], _, onCleanup) =>
   else historyError.value = ui.t.usageUi.errors[result.error]
 })
 const selectedRow = computed(() => summary.value && trend.value.find(row => row.bucket === selected.value))
+const isToday = computed(() => selected.value === date.value)
 const dimension = computed(() => selectedRow.value?.models.length ? viewState.distribution : 'Agent')
 const breakdownLoading = ref(false)
 const dayCache = computed(() => today.value ? percent(ratio(today.value.cache_hits, today.value.cache_input)) : '—')
@@ -89,7 +92,7 @@ function daySessions(row: Group) {
 function amount(value: number | null) {
   return value === null ? '—' : value.toLocaleString(ui.locale)
 }
-const weekTokens = computed(() => sumKnown(trend.value.map(summaryTokens)))
+const weekTokens = computed(() => trend.value.length > 1 ? sumKnown(trend.value.map(summaryTokens)) : null)
 const shares = computed(() => {
   const items = ranked(breakdown.value)
   if (dimension.value === 'Agent') return { shown: items.slice(0, 5) }
@@ -106,6 +109,13 @@ const shares = computed(() => {
       share: sumKnown(other.map(item => item.share)),
     } : undefined,
   }
+})
+const singleModel = computed(() => {
+  if (dimension.value !== 'Model' || breakdown.value.length !== 1) return false
+  const { row, share, value } = shares.value.shown[0]
+  const day = selectedRow.value!
+  return row.bucket !== null && share === 1 && row.complete_tokens === row.requests
+    && day.complete_tokens === day.requests && value === summaryTokens(day)
 })
 function shareColor(model: string | null) {
   if (dimension.value !== 'Model') return
@@ -168,8 +178,11 @@ async function open(target: DesktopTarget) {
                 <ArrowUpRight :size="16" aria-hidden="true"/>
               </RouterLink>
               <span v-else class="kpi-empty">—</span>
-              <small v-if="today && today.complete_tokens < today.requests" class="kpi-note">{{ t.partial }}</small>
-              <small v-else-if="!today" class="kpi-note">{{ ui.t.desktop.noRecord }}</small>
+              <small v-if="!today" class="kpi-note">
+                {{ ui.t.desktop.noRecord }}<template v-if="app.state?.collection_paused"> · {{ ui.t.desktop.paused }}</template>
+              </small>
+              <small v-else-if="summaryTokens(today) === null" class="kpi-note">{{ ui.t.usageUi.unavailable }}</small>
+              <small v-else-if="today.complete_tokens < today.requests" class="kpi-note">{{ t.partial }}</small>
             </div>
             <div :title="t.requestHelp">
               <h2>{{ ui.t.layout.todayRequests }}</h2>
@@ -191,15 +204,15 @@ async function open(target: DesktopTarget) {
             <p v-if="historyLoading" class="empty-state" role="status">{{ ui.t.usageUi.read }}</p>
             <p v-else-if="historyError" class="empty-state" role="alert">{{ historyError }}</p>
             <TrendChart v-else v-model:selected="selected" class="trend" :title="t.trend" :rows="trend"
-              :dates="dates" :query="chartQuery" :target="daySessions" :current="date" @legend="legend = $event">
+              :dates="dates" :query="chartQuery" :current="date" @legend="legend = $event">
               <div class="trend-controls">
-                <small v-if="weekTokens !== null" class="week-tokens">{{ amount(weekTokens) }} Token</small>
+                <small v-if="weekTokens !== null" class="week-tokens">{{ t.weekTotal }} · {{ amount(weekTokens) }} Token</small>
                 <div class="trend-dates">
                   <time :datetime="dates[0]">{{ dates[0] }}</time><span aria-hidden="true">–</span>
                   <input type="date" :aria-label="t.overviewEnd" :title="t.overviewEnd" :max="date" :value="windowEnd" @change="pickDate">
                 </div>
                 <div class="trend-paging">
-                  <button type="button" class="toolbar-button compact-btn" :disabled="windowEnd === date" @click="selectWindow(date)">{{ t.backToToday }}</button>
+                  <button type="button" class="toolbar-button compact-btn" :disabled="isToday" @click="selectWindow(date)">{{ t.backToToday }}</button>
                   <button type="button" class="toolbar-button icon-btn" :aria-label="t.previousWeek" :title="t.previousWeek" @click="moveWindow(-7)"><ChevronLeft :size="14" aria-hidden="true"/></button>
                   <button type="button" class="toolbar-button icon-btn" :aria-label="t.nextWeek" :title="t.nextWeek" :disabled="windowEnd === date" @click="moveWindow(7)"><ChevronRight :size="14" aria-hidden="true"/></button>
                 </div>
@@ -207,14 +220,11 @@ async function open(target: DesktopTarget) {
               <template #selection="{ segments }">
                 <div class="day-readout" aria-live="polite">
                   <div class="day-inline">
-                    <time class="day-date" :datetime="selected">{{ selected }}</time>
-                    <span class="sep" aria-hidden="true">·</span>
-                    <strong v-if="selectedRow">{{ amount(summaryTokens(selectedRow)) }} Token</strong>
-                    <strong v-else class="muted">{{ t.noBucket }}</strong>
-                    <template v-if="selectedRow">
-                      <span class="sep" aria-hidden="true">·</span>
+                    <time class="day-date" :datetime="selected">{{ isToday ? ui.t.layout.day : selected }}</time>
+                    <small v-if="!selectedRow">{{ t.noBucket }}</small>
+                    <template v-else-if="!isToday">
+                      <strong>{{ amount(summaryTokens(selectedRow)) }} Token</strong>
                       <small>{{ ui.t.usageUi.requests }} {{ amount(selectedRow.requests) }}</small>
-                      <span class="sep" aria-hidden="true">·</span>
                       <small>{{ t.hitRate }} {{ percent(ratio(selectedRow.cache_hits, selectedRow.cache_input)) }}</small>
                     </template>
                   </div>
@@ -239,7 +249,7 @@ async function open(target: DesktopTarget) {
 
           <section v-if="selectedRow || breakdownLoading || breakdownError" class="distribution">
             <div class="panel-head">
-              <h2>{{ t.dayShare }} <small class="share-date"><time :datetime="selected">{{ selected }}</time><template v-if="dimension === 'Agent' && breakdown.length > 5"> · {{ t.topFive }}</template></small></h2>
+              <h2>{{ t.dayShare }} <small v-if="dimension === 'Agent' && breakdown.length > 5">{{ t.topFive }}</small></h2>
               <div v-if="selectedRow" class="segmented">
                 <button :aria-pressed="dimension === 'Model'" :disabled="!selectedRow.models.length" @click="viewState.distribution = 'Model'">{{ t.models }}</button>
                 <button :aria-pressed="dimension === 'Agent'" @click="viewState.distribution = 'Agent'">{{ t.clients }}</button>
@@ -248,7 +258,7 @@ async function open(target: DesktopTarget) {
             <p v-if="breakdownError" role="alert">{{ breakdownError }}</p>
             <p v-else-if="breakdownLoading || historyLoading" class="panel-empty" role="status">{{ ui.t.usageUi.read }}</p>
             <small v-else-if="selectedRow && !selectedRow.models.length" class="panel-note">{{ t.noModels }}</small>
-            <div v-if="shares.shown.length" class="share-list">
+            <div v-if="shares.shown.length" class="share-list" :class="{ 'single-model':singleModel }">
               <RouterLink v-drill="'share'" v-for="{ row, value, share } in shares.shown" :key="row.bucket ?? ''" class="share"
                 :data-client="dimension === 'Agent' ? clientOf(row.bucket!) : undefined" :data-series="shareColor(row.bucket)" :to="shareTarget(row)">
                 <span v-if="dimension === 'Agent'" class="share-label" :title="row.bucket!">
@@ -257,8 +267,11 @@ async function open(target: DesktopTarget) {
                 <span v-else class="share-label" :title="row.bucket ?? t.unknown">
                   <i class="swatch" aria-hidden="true"/><span>{{ row.bucket ?? t.unknown }}</span>
                 </span>
-                <span class="share-values"><small>{{ amount(value) }}</small><span>{{ percent(share) }}</span></span>
-                <div class="share-track"><i v-if="share !== null" :style="{ width: share * 100 + '%' }"/></div>
+                <span v-if="singleModel">100%</span>
+                <template v-else>
+                  <span class="share-values"><small>{{ amount(value) }}</small><span>{{ percent(share) }}</span></span>
+                  <div class="share-track"><i v-if="share !== null" :style="{ width: share * 100 + '%' }"/></div>
+                </template>
               </RouterLink>
               <RouterLink v-if="shares.other" v-drill="'more'" class="share" :data-series="shareColor('*')" :to="analytics(selected, 'Model', selected)">
                 <span class="share-label"><i class="swatch" aria-hidden="true"/><span>{{ t.others }}</span></span>
@@ -407,15 +420,14 @@ async function open(target: DesktopTarget) {
   background: var(--panel);
   font-size: var(--meta);
 }
-.day-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0 }
+.day-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0 }
 .day-date { color: var(--quiet); font-variant-numeric: tabular-nums }
 .day-inline strong { font-size: var(--meta); font-weight: 600; color: var(--ink) }
-.day-inline strong.muted { color: var(--quiet); font-weight: 500 }
 .day-inline small { color: var(--quiet); font-size: var(--small) }
-.day-inline .sep { color: var(--line-strong) }
 .day-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px }
 .day-sessions, .day-analysis {
   display: inline-flex;
+  min-height: 26px;
   align-items: center;
   gap: 4px;
   font-size: var(--small);
@@ -476,7 +488,10 @@ async function open(target: DesktopTarget) {
 .panel-head-link:hover { color: var(--accent); text-decoration: none }
 
 /* Distribution rows */
-.share-date { white-space: nowrap }
+.single-model .share { display:flex; gap:10px; color:var(--accent); width:fit-content; max-width:100%; min-width:0 }
+.single-model .share-label { color:var(--ink) }
+.share-list.single-model { display:inline-grid; max-width:100%; vertical-align:middle }
+.distribution:has(.single-model) .panel-link { margin:0 0 0 12px; vertical-align:middle }
 .panel-empty { padding: var(--s-4) 0; color: var(--quiet); font-size: var(--meta) }
 .panel-note { display: block; margin-bottom: var(--s-2); color: var(--quiet) }
 .share-list { display: grid; gap: 2px }

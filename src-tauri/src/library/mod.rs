@@ -757,23 +757,45 @@ fn scoped_destination(db: &Connection, instance: &str, name: &str, scope: &str) 
     Ok(parent.join(name))
 }
 
-// Only cross a project junction recorded for this project and still pointing at its managed source.
-pub(crate) fn project_source(db: &Connection, project: &str, entry: &Path) -> Result<PathBuf> {
+// Recorded distributions must still point to the exact managed source, even when a
+// same-named shared skill exists in this project.
+pub(crate) fn project_source(
+    db: &Connection,
+    project: &resources::inventory::Project,
+    entry: &Path,
+) -> Result<(PathBuf, resources::inventory::Storage)> {
+    use resources::inventory::Storage;
     let d = db
         .query_row(
             "SELECT * FROM distributions WHERE scope=? AND entry_path=?",
-            params![project, text(entry)?],
+            params![project.id, text(entry)?],
             dist_row,
         )
-        .optional()?
-        .ok_or(TargetDrift)?;
-    let (src, expected) = validate_link(db, &d)?;
-    if expected != entry || !points(entry, &src)? {
+        .optional()?;
+    let (src, storage) = if let Some(d) = d {
+        let (src, expected) = validate_link(db, &d)?;
+        if expected != entry {
+            return Err(TargetDrift);
+        }
+        (src, Storage::Managed)
+    } else {
+        // Claude can reference a native bundle already in the registered project's
+        // shared Skills directory. Derive the allowed path independently of the junction.
+        let root = Path::new(project.root());
+        if entry.parent() != Some(root.join(".claude/skills").as_path()) {
+            return Err(TargetDrift);
+        }
+        let shared = root
+            .join(".agents/skills")
+            .join(entry.file_name().ok_or(UnsafePath)?);
+        (shared, Storage::Native)
+    };
+    if !points(entry, &src)? {
         return Err(TargetDrift);
     }
     let file = src.join("SKILL.md");
     check(&file)?;
-    Ok(file)
+    Ok((file, storage))
 }
 fn validate_link(db: &Connection, d: &Distribution) -> Result<(PathBuf, PathBuf)> {
     let i = item(db, &d.library_item_id)?;

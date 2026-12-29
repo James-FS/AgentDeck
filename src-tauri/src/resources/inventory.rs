@@ -212,6 +212,7 @@ impl Entry {
         instance: &str,
         project: &Project,
         path: &Path,
+        storage: Storage,
         file: crate::agents::SkillFile,
         name: Option<String>,
     ) -> Result<Self, IndexError> {
@@ -227,11 +228,6 @@ impl Entry {
                     .and_then(Path::file_name)
                     .ok_or(IndexError::InvalidRoot)?,
             ))?,
-        };
-        let storage = if Path::new(&file.path) == path {
-            Storage::Native
-        } else {
-            Storage::Managed
         };
         let mut entry = Self::from_file(
             instance,

@@ -1,5 +1,11 @@
 # AgentDeck 交接｜工作空间扩展与实机试用
 
+**2026-12-29 20:09（UTC+8）补充**　第三批项目工作空间已完成，含空目录登记焦点和项目内同名 Claude Code 技能联接的扫描修复。用户确认登记本仓库后，已在[当前试用程序](../../work/project-ui-20261229/workspace/AgentDeck.exe)打开真实工作空间。下方旧版和本轮的 preview、live 路径都已被取代，不要并行运行。三批修改仍在 `main@03dc0e9` 的工作树中。见[项目验收](acceptance.md#p7-ui-项目工作空间--2026-12-29)、[45 组截图](../../work/project-ui-20261229/review.html)和[项目界面规范](../../.agents/skills/agentdeck-ui-design/SKILL.md#项目工作空间)。
+
+**2026-12-29 19:33（UTC+8）补充**　已在第一批未提交成果上完成 [Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第二批 Skills、Plugins、MCP 和托管库。[第二批试用程序](../../work/resource-ui-20261229/preview/AgentDeck.exe) 已在第一批正常退出后启动，沿用本机数据并打开 Skills。以此条为准，后文试用程序均为历史版本，勿并行启动。继续前核对进程路径、分支与工作树，阅读[资源列表与详情规范](../../.agents/skills/agentdeck-ui-design/SKILL.md#资源列表与详情)、[40 组对照](../../work/resource-ui-20261229/review.html)及[复测记录](acceptance.md#p7-ui-资源工作区--2026-12-29)。两批修改均未提交。
+
+**2026-12-29 18:51（UTC+8）补充**　`main@03dc0e9` 上完成 [Issue #3](https://github.com/James-FS/AgentDeck/issues/3) 第一批，见[验收](acceptance.md#p7-ui-用量与总览--2026-12-29)和[截图对照](../../work/usage-ui-20261229/review.html)。原试用版经应用内退出，已按用户授权启动[当前试用版](../../work/usage-ui-20261229/preview/AgentDeck.exe)，沿用同一本机数据目录。本轮未提交。继续前先核对当前进程路径和工作树，避免并行打开两个试用版。后续批次待反馈。
+
 **2026-12-29 16:10（UTC+8）补充**　工作树已在下方基线上完成一轮全页 UI 优化，未切换正在运行的旧实例。继续前请读 [P7-UI 验收](acceptance.md#p7-ui-工作台改版--2026-12-29) 和 [界面技能](../../.agents/skills/agentdeck-ui-design/SKILL.md)。本机留有 [改版对照](../../work/desktop-ui-20261229/review.html) 和 [新版试用程序](../../work/desktop-ui-20261229/preview/AgentDeck.exe)。请先按路径区分版本。两个试用版共用正式数据目录，勿并行启动。
 
 2026-12-29 13:20（UTC+8） · Windows x64 · `D:\Code\AgentDeck` · `main` · `6dc6e9dcb1760a23979ef21deadb7822dbcdd81e`

@@ -2,40 +2,43 @@
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { ChevronRight, GitCompare, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
+import { ChevronRight, GitCompare, Pencil, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import {
   commands, type Definition, type Entry_Serialize, type Failure,
   type InventoryDetail_Serialize, type Origin, type Project, type ScopeFilter,
 } from '../../generated/bindings'
-import { shortPath, clientOf, instanceLabel } from '../../shared/display'
+import { clientOf, instanceLabel } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import SkillComparison from './SkillComparison.vue'
 import McpEditor from './McpEditor.vue'
 
-const { page, skillOrigin = 'Plugin', binding, project } = defineProps<{
+const { page, skillOrigin = 'Plugin', binding, project, workspace } = defineProps<{
   page: 'plugins' | 'mcp' | 'skills'
   skillOrigin?: 'Plugin' | 'Project'
   binding?: string
   project?: string
+  workspace?: Project
 }>()
 const ui = usePreferences()
 const desktop = isTauri()
 const state = useDesktop()
 const key = 'inventory.' + page + (page === 'skills' ? '.' + skillOrigin : '')
 const view = ref<'Plugin' | 'Catalog'>(localStorage.getItem(key + '.view') === 'Catalog' ? 'Catalog' : 'Plugin')
-const keyword = savedText(key + '.keyword')
+// Project tabs have a fixed scope and must not replace the global inventory's search or selection.
+const inventoryText = (field: string, initial = '') => workspace ? ref(initial) : savedText(key + field, initial)
+const keyword = inventoryText('.keyword')
 const origins: Origin[] = ['User', 'Custom', 'Project', 'Plugin', 'Builtin', 'CacheOnly', 'Unknown']
-const storedOrigin = localStorage.getItem(key + '.origin')
+const storedOrigin = workspace ? null : localStorage.getItem(key + '.origin')
 const origin = ref<Origin | null>(storedOrigin === '' ? null
   : origins.find(value => value === storedOrigin) ?? (page === 'skills' ? skillOrigin : null))
-const scope = savedText(key + '.scope')
+const scope = inventoryText('.scope', workspace?.id)
 if (project) scope.value = project
 const preferenceKeys = ['favorite', 'authored'] as const
 const preferenceFilter = reactive({
-  favorite: localStorage.getItem(key + '.favorite') === 'true',
-  authored: localStorage.getItem(key + '.authored') === 'true',
+  favorite: !workspace && localStorage.getItem(key + '.favorite') === 'true',
+  authored: !workspace && localStorage.getItem(key + '.authored') === 'true',
 })
 const catalogView = computed(() => page === 'plugins' && view.value === 'Catalog')
 const queryPreferences = computed(() => ({
@@ -46,26 +49,28 @@ const projects = ref<Project[]>([])
 const projectRoot = ref('')
 const items = ref<Entry_Serialize[]>([])
 const next = ref<number | null>(null)
-const trail = savedText(key + '.offsets')
+const trail = inventoryText('.offsets')
 const previousOffsets = ref(trail.value ? trail.value.split(',').map(Number) : [])
 watch(previousOffsets, values => { trail.value = values.join(',') }, { deep: true })
-const storedOffset = savedText(key + '.offset', '0')
+const storedOffset = inventoryText('.offset', '0')
 const offset = ref(Number(storedOffset.value))
 watch(offset, value => { storedOffset.value = String(value) })
-const selected = savedText(key + '.selected')
-watch([view, origin, () => preferenceFilter.favorite, () => preferenceFilter.authored], ([mode, source, favorite, authored]) => {
+const selected = inventoryText('.selected')
+if (!workspace) watch([view, origin, () => preferenceFilter.favorite, () => preferenceFilter.authored], ([mode, source, favorite, authored]) => {
   localStorage.setItem(key + '.view', mode)
   localStorage.setItem(key + '.origin', source ?? '')
   localStorage.setItem(key + '.favorite', String(favorite))
   localStorage.setItem(key + '.authored', String(authored))
 })
 const detail = ref<InventoryDetail_Serialize>()
+const words = computed(() => ui.t.resourceUi)
 const editingMcp = ref(false)
 const mcpSaved = ref('')
 const detailHeading = ref<HTMLHeadingElement>()
 const loading = ref(false)
 const detailLoading = ref(false)
 const actionBusy = ref(false)
+const listLocked = computed(() => actionBusy.value || editingMcp.value)
 const listError = ref<Failure>()
 const detailError = ref<Failure>()
 const actionError = ref<Failure>()
@@ -91,7 +96,7 @@ const comparisonKind = computed(() => {
   if (page === 'mcp' && kind === 'Mcp') return kind
   if (page === 'skills' && skillOrigin === 'Plugin' && kind === 'Skill') return kind
   if (page === 'skills' && skillOrigin === 'Project'
-    && kind === 'Skill' && projects.value.some(project => project.id === scope.value)) return kind
+    && kind === 'Skill' && (workspace || projects.value.some(project => project.id === scope.value))) return kind
 })
 
 function closeComparison() {
@@ -203,6 +208,10 @@ function openMcpEditor() {
   editingMcp.value = true
 }
 
+function closeMcpEditor() {
+  if (state.confirmClose(ui.t.layout.leave)) editingMcp.value = false
+}
+
 async function finishMcpEdit(id: string, bindingId: string) {
   mcpSaved.value = id
   await load(offset.value, bindingId)
@@ -225,6 +234,7 @@ function previousPage() {
 }
 
 async function loadProjects() {
+  if (workspace) return
   const revision = ++projectsRevision
   const result = await commands.listProjects()
   if (revision !== projectsRevision) return
@@ -304,27 +314,27 @@ if (desktop) {
     <template #list>
       <header>
         <h1>{{ page === 'skills' ? (skillOrigin === 'Project' ? ui.t.projectSkills : ui.t.pluginSkills) : ui.t[page] }}</h1>
-        <button v-if="desktop" class="action ghost list-refresh" :disabled="actionBusy || loading" @click="refresh">
+        <button v-if="desktop" class="action ghost list-refresh" :disabled="listLocked || loading" @click="refresh">
           <RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}
         </button>
       </header>
       <p v-if="!desktop" class="p-4">{{ ui.t.inventoryDesktop }}</p>
       <template v-else>
-        <fieldset class="filters" :disabled="actionBusy">
-          <select v-if="page === 'plugins'" v-model="view" :aria-label="ui.t.inventoryPluginView">
-            <option value="Plugin">{{ ui.t.inventoryInstalled }}</option>
-            <option value="Catalog">{{ ui.t.inventoryCatalog }}</option>
-          </select>
+        <fieldset class="filters" :disabled="listLocked">
           <label><Search :size="14" aria-hidden="true"/>
             <input v-model="keyword" :placeholder="ui.t.search" :aria-label="ui.t.search">
             <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14" aria-hidden="true"/></button>
           </label>
-          <div :class="{ 'filter-pair': page !== 'skills' || skillOrigin !== 'Project' }">
+          <select v-if="page === 'plugins'" v-model="view" :aria-label="ui.t.inventoryPluginView">
+            <option value="Plugin">{{ ui.t.inventoryInstalled }}</option>
+            <option value="Catalog">{{ ui.t.inventoryCatalog }}</option>
+          </select>
+          <div v-if="!workspace || page === 'mcp'" :class="{ 'filter-pair': !workspace && (page !== 'skills' || skillOrigin !== 'Project') }">
             <select v-if="page !== 'skills' || skillOrigin !== 'Project'" v-model="origin" :aria-label="ui.t.source" :title="origin ? ui.t.inventoryOrigins[origin] : ui.t.inventoryOrdinary">
               <option :value="null">{{ ui.t.inventoryOrdinary }}</option>
               <option v-for="option in origins" :key="option" :value="option">{{ ui.t.inventoryOrigins[option] }}</option>
             </select>
-            <select v-model="scope" :aria-label="ui.t.inventoryScope">
+            <select v-if="!workspace" v-model="scope" :aria-label="ui.t.inventoryScope">
               <option value="">{{ ui.t.inventoryAllScopes }}</option>
               <option value="User">{{ ui.t.inventoryUserScope }}</option>
               <option value="Unknown">{{ ui.t.inventoryUnknownScope }}</option>
@@ -340,7 +350,7 @@ if (desktop) {
                 <component :is="key === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ ui.t.inventoryPreferences[key] }}
               </button>
             </template>
-            <details><summary>{{ ui.t.inventoryRegisterProject }}</summary>
+            <details v-if="!workspace"><summary>{{ ui.t.inventoryRegisterProject }}</summary>
               <form class="grid gap-2" @submit.prevent="registerProject">
                 <label class="min-w-0 flex-1">
                   <input v-model="projectRoot" required :aria-label="ui.t.inventoryProjectRoot"
@@ -356,23 +366,24 @@ if (desktop) {
         <p v-else-if="listError" class="p-4" role="alert">{{ ui.t[listError.kind] }} · {{ listError.context }}</p>
         <p v-else-if="!items.length" class="empty-state">{{ ui.t.empty }}</p>
         <button v-for="item in items" :key="item.binding_id" class="resource catalog-row inventory-entry"
-          :disabled="actionBusy" :aria-pressed="selected === item.binding_id" @click="select(item.binding_id)">
+          :disabled="listLocked" :aria-pressed="selected === item.binding_id" @click="select(item.binding_id)">
           <strong :title="nameOf(item.definition)">{{ nameOf(item.definition) }}</strong>
-          <span class="agent-mark" :data-client="clientOf(item.instance_id)" :title="instanceLabel(item.instance_id)">{{ ui.t.inventoryOrigins[item.origin] }}</span>
-          <small class="inv-state" :class="{ enabled: item.state === 'Enabled' }">{{ ui.t.inventoryStates[item.state] }}</small>
+          <span class="entry-source" :title="ui.t.inventoryOrigins[item.origin]">{{ ui.t.inventoryOrigins[item.origin] }}</span>
+          <small class="resource-status" :class="{ enabled: item.state === 'Enabled' }">{{ ui.t.inventoryStates[item.state] }}</small>
+          <ClientIcon :client="clientOf(item.instance_id)" :label="instanceLabel(item.instance_id)"/>
         </button>
         <div v-if="previousOffsets.length || next !== null" class="flex gap-2 p-3">
-          <button v-if="previousOffsets.length" class="action" :disabled="loading || actionBusy" @click="previousPage">
+          <button v-if="previousOffsets.length" class="action" :disabled="loading || listLocked" @click="previousPage">
             {{ ui.t.inventoryPrevious }}
           </button>
-          <button v-if="next !== null" class="action" :disabled="loading || actionBusy" @click="nextPage">
+          <button v-if="next !== null" class="action" :disabled="loading || listLocked" @click="nextPage">
             {{ ui.t.inventoryNext }}
           </button>
         </div>
       </template>
     </template>
     <template #detail>
-      <header>
+      <header v-if="editingMcp || comparing">
         <template v-if="detail && !detailLoading">
           <ClientIcon :client="clientOf(detail.entry.instance_id)" :label="instanceLabel(detail.entry.instance_id)"/>
           <span :title="detail.entry.instance_id">{{ instanceLabel(detail.entry.instance_id) }}</span>
@@ -390,48 +401,70 @@ if (desktop) {
         :copy-error="compareError" @close="closeComparison" @details="id => select(id, true, true)"/>
       <McpEditor v-else-if="detail && editingMcp" :key="detail.entry.binding_id"
         :binding-id="detail.entry.binding_id" :target="detail.entry.target"
-        @close="editingMcp = false" @saved="finishMcpEdit"/>
+        @close="closeMcpEditor" @saved="finishMcpEdit"/>
       <article v-else-if="detail" class="resource-detail">
         <button v-if="selected && selected !== detail.entry.binding_id" class="action" @click="select(selected, true, true)">
           {{ ui.t.inventoryBackToSelection }}
         </button>
-        <h1 ref="detailHeading" tabindex="-1">{{ nameOf(detail.entry.definition) }}</h1>
-        <p v-if="detail.entry.kind === 'Mcp' && detail.owner">{{ ui.t.mcpPluginReadOnly }}</p>
-        <div class="resource-tools">
-          <button v-if="detail.entry.kind === 'Mcp' && !detail.owner" class="action primary" :disabled="actionBusy" @click="openMcpEditor">{{ ui.t.mcpEdit }}</button>
-          <button v-if="comparisonKind" class="action" :disabled="actionBusy" @click="openComparison">
-            <GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}
-          </button>
-          <p v-if="detail.entry.kind === 'Catalog'">{{ ui.t.inventoryCatalogNotice }}</p>
-          <div v-else class="pref-group">
+        <div class="resource-heading">
+          <h1 ref="detailHeading" tabindex="-1">{{ nameOf(detail.entry.definition) }}</h1>
+          <div class="resource-tools" v-if="comparisonKind || detail.entry.kind === 'Mcp' && !detail.owner">
+            <button v-if="comparisonKind" class="action" :disabled="actionBusy" @click="openComparison">
+              <GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}
+            </button>
+            <button v-if="detail.entry.kind === 'Mcp' && !detail.owner" class="action primary" :disabled="actionBusy" @click="openMcpEditor">
+              <Pencil :size="14" aria-hidden="true"/>{{ ui.t.mcpEdit }}
+            </button>
+          </div>
+        </div>
+        <div class="resource-context">
+          <div class="resource-facts">
+            <span :title="detail.entry.instance_id">
+              <ClientIcon :client="clientOf(detail.entry.instance_id)" :label="instanceLabel(detail.entry.instance_id)"/>
+              <strong>{{ instanceLabel(detail.entry.instance_id) }}</strong>
+            </span>
+            <span>{{ ui.t.inventoryKinds[detail.entry.kind] }}</span>
+            <span class="resource-status" :class="{enabled:detail.entry.state === 'Enabled'}" :title="ui.t.inventoryState">
+              {{ ui.t.inventoryStates[detail.entry.state] }}
+            </span>
+            <span v-if="detail.entry.status !== 'Normal'" class="issue">{{ words.status[detail.entry.status] }}</span>
+          </div>
+          <div v-if="!catalogView && detail.entry.kind !== 'Catalog'" class="pref-group">
             <button v-for="key in preferenceKeys" :key="key" class="action" type="button"
               :disabled="actionBusy" :aria-pressed="detail.entry[key]" @click="togglePreference(detail.entry, key)">
               <component :is="key === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ ui.t.inventoryPreferences[key] }}
             </button>
           </div>
         </div>
-        <dl>
-          <dt>{{ ui.t.source }}</dt><dd>{{ ui.t.inventoryOrigins[detail.entry.origin] }}</dd>
-          <template v-if="detail.entry.storage === 'Managed'"><dt>{{ ui.t.libraryUi.title }}</dt><dd>{{ detail.entry.path }}</dd></template>
-          <dt>{{ ui.t.inventoryScope }}</dt>
-          <dd v-if="detail.entry.scope === 'User'">{{ ui.t.inventoryUserScope }}</dd>
-          <dd v-else-if="detail.entry.scope === 'Unknown'">{{ ui.t.inventoryUnknownScope }}</dd>
-          <dd v-else>{{ detail.entry.scope.Project.name }} · {{ detail.entry.scope.Project.root }}</dd>
-          <dt>{{ ui.t.inventoryState }}</dt><dd><span class="inv-state" :class="{ enabled: detail.entry.state === 'Enabled' }">{{ ui.t.inventoryStates[detail.entry.state] }}</span></dd>
-          <dt>{{ ui.t.path }}</dt><dd><details v-if="shortPath(detail.entry.target) !== detail.entry.target"><summary>{{ shortPath(detail.entry.target) }}</summary><code>{{ detail.entry.target }}</code></details><code v-else>{{ detail.entry.target }}</code></dd>
+        <dl class="entry-facts">
+          <div><dt>{{ ui.t.source }}</dt><dd>{{ ui.t.inventoryOrigins[detail.entry.origin] }}</dd></div>
+          <div>
+            <dt>{{ ui.t.inventoryScope }}</dt>
+            <dd v-if="detail.entry.scope === 'User'">{{ ui.t.inventoryUserScope }}</dd>
+            <dd v-else-if="detail.entry.scope === 'Unknown'">{{ ui.t.inventoryUnknownScope }}</dd>
+            <dd v-else :title="detail.entry.scope.Project.root">{{ detail.entry.scope.Project.name }}</dd>
+          </div>
           <template v-if="detail.entry.definition.Mcp">
-            <dt>{{ ui.t.inventoryTransport }}</dt><dd>{{ ui.t.inventoryTransports[detail.entry.definition.Mcp.transport] }}</dd>
+            <div><dt>{{ ui.t.inventoryTransport }}</dt><dd>{{ ui.t.inventoryTransports[detail.entry.definition.Mcp.transport] }}</dd></div>
+            <div><dt>{{ words.connection }}</dt><dd>{{ words.notTested }}</dd></div>
           </template>
+          <div v-else>
+            <dt>{{ words.provenance }}</dt><dd>{{ words.proof[detail.entry.proof] }}</dd>
+          </div>
+          <div v-if="detail.entry.kind === 'Plugin'">
+            <dt>{{ words.market }}</dt><dd>{{ words.unknownMarket }}</dd>
+          </div>
         </dl>
-        <template v-if="detail.entry.kind === 'Mcp' || detail.entry.kind === 'Skill'">
-          <h2>{{ ui.t.inventoryOwner }}</h2>
-          <button v-if="detail.owner" class="action" @click="select(detail.owner.binding_id, false)">
-            {{ ui.t.inventoryKinds.Plugin }} · {{ nameOf(detail.owner.definition) }}
+        <section v-if="detail.entry.kind === 'Mcp' || detail.entry.kind === 'Skill'" class="resource-block">
+          <h2 class="resource-subhead">{{ ui.t.inventoryOwner }}</h2>
+          <button v-if="detail.owner" class="component-link" @click="select(detail.owner.binding_id, false)">
+            {{ ui.t.inventoryKinds.Plugin }} · {{ nameOf(detail.owner.definition) }}<ChevronRight :size="14" aria-hidden="true"/>
           </button>
           <p v-else>{{ ui.t.inventoryUnknownOwner }}</p>
-        </template>
-        <template v-if="detail.entry.kind === 'Plugin' || detail.components.length">
-          <h2>{{ ui.t.inventoryComponents }}</h2>
+          <p v-if="detail.entry.kind === 'Mcp' && detail.owner" class="owner-note">{{ ui.t.mcpPluginReadOnly }}</p>
+        </section>
+        <section v-if="detail.entry.kind === 'Plugin' || detail.components.length" class="resource-block">
+          <h2 class="resource-subhead">{{ ui.t.inventoryComponents }} <small>{{ detail.components.length }}</small></h2>
           <ul v-if="detail.components.length" :aria-label="ui.t.inventoryComponents">
             <li v-for="component in detail.components" :key="component.binding_id">
               <button class="component-link" @click="select(component.binding_id, false)">
@@ -440,7 +473,24 @@ if (desktop) {
             </li>
           </ul>
           <p v-else>{{ ui.t.inventoryNoComponents }}</p>
-        </template>
+        </section>
+        <p class="scan-note">{{ detail.entry.kind === 'Catalog' ? ui.t.inventoryCatalogNotice : words.unverified }}</p>
+        <details :key="detail.entry.binding_id" class="file-info">
+          <summary>{{ words.evidence }}</summary>
+          <dl>
+            <template v-if="detail.entry.scope !== 'User' && detail.entry.scope !== 'Unknown'">
+              <dt>{{ ui.t.inventoryProjectRoot }}</dt><dd>{{ detail.entry.scope.Project.name }} · {{ detail.entry.scope.Project.root }}</dd>
+            </template>
+            <template v-if="detail.entry.definition.Mcp">
+              <dt>{{ words.provenance }}</dt><dd>{{ words.proof[detail.entry.proof] }}</dd>
+            </template>
+            <dt>{{ detail.entry.kind === 'Catalog' ? words.catalogFile : words.entry }}</dt><dd><code>{{ detail.entry.target }}</code></dd>
+            <template v-if="detail.entry.path !== detail.entry.target || detail.entry.storage === 'Managed'">
+              <dt>{{ detail.entry.storage === 'Managed' ? ui.t.libraryUi.title : words.sourceFile }}</dt><dd><code>{{ detail.entry.path }}</code></dd>
+            </template>
+            <template v-if="detail.entry.version"><dt>{{ ui.t.compareIndexed }}</dt><dd><code>{{ detail.entry.version }}</code></dd></template>
+          </dl>
+        </details>
       </article>
       <p v-else-if="desktop && !loading && !listError" class="empty-state">{{ ui.t.layout.inventoryHint }}</p>
     </template>
@@ -448,20 +498,27 @@ if (desktop) {
 </template>
 
 <style scoped>
-.inventory-entry > strong { grid-column: 1 / -1 }
-.inventory-entry > .agent-mark { display: flex; font-weight: 400 }
-.split .inventory-entry > small { grid-row: 2; max-width: 52cqi }
-.inventory-entry > .inv-state { justify-self: end }
-.resource-detail dl { margin-block: var(--s-4) }
-.component-link { width: 100%; justify-content: space-between; text-align: left; background: transparent; border-color: transparent; overflow-wrap: anywhere }
+.split .inventory-entry > strong { grid-column: 1 / -1; padding-inline-end:22px }
+.split .inventory-entry > .client-icon { grid-area:1 / 2; justify-self:end }
+.split .inventory-entry > small { grid-row: 2; max-width: 52cqi; justify-self:end }
+.split .inventory-entry > .resource-status.enabled { color:var(--accent) }
+.resource-detail .entry-facts {
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%,132px),1fr)); gap:12px 20px;
+  margin:16px 0 0; padding:16px 0; border-block:1px solid var(--line);
+}
+.entry-facts dt { margin:0 0 4px; font-size:var(--small) }
+.entry-facts dd { margin:0; font-size:var(--meta); overflow-wrap:anywhere }
+.resource-block p, .scan-note { margin:0; font-size:var(--meta) }
+.resource-block .owner-note { margin-top:6px }
+.resource-detail .scan-note { padding-block:12px 0; font-size:var(--small) }
+.resource-block ul { margin:0; padding:0; list-style:none }
+.resource-block li + li { border-top:1px solid var(--line) }
+.component-link { width: 100%; justify-content: space-between; text-align: left; background: transparent; border-color: transparent; overflow-wrap: anywhere; padding:7px 4px; color:var(--accent) }
 .component-link svg { color: var(--quiet) }
 header span { overflow-wrap: anywhere }
-.inv-state { display: inline-flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
-.inv-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
-.inv-state.enabled { color: var(--accent) }
 .filters details form { margin-top: 6px }
 @container (max-width: 245px) {
-  .split .inventory-entry > .inv-state { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: 100%; white-space: normal }
-  .inventory-entry > .agent-mark { grid-column: 1 / -1 }
+  .split .inventory-entry > .resource-status { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: 100%; white-space: normal }
+  .inventory-entry > .entry-source { grid-column: 1 / -1 }
 }
 </style>

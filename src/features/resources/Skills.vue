@@ -3,7 +3,7 @@ import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
 import SkillPreview from './SkillPreview.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { commands, type Agent, type Detail_Serialize, type Filter_Deserialize,
   type Group, type SkillBodyExcerpt, type Failure, type Client, type Binding, type Error_Serialize, type LibraryError } from '../../generated/bindings'
 import { savedText, usePreferences } from '../../app/preferences'
@@ -13,9 +13,9 @@ import { instanceLabel, shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import { protectDraft, useDesktop } from '../../app/desktop'
 import Inventory from './Inventory.vue'
-import Library from './Library.vue'
 import SkillComparison from './SkillComparison.vue'
 
+const Library = defineAsyncComponent(() => import('./Library.vue'))
 const props = defineProps<{ target?: string; binding?: string; library?: string; distribution?: string; project?: string }>()
 const ui = usePreferences()
 const desktop = useDesktop()
@@ -29,7 +29,7 @@ const labels = {
     bodyMode: '搜索正文', bodySubmit: '查找', bodyHint: '输入至少 2 个字符，在当前筛选范围内查找 SKILL.md 正文。',
     bodyLoading: '正在查找正文…', bodyEmpty: '本批未找到匹配项。', bodyNext: '查找下一批',
     bodyStatus: (checked: number, skipped: number) => '本批检查 ' + checked + ' 组' + (skipped ? '，跳过 ' + skipped + ' 组' : ''),
-    snapshot: '只读扫描快照 · 用户范围 · 未验证实际加载', busy: '正在扫描…',
+    snapshot: '只读扫描快照 · 用户范围 · 未验证实际加载', busy: '正在扫描…', noLinks:'当前快照没有客户端关联。',
   },
   en: {
     refresh: 'Refresh', rebuild: 'Rebuild index', register: 'Register', instances: 'All instances',
@@ -40,7 +40,7 @@ const labels = {
     bodyMode: 'Search body', bodySubmit: 'Find', bodyHint: 'Enter at least 2 characters to search SKILL.md bodies in the filtered catalog.',
     bodyLoading: 'Searching bodies…', bodyEmpty: 'No matches in this batch.', bodyNext: 'Search next batch',
     bodyStatus: (checked: number, skipped: number) => 'Groups checked this batch: ' + checked + (skipped ? ' · Skipped: ' + skipped : ''),
-    snapshot: 'Read-only snapshot · User scope · Loading unverified', busy: 'Scanning…',
+    snapshot: 'Read-only snapshot · User scope · Loading unverified', busy: 'Scanning…', noLinks:'No client associations in this snapshot.',
   },
 }
 const t = computed(() => labels[ui.locale])
@@ -345,8 +345,11 @@ function clearSearch() {
 
 watch([bodyMode, activeKeyword, () => filter.source, () => filter.instance,
   () => filter.favorite, () => filter.authored], () => load())
-watch(() => [props.target, props.binding, props.library, props.project], (_, old) => {
-  if (props.library !== undefined) skillInventory.value = 'Library'
+watch(() => [props.target, props.binding, props.library, props.distribution, props.project], (_, old) => {
+  if (props.library !== undefined) {
+    addTask.value = undefined
+    skillInventory.value = 'Library'
+  }
   else if (props.project) skillInventory.value = 'Project'
   else if (props.binding) skillInventory.value = 'Plugin'
   else if (props.target !== undefined || old) {
@@ -367,19 +370,23 @@ void discover('open')
 </script>
 
 <template>
-  <div v-if="skillInventory" class="flex h-full min-h-0 flex-col">
+  <!-- After the route guard accepts a jump, discard the previous source's drafts and confirmations. -->
+  <Library v-if="skillInventory === 'Library'" :key="JSON.stringify([props.library, props.distribution])"
+    :agents="agents" @registered="agents = $event" :target="props.library" :add-task="addTask" :distribution="props.distribution">
+    <button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button>
+  </Library>
+  <div v-else-if="skillInventory" class="flex h-full min-h-0 flex-col">
     <div class="subview-bar"><button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button></div>
     <div class="min-h-0 flex-1">
-      <Library v-if="skillInventory === 'Library'" :agents="agents" @registered="agents = $event" :target="props.library" :add-task="addTask" :distribution="props.distribution"/>
-      <Inventory v-else :key="skillInventory" page="skills" :skill-origin="skillInventory" :binding="props.binding" :project="props.project"/>
+      <Inventory :key="skillInventory" page="skills" :skill-origin="skillInventory" :binding="props.binding" :project="props.project"/>
     </div>
   </div>
   <SplitView v-else>
     <template #list>
       <header class="list-head">
         <h1>{{ ui.t.skills }}</h1>
-        <button class="ghost compact-tool" :title="ui.t.libraryUi.title" :disabled="busy || dirty" @click="skillInventory = 'Library'">
-          <Archive :size="14" aria-hidden="true"/>{{ ui.t.libraryUi.title }}
+        <button class="ghost compact-tool" :aria-label="ui.t.libraryUi.title" :title="ui.t.libraryUi.title" :disabled="busy || dirty" @click="skillInventory = 'Library'">
+          <Archive :size="14" aria-hidden="true"/><span>{{ ui.t.libraryUi.title }}</span>
         </button>
         <fieldset class="scan-actions" :disabled="busy || dirty">
           <button class="ghost list-refresh" :aria-label="t.refresh" :title="t.refresh" @click="discover('refresh')">
@@ -392,6 +399,13 @@ void discover('open')
             </div>
           </details>
         </fieldset>
+        <details v-if="!busy && !dirty && !editing" class="add-skill" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
+          <summary :title="ui.t.layout.add" :aria-label="ui.t.layout.add"><Plus :size="14" aria-hidden="true"/><span>{{ ui.t.layout.add }}</span></summary>
+          <div class="add-menu">
+            <button @click="addResource('create')">{{ ui.t.libraryUi.create }}</button>
+            <button @click="addResource('copy')">{{ ui.t.layout.folder }}</button>
+          </div>
+        </details>
       </header>
       <fieldset class="filters" :disabled="busy || dirty">
         <div class="search-row">
@@ -400,7 +414,7 @@ void discover('open')
               @keyup.enter="submitBodySearch">
             <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="clearSearch"><X :size="14"/></button>
           </label>
-          <button class="mode-toggle" :aria-pressed="bodyMode" :title="t.bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''">
+          <button class="mode-toggle" :aria-label="t.bodyMode" :aria-pressed="bodyMode" :title="t.bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''">
             <FileText :size="14" aria-hidden="true"/><span>{{ t.bodyMode }}</span>
           </button>
         </div>
@@ -470,16 +484,6 @@ void discover('open')
       </div>
     </template>
     <template #detail>
-      <header class="detail-title">
-        <span class="detail-label">{{ current ? t.snapshot : ui.t.detail }}</span>
-        <details v-if="!busy && !dirty && !editing" class="add-skill" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
-          <summary><Plus :size="14" aria-hidden="true"/>{{ ui.t.layout.add }}</summary>
-          <div class="add-menu">
-            <button @click="addResource('create')">{{ ui.t.libraryUi.create }}</button>
-            <button @click="addResource('copy')">{{ ui.t.layout.folder }}</button>
-          </div>
-        </details>
-      </header>
       <p v-if="nativeSuccess" class="notice ok" role="status">{{ ui.t.libraryUi.success }}</p>
       <p v-if="writeSuccess" class="notice ok" role="status">{{ ui.t[writeSuccess.kind](writeSuccess.id) }}</p>
       <SkillComparison v-if="current && comparing" :title="current.summary.name"
@@ -488,12 +492,20 @@ void discover('open')
         @close="closeComparison" @details="select"/>
       <article v-else-if="current" class="resource-detail">
         <div class="detail-hero">
-          <h1>{{ current.summary.name }}</h1>
+          <div class="resource-heading">
+            <h1>{{ current.summary.name }}</h1>
+            <div class="resource-tools">
+              <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openComparison"><GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}</button>
+              <button class="primary" v-if="!builtin && current.summary.version !== null && !editing" :disabled="busy || !!pendingToggle || !!pendingNative"
+                @click="startEdit"><Pencil :size="14" aria-hidden="true"/>{{ ui.t.skillEdit }}</button>
+            </div>
+          </div>
           <p v-if="current.summary.description" class="detail-desc">{{ current.summary.description }}</p>
-          <div class="resource-tools">
-            <button class="primary" v-if="!builtin && current.summary.version !== null && !editing" :disabled="busy || !!pendingToggle || !!pendingNative"
-              @click="startEdit"><Pencil :size="14" aria-hidden="true"/>{{ ui.t.skillEdit }}</button>
-            <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openComparison"><GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}</button>
+          <div class="resource-context">
+            <div class="resource-facts">
+              <span v-if="current.summary.status !== 'Normal'" class="issue">{{ t[current.summary.status] }}</span>
+              <small>{{ t.snapshot }}</small>
+            </div>
             <div class="pref-group">
               <button v-for="k in (['favorite','authored'] as const)" :key="k" :disabled="busy || editing || !!pendingToggle || !!pendingNative"
                 :aria-pressed="current.summary[k]" @click="toggle(k)"><component :is="k === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ t[k] }}</button>
@@ -529,32 +541,23 @@ void discover('open')
             <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
           </div>
         </section>
-        <SkillPreview v-if="current.summary.version && !editing" :key="current.summary.id + current.summary.version"
-          :id="current.summary.id" :version="current.summary.version"/>
-        <details class="file-info">
-          <summary>{{ ui.t.layout.technical }} · SKILL.md</summary>
-          <dl>
-            <dt>{{ ui.t.path }}</dt><dd>{{ current.summary.path }}</dd>
-            <dt>{{ ui.t.inventoryOwner }}</dt><dd>{{ ui.t.inventoryUnknownOwner }}</dd>
-            <dt>SKILL.md</dt><dd>{{ t[current.summary.status] }}</dd>
-            <template v-if="current.summary.version"><dt>SHA-256</dt><dd><code>{{ current.summary.version }}</code></dd></template>
-          </dl>
-        </details>
-        <h2 class="links-title">{{ ui.t.layout.links }} <small>{{ current.bindings.length }}</small></h2>
-        <div class="binding-list">
+        <section class="resource-block">
+          <h2 class="resource-subhead">{{ ui.t.layout.links }} <small>{{ current.bindings.length }}</small></h2>
+          <p v-if="!current.bindings.length" class="no-links">{{ t.noLinks }}</p>
+          <div v-else class="binding-list">
           <section v-for="b in current.bindings" :key="b.id" class="binding">
             <div class="binding-heading">
               <ClientIcon :client="agentFor(b)?.client" :label="instanceLabel(b.instance_id)"/>
               <strong :title="agentFor(b)?.name ?? b.instance_id">{{ agentFor(b)?.name ?? instanceLabel(b.instance_id) }}</strong>
               <span class="binding-origin">{{ b.management === 'Managed' ? ui.t.managed : t[b.source] }}</span>
-              <span class="binding-state" :class="{ enabled: b.state === 'Enabled', disabled: b.state === 'Disabled' }">{{ t[b.state] }}</span>
+              <span class="resource-status" :class="{ enabled: b.state === 'Enabled' }">{{ t[b.state] }}</span>
             </div>
             <p v-if="pendingNative?.binding.id === b.id || pendingToggle?.id === b.id" class="path-full">{{ b.target }}</p>
             <details v-else-if="shortPath(b.target) !== b.target" class="binding-path">
               <summary class="path-label" :title="b.target">{{ shortPath(b.target) }}</summary>
               <code>{{ b.target }}</code>
             </details>
-            <p v-else class="path-label" :title="b.target">{{ b.target }}</p>
+            <p v-else class="binding-path path-label" :title="b.target">{{ b.target }}</p>
             <div class="binding-actions">
               <button v-if="pendingToggle?.id !== b.id" :disabled="busy || editing || !!pendingToggle || !!pendingNative || !!toggleReason(b)"
                 @click="requestToggle(b)">{{ b.state === 'Enabled' ? ui.t.skillDisable : ui.t.skillEnable }}</button>
@@ -598,7 +601,19 @@ void discover('open')
               </div>
             </div>
           </section>
-        </div>
+          </div>
+        </section>
+        <SkillPreview v-if="current.summary.version && !editing" :key="current.summary.id + current.summary.version"
+          :id="current.summary.id" :version="current.summary.version"/>
+        <details class="file-info" :key="current.summary.id">
+          <summary>{{ ui.t.layout.technical }} · SKILL.md</summary>
+          <dl>
+            <dt>{{ ui.t.path }}</dt><dd><code>{{ current.summary.path }}</code></dd>
+            <dt>{{ ui.t.inventoryOwner }}</dt><dd>{{ ui.t.inventoryUnknownOwner }}</dd>
+            <dt>SKILL.md</dt><dd>{{ t[current.summary.status] }}</dd>
+            <template v-if="current.summary.version"><dt>SHA-256</dt><dd><code>{{ current.summary.version }}</code></dd></template>
+          </dl>
+        </details>
       </article>
       <div v-else-if="!busy" class="empty-list detail-empty">
         <p>{{ ui.t.layout.inventoryHint }}</p>
@@ -610,11 +625,11 @@ void discover('open')
 <style scoped>
 .subview-bar { display: flex; align-items: center; padding: 6px var(--s-3); border-bottom: 1px solid var(--line); background: var(--panel) }
 .scan-actions { display: flex; align-items: center }
-.scan-actions details { position: relative }
 .scan-actions summary { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; list-style: none }
 .scan-actions summary:hover, .scan-actions details[open] summary { border-radius: var(--r-xs); background: var(--hover) }
-.scan-actions .add-menu { min-width: 134px; margin: 0 }
-.compact-tool { min-height: 26px; padding: 2px 8px; font-size: var(--small) }
+.compact-tool { min-height: 28px; padding: 2px 6px; font-size: var(--small) }
+.list-head :is(button,summary) { white-space: nowrap }
+.list-head :is(.compact-tool,.add-skill) span { font-size: inherit; color: inherit }
 
 /* Compact 3-row filter stack */
 .search-row { display: flex; align-items: center; gap: 6px; min-width: 0 }
@@ -663,40 +678,39 @@ void discover('open')
 .body-excerpt mark { background: var(--active); color: var(--accent); font-weight: 600; border-radius: 2px; padding: 0 2px }
 .pager { display: flex; gap: 6px; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line) }
 
-/* Detail header & actions */
-.detail-title { justify-content: space-between }
-.detail-label { font-size: var(--small); flex: 1 1 112px; font-weight: 500; color: var(--quiet) }
-.add-skill { position: relative }
+/* Both menus are anchored to the list header, including at the divider's lower limit. */
 .add-skill summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  background: var(--solid);
-  color: var(--on-solid);
+  background: var(--surface);
+  color: var(--ink);
   font-size: var(--meta);
   font-weight: 550;
   list-style: none;
 }
-.add-skill summary:hover { background: var(--accent); color: var(--on-solid) }
+.add-skill summary:hover, .add-skill[open] summary { background: var(--hover) }
 .add-menu {
   margin: 0;
   position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
+  right: 8px;
+  top: calc(100% - 4px);
   z-index: 10;
   display: grid;
   gap: 2px;
-  min-width: 176px;
+  width: min(202px, 100cqi - 16px);
   padding: var(--s-1);
   background: var(--elevated);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-popover);
 }
-.add-menu button { justify-content: flex-start; border-color: transparent; background: transparent }
+.add-menu button { justify-content: flex-start; border-color: transparent; background: transparent; white-space: normal; text-align: left }
 .add-menu button:hover { background: var(--hover) }
 
 .notice { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); font-size: var(--meta) }
@@ -705,35 +719,30 @@ void discover('open')
 .notice.info { background: var(--panel); color: var(--quiet) }
 
 .detail-hero { padding-bottom: var(--s-4); border-bottom: 1px solid var(--line) }
-.detail-hero h1 { font-size: var(--kpi); font-weight: 600; line-height: 1.3; margin: 0 0 var(--s-2); color: var(--ink) }
-.detail-desc { margin: 0; font-size: var(--body); line-height: 1.6; color: var(--quiet); max-width: 68ch }
-.copy-switcher { display: flex; align-items: center; gap: var(--s-2); padding-top: var(--s-3) }
+.detail-desc { margin: 8px 0 0; font-size: var(--body); line-height: 1.6; color: var(--quiet); max-width: 78ch }
+.copy-switcher { display: flex; align-items: center; gap: var(--s-2); flex-wrap:wrap; padding-top: var(--s-3) }
+.copy-switcher .segmented { flex-wrap:wrap }
 .copy-switcher small { color: var(--quiet); font-size: var(--small) }
 
 .editor { display: grid; gap: var(--s-2); margin-block: var(--s-3); padding: var(--s-3); background: var(--panel); border-radius: var(--r-md) }
 .editor-field { display: grid; gap: 6px; font-size: var(--small); color: var(--quiet) }
 .editor textarea { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: var(--ink); background: var(--surface); font: var(--meta)/1.5 Consolas, monospace }
 
-.file-info { border-bottom: 1px solid var(--line); padding: var(--s-2) 0 }
-.file-info dl { border: 0; margin: 0; padding-block: var(--s-2) }
-
 /* Client associations */
-.links-title { display: flex; gap: 6px; align-items: baseline; margin: var(--s-5) 0 var(--s-2); font-size: var(--body); font-weight: 600; color: var(--ink) }
-.links-title small { font-weight: 400; font-size: var(--small); color: var(--quiet) }
+.no-links { font-size:var(--meta); margin:0 }
 .binding-list { display: grid; grid-template-columns: minmax(0, 1fr) }
-.binding { padding: var(--s-3) 0; border-bottom: 1px solid var(--line) }
-.binding:last-child { border-bottom: 0 }
+.binding { padding: 10px 0; border-bottom: 1px solid var(--line) }
+.binding:last-child { border-bottom: 0; padding-bottom: 0 }
 .binding-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 .binding-heading strong { font-size: var(--meta); font-weight: 600; color: var(--ink) }
 .binding-origin { font-size: var(--small); color: var(--quiet) }
-.binding-path summary { display: list-item; list-style-position: inside; padding: 0 }
-.binding-path code { display: block; margin: 0 0 8px }
-.binding-state { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--small); color: var(--quiet); font-weight: 500 }
-.binding-state::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
-.binding-state.enabled { color: var(--accent) }
-.binding-state.disabled { color: var(--quiet) }
-.binding .path-label, .binding .path-full { font-family: Consolas, monospace; font-size: var(--small); color: var(--quiet); margin: 4px 0 var(--s-2) }
+.binding-path summary { display: list-item; list-style-position: inside; padding: 3px 0 }
+.binding-path code { display: block; user-select: all; margin: 0 0 8px }
+.binding .resource-status { margin-inline-start:6px }
+.binding .path-label, .binding .path-full { font-family: Consolas, monospace; font-size: var(--small); color: var(--quiet); margin: 2px 0 }
+.binding .path-full { color:var(--ink); user-select:all }
 .binding-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) }
+.binding-actions > button { min-height:26px; padding: 3px 9px; font-size:var(--small) }
 .toggle-hint { flex: 1 1 148px; font-size: var(--small); color: var(--quiet) }
 .native-actions { display: contents }
 .confirm-box { flex-basis: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--panel); display: grid; gap: 6px; font-size: var(--small) }
@@ -743,13 +752,29 @@ void discover('open')
 .binding-menu summary:hover { background: var(--hover) }
 .menu-items { margin-top: 6px }
 
-@container (max-width: 245px) {
-  .detail-title .add-menu { right: auto; left: 0 }
-  .detail-title .add-skill { flex-basis: 100% }
+@container (min-width: 281px) and (max-width: 339px) {
+  .list-head:lang(en) .compact-tool svg { display:none }
+  .list-head:lang(en) .compact-tool { padding-inline:3px }
+  .list-head:lang(en) .add-skill summary { padding-inline:4px }
 }
-@container (max-width: 240px) {
-  .list-head .compact-tool { order: 1; width: 100% }
-  .search-row { flex-wrap: wrap }
-  .mode-toggle { width: 100% }
+@container (min-width: 540px) {
+  .binding:not(:has(.confirm-box,.binding-menu[open])) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 18px;
+  }
+  .binding-heading { grid-area:1 / 1 }
+  .binding-path { grid-area:2 / 1 }
+  .binding:not(:has(.binding-menu[open])) .binding-actions:not(:has(.confirm-box)) { grid-area:1 / 2 / 3; justify-content:flex-end; max-width:230px }
+  .binding-actions .toggle-hint { order:1; flex:1 0 100%; text-align:end }
+  .binding-menu { margin-inline-start:0 }
+}
+@container (max-width: 280px) {
+  .compact-tool span, .mode-toggle span { display:none }
+}
+@container (max-width: 225px) {
+  .list-head .add-skill span { display:none }
+  .list-head :is(.compact-tool, .scan-actions .list-refresh, .add-skill summary, .scan-actions summary) {
+    width: 24px; min-width:24px; padding-inline:0;
+  }
+  .list-head h1 { font-size: var(--body) }
 }
 </style>

@@ -8,7 +8,7 @@ import { commands, type SearchHit } from '../generated/bindings'
 import { usePreferences } from './preferences'
 import { locateTarget } from './targets'
 
-const emit = defineEmits<{close: []}>()
+const emit = defineEmits<{close: [projectId?: string | null]}>()
 const ui = usePreferences()
 const router = useRouter()
 const modal = ref<HTMLDialogElement>()
@@ -59,7 +59,7 @@ async function choose(hit: SearchHit | typeof pages[number]) {
     if ('name' in hit) {
       await router.push({ name: hit.name })
       emit('close')
-    } else if (await locateTarget(router, hit)) emit('close')
+    } else if (await locateTarget(router, hit)) emit('close', hit.target_kind === 'Project' ? hit.target_id : undefined)
     else error.value = ui.t.desktop.missingTarget
   } catch (failure) {
     console.error(failure)

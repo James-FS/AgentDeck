@@ -54,10 +54,15 @@ pub(super) fn project_skills(
     for project in projects {
         for root in [".dsh/skills", ".agents/skills"] {
             for path in super::registered_skill_paths(db, project, root, true)? {
-                let file = read_skill_file(&path)?;
+                let file = read_skill_file(&path.source)?;
                 let name = parse(&file.bytes).map(|(name, _)| name);
                 rows.push(inventory::Entry::project_skill(
-                    &agent.id, project, &path, file, name,
+                    &agent.id,
+                    project,
+                    &path.target,
+                    path.storage,
+                    file,
+                    name,
                 )?);
             }
         }

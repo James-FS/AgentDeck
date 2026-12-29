@@ -89,6 +89,9 @@ it('switches dimensions, filters using the registered root, and preserves unavai
     expect(view.get('[data-metric="' + metric + '"]').text()).toBe(text)
   }
   expect(view.text()).toContain('Reasoning is included in total output.')
+  expect(view.get('.calendar-toggle').attributes('aria-expanded')).toBe('false')
+  await click('Activity calendar')
+  expect(view.get('.calendar-toggle').attributes('aria-expanded')).toBe('true')
   expect(view.findAll('.days > span, .days > a')).toHaveLength(91)
   expect(view.findAll('.days a')).toHaveLength(1)
   expect(view.get('.days a').attributes('href')).toContain('2026-12-20')
@@ -97,6 +100,7 @@ it('switches dimensions, filters using the registered root, and preserves unavai
   await click('Agent')
   expect(view.get('tbody th').text()).toBe('Fixture agent')
   await click('Project')
+  await click('More filters')
   await view.get('select[aria-label="Project"]').setValue('/fixture/project')
   await view.get('select[aria-label="Agent"]').setValue('fixture-agent')
   await view.get('input[aria-label="Model"]').setValue('fixture-model')
@@ -231,9 +235,17 @@ it('switches the UTC window, changes metric sets and drills into the filtered da
   expect(view.get('.total-tokens strong').text()).toBe('34')
   expect(view.findAll('.timeline .maximum')).toHaveLength(2)
   expect(view.findAll('.peak-value')).toHaveLength(1)
-  expect(view.get('.timeline a').attributes('aria-label')).toBe(view.get('.chart-readout').text())
-  expect(view.get('.timeline a').attributes('href')).toContain('2026-12-20')
-  expect(view.get('.timeline a').attributes('href')).toContain('2026-12-21')
+  expect(view.get('.chart-point').attributes('aria-label')).toBe(view.get('.chart-readout').text())
+  expect(view.find('.timeline a').exists()).toBe(false)
+  expect(view.get('tr[aria-current] th').text()).toBe('2026-12-21')
+  const reads = calls.mock.calls.length
+  await view.get('[data-bucket="2026-12-20"]').trigger('click')
+  expect(view.get('tr[aria-current] th').text()).toBe('2026-12-20')
+  expect(view.get('.chart-point').attributes('aria-pressed')).toBe('true')
+  expect(view.get('.period-sessions').attributes('href')).toContain('2026-12-20')
+  expect(view.get('.period-sessions').attributes('href')).toContain('2026-12-21')
+  expect(view.get('.total-tokens strong').text()).toBe('34')
+  expect(calls).toHaveBeenCalledTimes(reads)
   view.unmount()
 })
 
@@ -373,15 +385,54 @@ it('keeps missing days distinct from real zero days and drills into bounded hour
   const {view,click}=await open('analytics')
   expect(view.findAll('.timeline .absent')).toHaveLength(1)
   expect(view.get('.timeline .zero').text()).toBe('0')
+  await view.get('[data-bucket="2026-12-21"]').trigger('click')
+  expect(view.get('.period-summary').text()).toContain('No records for this interval')
+  expect(view.find('.period-sessions').exists()).toBe(false)
+  await view.get('[data-bucket="2026-12-20"]').trigger('click')
+  expect(view.get('.period-summary').text()).toContain('0 Token')
+  expect(view.get('.period-sessions').attributes('href')).toContain('2026-12-20')
   await click('Breakdown')
   expect(view.findAll('.timeline .column i')).toHaveLength(4)
+  await click('More filters')
   await view.get('[aria-label="From (UTC, inclusive)"]').setValue('2026-12-20T10:10')
   await view.get('[aria-label="Until (UTC, exclusive)"]').setValue('2026-12-20T10:40')
   await flushPromises()
   await click('Hourly')
-  const href=decodeURIComponent(view.get<HTMLAnchorElement>('.timeline a').element.href)
+  expect(view.get('.period-sessions').text()).toContain('View hour')
+  const href=decodeURIComponent(view.get<HTMLAnchorElement>('.period-sessions').element.href)
   expect(href).toContain('2026-12-20T10:10')
   expect(href).toContain('2026-12-20T10:40')
+  view.unmount()
+})
+
+it('clips monthly session ranges and keeps explicit filters when removing one criterion', async () => {
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return projects
+    if (command === 'get_usage_summary') return args.query.dimension === 'Month'
+      ? [{ ...metrics, bucket: '2026-12' }, { ...metrics, bucket:'2027-01' }] : [metrics]
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, router, click } = await open('analytics')
+  const start='2026-12-20T10:10:00.125', end='2027-01-09T14:23:12.345'
+  await router.replace({name:'analytics',query:{start,end,project:'/fixture/project',agent:'fixture-agent',model:'',unknown:'1'}})
+  await flushPromises()
+  await click('Monthly')
+  expect(view.get('.filter-toggle').attributes('aria-expanded')).toBe('false')
+  expect(view.findAll('.applied-filter').map(button=>button.text())).toEqual([
+    'Agent · Fixture agent','Model · Unknown model','Project · Fixture project',
+  ])
+  const query = () => router.resolve(view.get('.period-sessions').attributes('href')!).query
+  expect(view.get('.period-sessions').text()).toContain('View month')
+  expect(query()).toMatchObject({start:'2027-01-01T00:00:00.000',end,agent:'fixture-agent',project:'/fixture/project',unknown:'1'})
+  await view.get('[data-bucket="2026-12"]').trigger('click')
+  expect(query()).toMatchObject({start,end:'2027-01-01T00:00:00.000'})
+  await click('Model · Unknown model')
+  expect(query()).toMatchObject({start,agent:'fixture-agent',project:'/fixture/project',unknown:'',model:''})
+  await click('Clear filters')
+  expect(query()).toMatchObject({start,agent:'',project:'',model:''})
+  expect(view.get('.date-range').text()).toContain('14:23:12.345')
   view.unmount()
 })
 

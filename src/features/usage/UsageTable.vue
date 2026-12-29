@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Info } from 'lucide-vue-next'
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui'
 import type { UsageGroup_Serialize as Group } from '../../generated/bindings'
 import MetricSwitch from './MetricSwitch.vue'
 import UsageRanking from './UsageRanking.vue'
@@ -15,13 +16,15 @@ const props = defineProps<{
   drill: (row: Group) => RouteLocationRaw
   title: string
   sessions: boolean
+  selected?: string
   ranking?: 'Model' | 'Agent' | 'Project'
 }>()
-defineEmits<{trend:[row:Group]}>()
+defineEmits<{trend:[row:Group]; backToTrend:[]}>()
 const ui = usePreferences()
 const t = computed(() => ui.t.usageUi)
 const words = computed(() => ui.t.insights)
 const mode = defineModel<'tokens' | 'cache' | 'performance'>({required:true})
+const note = computed(() => mode.value === 'tokens' ? t.value.reasoningNote : mode.value === 'cache' ? words.value.cacheHelp : words.value.speedHelp)
 const tokenKeys = [...tokenParts, 'reasoning'] as const
 const samples = {
   measured_tps: 'measured_samples', estimated_tps: 'estimated_samples',
@@ -39,7 +42,7 @@ const items = computed(() => {
     row, total: summaryTokens(row), hitRate: ratio(row.cache_hits, row.cache_input),
   }))
   const key = sort.value
-  if (!key || props.sessions) return entries
+  if (!key || props.sessions) return props.selected ? entries.reverse() : entries
   const value = (item: typeof entries[number]) => key === 'total' || key === 'hitRate' ? item[key] : item.row[key]
   return entries.sort((a,b) => {
     const x = value(a), y = value(b)
@@ -58,6 +61,17 @@ function toggle(key: SortKey) {
 function order(key: SortKey) {
   return sort.value === key ? ascending.value ? 'ascending' : 'descending' : undefined
 }
+// Keep the chosen period in the table viewport without moving the chart or focus.
+const scroller = ref<HTMLElement>()
+watch([scroller, () => props.selected, mode], ([pane, selected]) => {
+  if (!pane || !selected) return
+  const row = pane.querySelector('tr[aria-current]')?.getBoundingClientRect()
+  if (!row) return
+  const top = pane.querySelector('thead th')!.getBoundingClientRect().bottom
+  const bottom = pane.getBoundingClientRect().top + pane.clientHeight
+  if (row.top < top) pane.scrollTop += row.top - top
+  else if (row.bottom > bottom) pane.scrollTop += row.bottom - bottom
+}, { flush:'post' })
 function change(value: typeof mode.value) {
   mode.value = value
   sort.value = undefined
@@ -70,11 +84,19 @@ const sortable = computed(() => [
 </script>
 
 <template>
-  <div v-if="!sessions" class="heading-line metrics-switch">
+  <CollapsibleRoot v-if="!sessions" class="heading-line metrics-switch">
     <h2>{{ ranking ? title : words.details }}</h2>
+    <small v-if="mode === 'tokens'" class="inline-note">{{ note }}</small>
+    <template v-else>
+      <CollapsibleTrigger class="metric-info"><Info :size="14" aria-hidden="true"/>{{ words.metricHelp }}</CollapsibleTrigger>
+      <CollapsibleContent class="metric-help"><small>{{ note }}</small></CollapsibleContent>
+    </template>
+    <button v-if="selected" class="back-to-trend" @click="$emit('backToTrend')">
+      <ArrowUp :size="14" aria-hidden="true"/>{{ words.backToTrend }}
+    </button>
     <MetricSwitch :model-value="mode" @update:model-value="change"/>
-  </div>
-  <small class="metric-note">{{ mode === 'tokens' ? t.reasoningNote : mode === 'cache' ? words.cacheHelp : words.speedHelp }}</small>
+  </CollapsibleRoot>
+  <small v-else class="metric-note">{{ note }}</small>
   <div v-if="mode === 'cache' && !sessions" class="cache-overview">
     <span>{{ words.hitRate }} <strong>{{ percent(aggregate.rate) }}</strong></span>
     <span>{{ words.hits }} <strong>{{ display(aggregate.hits) }}</strong></span>
@@ -82,7 +104,7 @@ const sortable = computed(() => [
     <span>{{ words.coverage }} <strong>{{ display(aggregate.samples) }} / {{ display(sumKnown(rows.map(r => r.requests))) }}</strong></span>
   </div>
   <UsageRanking v-if="ranking" :rows="rows" :dimension="ranking" :mode="mode" :label="label" :drill="drill" @trend="$emit('trend',$event)"/>
-  <div class="scroll" :tabindex="sessions ? undefined : 0" :aria-label="sessions ? undefined : title" :role="sessions ? undefined : 'region'">
+  <div ref="scroller" class="scroll" :tabindex="sessions ? undefined : 0" :aria-label="sessions ? undefined : title" :role="sessions ? undefined : 'region'">
     <table class="metrics" :class="[mode, {session:sessions}]" :aria-label="title">
       <thead>
         <tr>
@@ -112,7 +134,7 @@ const sortable = computed(() => [
         </tr>
       </thead>
       <tbody>
-        <tr v-for="item in items" :key="item.row.bucket ?? ''">
+        <tr v-for="item in items" :key="item.row.bucket ?? ''" :aria-current="selected === item.row.bucket ? 'true' : undefined">
           <th scope="row" :title="label(item.row)">{{ label(item.row) }}</th>
           <td :data-name="mode === 'performance' ? ui.t.performance.records : t.requests">{{ display(item.row.requests) }}</td>
           <td :data-name="ui.t.layout.tokens" :title="item.row.complete_tokens < item.row.requests ? words.partial : undefined">
@@ -146,8 +168,12 @@ const sortable = computed(() => [
 </template>
 
 <style scoped>
-.metrics-switch { justify-content:space-between; gap:10px; margin:18px 0 6px }
+.metrics-switch { gap:6px 10px; margin:12px 0 8px }
 .metrics-switch h2 { margin:0; font-size:var(--body); font-weight:600; color:var(--ink) }
+.metrics-switch .segmented { margin-inline-start:auto }
+.metric-info, .back-to-trend { min-height:26px; padding:3px 6px; font-size:var(--small); color:var(--quiet); border-color:transparent; background:transparent }
+.metric-help { order:1; flex-basis:100%; line-height:1.6 }
+@media (min-height:761px) { .back-to-trend { display:none } }
 .metric-note { display:block; margin:6px 0 10px; line-height:1.6 }
 .cache-overview { display:flex; flex-wrap:wrap; gap:6px 24px; padding-block:6px 14px; color:var(--quiet); font-size:var(--meta) }
 .cache-overview strong { margin-left:6px; color:var(--ink); font-weight:600 }
@@ -170,6 +196,9 @@ const sortable = computed(() => [
 .metrics thead th[aria-sort] { color:var(--accent) }
 .metrics tbody th { min-width:144px; max-width:240px; overflow-wrap:anywhere; font-weight:500 }
 .metrics tbody tr:is(:hover,:focus-within) { background:var(--panel) }
+.metrics:not(.session) tbody tr[aria-current=true],
+.metrics:not(.session) tbody tr[aria-current=true] th:first-child { background:color-mix(in srgb,var(--active) 60%,var(--surface)) }
+.metrics tbody tr[aria-current=true] th:first-child { color:var(--accent); font-weight:600 }
 .metrics a { display:inline-flex; align-items:center; gap:3px }
 .metrics td { white-space:nowrap }
 .metrics td strong { font-weight:600 }

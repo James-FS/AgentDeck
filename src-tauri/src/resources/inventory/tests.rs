@@ -1,5 +1,86 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn claude_project_skill_junction_requires_same_project_and_bundle() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().to_path_buf();
+    let repo = home.join("repo");
+    let shared = repo.join(".agents/skills/review");
+    let alias = repo.join(".claude/skills/review");
+    let file = shared.join("SKILL.md");
+    let external = home.join("other/.agents/skills/review");
+    let other = repo.join(".agents/skills/other");
+    for dir in [
+        home.join(".claude/skills"),
+        home.join(".codex/skills"),
+        alias.parent().unwrap().to_path_buf(),
+        shared.clone(),
+        external.clone(),
+        other.clone(),
+    ] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    for dir in [&shared, &external, &other] {
+        fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: review\ndescription: fixture\n---\n",
+        )
+        .unwrap();
+    }
+    let mut db = crate::storage::open(&home.join("index.db")).unwrap();
+    let agents = super::super::initialize(&mut db, home.clone(), None).unwrap();
+    for target in [&external, &other] {
+        junction::create(target, &alias).unwrap();
+        assert!(matches!(
+            super::super::register_project(&mut db, &repo),
+            Err(Failure {
+                kind: IndexError::InvalidRoot,
+                ..
+            })
+        ));
+        assert!(projects(&db).unwrap().is_empty());
+        fs::remove_dir(&alias).unwrap();
+    }
+    junction::create(&shared, &alias).unwrap();
+    let file = file.canonicalize().unwrap();
+    assert_eq!(alias.join("SKILL.md").canonicalize().unwrap(), file);
+    let target = alias
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join("review/SKILL.md");
+    let registered = super::super::register_project(&mut db, &repo).unwrap();
+    let query = || Query {
+        scope: Some(ScopeFilter::Project(registered.id.clone())),
+        ..Query::default()
+    };
+    let before = list(&db, query()).unwrap().items;
+    let linked = before
+        .iter()
+        .find(|entry| Path::new(&entry.target) == target)
+        .unwrap();
+    let original = before
+        .iter()
+        .find(|entry| Path::new(&entry.target) == file)
+        .unwrap();
+    assert_eq!(linked.resource_id, original.resource_id);
+    assert_ne!(linked.binding_id, original.binding_id);
+    assert!(linked.storage == Storage::Native);
+    assert_eq!(Path::new(&linked.path), file);
+    fs::remove_dir(&alias).unwrap();
+    junction::create(&external, &alias).unwrap();
+    assert!(matches!(
+        super::super::refresh(&mut db, &agents),
+        Err(Failure {
+            kind: IndexError::InvalidRoot,
+            ..
+        })
+    ));
+    assert_eq!(list(&db, query()).unwrap().items.len(), before.len());
+}
+
 #[test]
 fn claude_harness_project_skills_keep_scope_identity_and_parser_results() {
     let tmp = tempfile::tempdir().unwrap();

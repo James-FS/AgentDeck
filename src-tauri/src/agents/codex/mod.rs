@@ -81,10 +81,15 @@ pub(super) fn project_skills(
     let mut rows = Vec::new();
     for project in projects {
         for path in super::registered_skill_paths(db, project, ".agents/skills", false)? {
-            let file = super::read_skill_file(&path)?;
+            let file = super::read_skill_file(&path.source)?;
             let name = component_name(&file.bytes);
             rows.push(inventory::Entry::project_skill(
-                &agent.id, project, &path, file, name,
+                &agent.id,
+                project,
+                &path.target,
+                path.storage,
+                file,
+                name,
             )?);
         }
     }

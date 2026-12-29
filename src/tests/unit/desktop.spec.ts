@@ -102,6 +102,24 @@ it('shows unknown quota and absent usage honestly, then routes a system attentio
   expect(router.currentRoute.value.name).toBe('settings')
 })
 
+it('keeps the empty project registration field focused during background scans', async () => {
+  mockIPC(command => {
+    if (command === 'get_desktop_state') return state
+    if (command === 'set_tray_language') return null
+    if (command === 'list_agents' || command === 'list_projects') return []
+    throw Error(command)
+  }, { shouldMockEvents:true })
+  const { view, store } = await open('projects')
+  const root = view.get<HTMLInputElement>('form input')
+  root.element.focus()
+  await root.setValue('/fixture/project')
+  store.resources++
+  await flushPromises()
+  expect(view.get('form input').element).toBe(root.element)
+  expect(document.activeElement).toBe(root.element)
+  expect(root.element.value).toBe('/fixture/project')
+})
+
 it('shows capabilities for discovered instances and reloads projects after registration', async () => {
   const project = { id:'p1', name:'Fixture project', root:'/fixture/project', proof:'Registered' }
   const clients = [
@@ -115,6 +133,14 @@ it('shows capabilities for discovered instances and reloads projects after regis
     if (command === 'set_tray_language') return null
     if (command === 'list_agents') return clients
     if (command === 'list_projects') return projects
+    if (command === 'count_project_documents') {
+      expect(args.projectId).toBe(project.id)
+      return 3
+    }
+    if (command === 'list_inventory') {
+      expect(args.query.scope).toEqual({ Project:project.id })
+      return args.query.kind === 'Skill' ? { items:[{}, {}], next:2 } : { items:[], next:null }
+    }
     if (command === 'register_project') {
       expect(args.root).toBe(project.root)
       projects = [project]
@@ -133,7 +159,15 @@ it('shows capabilities for discovered instances and reloads projects after regis
   await flushPromises()
   expect(calls.mock.calls.filter(([command]) => command === 'list_projects')).toHaveLength(2)
   expect(view.text()).toContain(project.name)
-  expect(view.get('a[href*="project="]').attributes('href')).toContain('project=p1')
+  const link = view.get('.project-name')
+  expect(link.attributes('href')).toContain('workspace=p1')
+  await link.trigger('click')
+  await flushPromises()
+  expect(view.get('#project-documents small').text()).toBe('3')
+  expect(view.get('#project-skills small').text()).toBe('2+')
+  expect(view.get('#project-mcp small').text()).toBe('0')
+  expect(view.get('a[href*="tab=skills"]').attributes('href')).toContain('workspace=p1')
+  expect(view.get('a[href*="tab=mcp"]').attributes('href')).toContain('workspace=p1')
 })
 
 it('syncs tray language, honors unsupported startup and updates pause and startup from desktop state', async () => {

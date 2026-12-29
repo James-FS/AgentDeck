@@ -46,16 +46,23 @@ function shortcut(event: KeyboardEvent) {
     if (!searching.value) openSearch()
   }
 }
-async function closeSearch() {
+async function closeSearch(projectId?: string | null) {
   searching.value = false
   await nextTick()
+  const route = router.currentRoute.value
+  if (projectId && route.name === 'projects' && route.query.target === projectId) {
+    // The modal no longer owns focus. The same project can be selected again after filtering.
+    desktop.projectJump++
+    return
+  }
   if (searchOrigin instanceof HTMLElement && searchOrigin.isConnected && searchOrigin !== document.body) searchOrigin.focus()
   else searchButton.value!.focus()
 }
 
 if (current && !popover) {
   unlisteners.push(router.beforeEach((_to, from) => {
-    if (from.name === 'skills' || from.name === 'plugins' || from.name === 'mcp') {
+    if (from.name === 'skills' || from.name === 'plugins' || from.name === 'mcp'
+      || (from.name === 'projects' && from.query.tab === 'mcp')) {
       return desktop.confirmClose(ui.t.layout.leave)
     }
   }))
