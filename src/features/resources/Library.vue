@@ -687,7 +687,7 @@ if (desktop) {
     <article><p>{{ t.desktop }}</p></article>
   </template>
   <div v-else class="library-page">
-    <header class="library-actions">
+    <header class="library-actions" data-tauri-drag-region="deep">
       <slot/>
       <div :aria-label="v.actions" role="group">
         <button v-if="panel !== 'source'" :disabled="busy || !!pending" @click="openPanel('source')">{{ v.back }}</button>

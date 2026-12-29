@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Search, PanelLeft } from 'lucide-vue-next'
+import { ChevronUp, CircleAlert, LoaderCircle, Pause, Search, PanelLeft } from 'lucide-vue-next'
+import WindowActions from './WindowActions.vue'
 import { groups } from './navigation'
 import { localTime } from '../shared/display'
 import { commands, events, type Failure } from '../generated/bindings'
@@ -24,6 +25,31 @@ let searchOrigin: Element | null
 const eventError = ref(false)
 const rail = savedText('ui.rail', 'wide')
 const startupError = ref<Failure>()
+const windowError = ref(false)
+const alerts = computed(() => {
+  const errors = ui.t.desktop.errors
+  const state = desktop.state
+  const messages = []
+  if (startupError.value) messages.push(ui.t[startupError.value.kind] + ' · ' + startupError.value.context)
+  if (eventError.value || desktop.stateError) messages.push(errors.Event)
+  if (windowError.value) messages.push(ui.t.layout.windowError)
+  if (desktop.languageError) messages.push(errors[desktop.languageError])
+  if (desktop.progress?.error) messages.push(errors[desktop.progress.error])
+  if (state?.refresh_error) messages.push(errors[state.refresh_error])
+  return [...new Set(messages)]
+})
+const watchWarning = computed(() => desktop.state?.watcher_error && ui.t.desktop.errors[desktop.state.watcher_error])
+const progress = computed(() => desktop.progress && !desktop.progress.done ? desktop.progress : null)
+const activity = computed(() => {
+  if (desktop.stateError) return ui.t.usageUi.unavailable
+  if (progress.value) {
+    const stages = ui.t.desktop.stages
+    return stages[progress.value.stage as keyof typeof stages] ?? progress.value.stage
+  }
+  if (!desktop.state) return ui.t.desktop.loading
+  return desktop.state.collection_paused ? ui.t.layout.paused : ui.t.layout.collecting
+})
+const activityLabel = computed(() => alerts.value[0] ?? watchWarning.value ?? activity.value)
 const unlisteners: Array<() => void> = []
 let mounted = true
 let destroying = false
@@ -132,10 +158,10 @@ onUnmounted(() => {
 
 <template>
   <Popover v-if="popover" />
-  <div v-else class="shell" :class="{ compact: rail === 'compact' }">
+  <div v-else class="shell" :class="{ compact: rail === 'compact', windowed: current }">
     <button class="skip-main" @click="content!.focus()">{{ ui.t.layout.skip }}</button>
     <nav :aria-label="ui.t.layout.navigation">
-      <div class="brand"><span class="deck-mark" aria-hidden="true"/><strong translate="no">AgentDeck</strong>
+      <div class="brand" data-tauri-drag-region="deep"><span class="deck-mark" aria-hidden="true"/><strong translate="no">AgentDeck</strong>
         <button class="rail-toggle" :title="rail === 'wide' ? ui.t.layout.collapse : ui.t.layout.expand"
           :aria-label="rail === 'wide' ? ui.t.layout.collapse : ui.t.layout.expand"
           @click="rail = rail === 'wide' ? 'compact' : 'wide'"><PanelLeft :size="16" aria-hidden="true"/></button></div>
@@ -151,27 +177,29 @@ onUnmounted(() => {
       </section>
     </nav>
     <main ref="content" tabindex="-1" :key="$route.path"><RouterView/></main>
-    <footer class="flex items-center gap-4">
-      <span v-if="startupError" role="alert">{{ ui.t[startupError.kind] }} · {{ startupError.context }}</span>
-      <span v-if="eventError" role="alert">{{ ui.t.desktop.errors.Event }}</span>
-      <span v-if="desktop.languageError" role="alert">{{ ui.t.desktop.errors[desktop.languageError] }}</span>
-      <span v-if="desktop.progress?.error" role="alert">{{ ui.t.desktop.errors[desktop.progress.error] }}</span>
-      <span v-else-if="desktop.progress && !desktop.progress.done" role="status">
-        {{ ui.t.desktop.stages[desktop.progress.stage as keyof typeof ui.t.desktop.stages] ?? desktop.progress.stage }}
-        <progress :value="desktop.progress.progress" max="100"/>
-      </span>
-      <span v-else-if="desktop.stateError" role="alert">{{ ui.t.desktop.errors.Event }}</span>
-      <span v-else-if="desktop.state?.refresh_error" role="alert">{{ ui.t.desktop.errors[desktop.state.refresh_error] }}</span>
-      <span v-else-if="desktop.state?.watcher_error" role="status">{{ ui.t.desktop.errors[desktop.state.watcher_error] }}</span>
-      <span v-else-if="current && desktop.state" class="status-line"><i class="status-dot" :class="{ paused: desktop.state.collection_paused }" aria-hidden="true"/>{{ ui.t.layout.activity }} · {{ desktop.state.collection_paused ? ui.t.desktop.paused : ui.t.desktop.running }}</span>
-      <div v-if="desktop.state && !desktop.stateError" class="status-times">
-        <span v-if="desktop.state.last_scan_at !== null">{{ ui.t.desktop.lastScan }}
-          <time>{{ localTime(desktop.state.last_scan_at, ui.locale) }}</time>
-        </span>
-        <span v-if="desktop.state.last_usage_refresh_at !== null">{{ ui.t.desktop.lastUsage }}
-          <time>{{ localTime(desktop.state.last_usage_refresh_at, ui.locale) }}</time>
-        </span>
-      </div>
+    <WindowActions v-if="current" @failure="windowError = $event"/>
+    <footer v-if="current" class="activity-dock" :class="{ fault: alerts.length || watchWarning }">
+      <button class="activity-toggle" popovertarget="collection-details" :title="activityLabel"
+        :aria-label="ui.t.layout.activity + ' · ' + activityLabel">
+        <CircleAlert v-if="alerts.length || watchWarning" :size="16" aria-hidden="true"/>
+        <LoaderCircle v-else-if="progress" class="scanning" :size="16" aria-hidden="true"/>
+        <Pause v-else-if="desktop.state?.collection_paused" :size="16" aria-hidden="true"/>
+        <i v-else class="status-dot" aria-hidden="true"/>
+        <span class="activity-label" :role="alerts.length ? 'alert' : 'status'">{{ activityLabel }}</span>
+        <ChevronUp class="disclosure" :size="14" aria-hidden="true"/>
+      </button>
+      <section id="collection-details" popover="auto" :aria-label="ui.t.layout.activity">
+        <h2>{{ ui.t.layout.activity }}<span>{{ activity }}</span></h2>
+        <progress v-if="progress" :value="progress.progress" max="100" :aria-label="activity"/>
+        <dl v-if="desktop.state && !desktop.stateError">
+          <dt>{{ ui.t.desktop.lastScan }}</dt>
+          <dd><time v-if="desktop.state.last_scan_at !== null">{{ localTime(desktop.state.last_scan_at, ui.locale) }}</time><span v-else>—</span></dd>
+          <dt>{{ ui.t.desktop.lastUsage }}</dt>
+          <dd><time v-if="desktop.state.last_usage_refresh_at !== null">{{ localTime(desktop.state.last_usage_refresh_at, ui.locale) }}</time><span v-else>—</span></dd>
+        </dl>
+        <p v-for="message in alerts" :key="message">{{ message }}</p>
+        <p v-if="watchWarning">{{ watchWarning }}</p>
+      </section>
     </footer>
     <GlobalSearch v-if="searching" @close="closeSearch"/>
   </div>

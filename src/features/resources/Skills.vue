@@ -376,14 +376,14 @@ void discover('open')
     <button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button>
   </Library>
   <div v-else-if="skillInventory" class="flex h-full min-h-0 flex-col">
-    <div class="subview-bar"><button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button></div>
+    <div class="subview-bar" data-tauri-drag-region="deep"><button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button></div>
     <div class="min-h-0 flex-1">
       <Inventory :key="skillInventory" page="skills" :skill-origin="skillInventory" :binding="props.binding" :project="props.project"/>
     </div>
   </div>
   <SplitView v-else>
     <template #list>
-      <header class="list-head">
+      <header class="list-head" data-tauri-drag-region="deep">
         <h1>{{ ui.t.skills }}</h1>
         <button class="ghost compact-tool" :aria-label="ui.t.libraryUi.title" :title="ui.t.libraryUi.title" :disabled="busy || dirty" @click="skillInventory = 'Library'">
           <Archive :size="14" aria-hidden="true"/><span>{{ ui.t.libraryUi.title }}</span>

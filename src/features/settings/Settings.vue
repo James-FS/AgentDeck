@@ -107,7 +107,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 </script>
 
 <template>
-  <header class="settings-heading"><h1>{{ ui.t.settings }}</h1></header>
+  <header class="settings-heading" data-tauri-drag-region="deep"><h1>{{ ui.t.settings }}</h1></header>
   <div ref="layout" class="settings-layout" :class="{ native }">
     <aside v-if="native" class="settings-nav" :aria-label="ui.t.settings">
       <button v-for="[id,label,icon] in links" :key="id" :aria-controls="id" @click="reveal(id)"

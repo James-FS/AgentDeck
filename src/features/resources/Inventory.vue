@@ -312,7 +312,7 @@ if (desktop) {
 <template>
   <SplitView>
     <template #list>
-      <header>
+      <header data-tauri-drag-region="deep">
         <h1>{{ page === 'skills' ? (skillOrigin === 'Project' ? ui.t.projectSkills : ui.t.pluginSkills) : ui.t[page] }}</h1>
         <button v-if="desktop" class="action ghost list-refresh" :disabled="listLocked || loading" @click="refresh">
           <RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}
@@ -383,14 +383,14 @@ if (desktop) {
       </template>
     </template>
     <template #detail>
-      <header v-if="editingMcp || comparing">
+      <header v-if="editingMcp || comparing" data-tauri-drag-region="deep">
         <template v-if="detail && !detailLoading">
           <ClientIcon :client="clientOf(detail.entry.instance_id)" :label="instanceLabel(detail.entry.instance_id)"/>
           <span :title="detail.entry.instance_id">{{ instanceLabel(detail.entry.instance_id) }}</span>
           <ChevronRight :size="14" aria-hidden="true"/>
           <span>{{ ui.t.inventoryKinds[detail.entry.kind] }}</span>
         </template>
-        <template v-else>{{ ui.t.detail }}</template>
+        <span v-else>{{ ui.t.detail }}</span>
       </header>
       <p v-if="mcpSaved" class="p-4" role="status">{{ ui.t.mcpSaved(mcpSaved) }}</p>
       <p v-if="detailLoading" class="p-4" role="status">{{ ui.t.inventoryLoading }}</p>

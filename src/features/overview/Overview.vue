@@ -156,7 +156,7 @@ async function open(target: DesktopTarget) {
 </script>
 
 <template>
-  <header class="overview-header">
+  <header class="overview-header" data-tauri-drag-region="deep">
     <h1>{{ ui.t.overview }}</h1>
     <small v-if="desktop"><time v-if="summary">{{ date }} · </time>{{ ui.t.layout.localDay }}</small>
     <button v-if="desktop" class="toolbar-button" :disabled="loading" @click="read">

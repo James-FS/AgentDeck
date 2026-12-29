@@ -213,13 +213,13 @@ if (native) {
 </script>
 
 <template>
-  <header v-if="workspace" class="directory-heading workspace-heading">
+  <header v-if="workspace" class="directory-heading workspace-heading" data-tauri-drag-region="deep">
     <RouterLink class="toolbar-button ghost" :aria-label="ui.t.documents.back" :title="ui.t.documents.back" :to="{ name:'projects', query:{ target:workspace.id } }"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <h1 ref="workspaceHeading" tabindex="-1" :title="workspace.name">{{ workspace.name }}</h1>
-    <code :title="workspace.root">{{ workspace.root }}</code>
+    <code :title="workspace.root" data-tauri-drag-region="false">{{ workspace.root }}</code>
     <span>{{ ui.t.desktop.proof[workspace.proof] }}</span>
   </header>
-  <header v-else class="directory-heading">
+  <header v-else class="directory-heading" data-tauri-drag-region="deep">
     <h1>{{ ui.t[page] }} <small v-if="native && !loading">{{ matching.length }}</small></h1>
     <label v-if="native" class="directory-search">
       <Search :size="14" aria-hidden="true"/>
@@ -337,7 +337,8 @@ if (native) {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(280px, 55%);
+  flex: 1 1 120px;
+  max-width: 280px;
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid var(--line-strong);

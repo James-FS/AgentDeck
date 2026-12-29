@@ -434,7 +434,7 @@ if (desktop) {
 </script>
 
 <template>
-  <header class="usage-heading">
+  <header class="usage-heading" data-tauri-drag-region="deep">
     <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="previousView" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <RouterLink v-else-if="origin === 'projects' && workspace" :to="{name:'projects', query:{ workspace, tab:workspaceTab }}" class="origin" :aria-label="ui.t.documents.workspace" :title="ui.t.documents.workspace"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <h1>{{ ui.t[page] }}</h1>

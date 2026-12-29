@@ -9,7 +9,8 @@
   "app": {
     "windows": [
       {
-        "title": "AgentDeck P0", "create": false, "width": 1280, "height": 820, "center": true, "preventOverflow": true
+        "title": "AgentDeck P0", "create": false, "width": 1280, "height": 820, "center": true, "preventOverflow": true,
+        "decorations": false, "shadow": true
       }
     ],
     "security": {
@@ -22,6 +23,11 @@
           "permissions": [
             "core:event:allow-listen",
             "core:event:allow-unlisten",
+            "core:window:allow-minimize",
+            "core:window:allow-is-maximized",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize",
             "core:window:allow-close",
             "core:window:allow-destroy"
           ]

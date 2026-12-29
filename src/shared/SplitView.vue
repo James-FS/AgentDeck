@@ -49,6 +49,9 @@ function drag(e: PointerEvent) {
       @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
       @pointermove="drag" @keydown.left.prevent="resize(visible-16)" @keydown.right.prevent="resize(visible+16)"
       @keydown.home.prevent="resize(MIN_LIST)" @keydown.end.prevent="resize(max)"/>
-    <section><slot name="detail"/></section>
+    <section>
+      <div class="pane-caption" data-tauri-drag-region="deep"><span>{{ ui.t.detail }}</span></div>
+      <slot name="detail"/>
+    </section>
   </div>
 </template>

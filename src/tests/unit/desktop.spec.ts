@@ -16,6 +16,9 @@ import type { DesktopState_Serialize, OverviewSummary_Serialize, SearchHit } fro
 
 const nativeWindow = vi.hoisted(() => ({
   label: 'main',
+  isMaximized: vi.fn(async () => false),
+  minimize: vi.fn(async () => {}),
+  toggleMaximize: vi.fn(async () => {}),
   onCloseRequested: vi.fn(),
   destroy: vi.fn(async () => {}),
   close: vi.fn(async () => {}),
@@ -295,6 +298,41 @@ it('uses Ctrl+K and keyboard results to resolve managed targets through the libr
   expect(view.find('dialog').exists()).toBe(false)
   await locateTarget(router, { target_kind:'Distribution', target_route:'mcp', target_id:'link' })
   expect(router.currentRoute.value.query).toEqual({ library:'template', distribution:'link' })
+})
+
+it('routes caption actions to the main window and keeps status issues visible', async () => {
+  mockIPC(command => {
+    if (command === 'get_desktop_state') return {...state,collection_paused:true,watcher_error:null}
+    if (command === 'get_overview_summary') return summary
+    if (command === 'set_tray_language') return
+    if (command === 'list_agents') return []
+    throw Error(command)
+  }, {shouldMockEvents:true})
+  const { view, store } = await open()
+  const [minimize, maximize, close] = view.findAll('.window-actions button')
+  await minimize.trigger('click')
+  expect(nativeWindow.minimize).toHaveBeenCalledOnce()
+  await maximize.trigger('click')
+  expect(nativeWindow.toggleMaximize).toHaveBeenCalledOnce()
+  nativeWindow.isMaximized.mockResolvedValueOnce(true)
+  window.dispatchEvent(new Event('resize'))
+  await flushPromises()
+  expect(maximize.attributes('aria-label')).toBe('Restore window')
+  await close.trigger('click')
+  expect(nativeWindow.close).toHaveBeenCalledOnce()
+  expect(nativeWindow.destroy).not.toHaveBeenCalled()
+  expect(view.get('.activity-toggle').text()).toContain('Collection paused')
+  await emit('scan-progress', { task_id:1, stage:'library', progress:30, done:false, error:null })
+  await flushPromises()
+  expect(view.get('.activity-toggle').text()).toContain('Checking managed library')
+  expect(view.get('footer progress').attributes('value')).toBe('30')
+  store.state!.refresh_error = 'WatchIo'
+  await flushPromises()
+  expect(view.get('.activity-toggle [role=alert]').text()).toContain('Could not access a watched folder')
+  store.stateError = true
+  await flushPromises()
+  expect(view.get('#collection-details h2').text()).not.toContain('Collection paused')
+  expect(view.get('#collection-details h2').text()).not.toContain('Checking managed library')
 })
 
 it('refreshes on all data events and keeps the main window and draft when close is cancelled', async () => {

@@ -688,3 +688,13 @@ Windows x64，Node 24.22.3，Edge / WebView2 159，Cargo 1.100.1。工作区 `ma
 - 本机空目录在后台扫描时反复替换输入框。[补测先复现](../../work/project-ui-20261229/focus-before.log)，再将加载占位限制到首次读取，保留已呈现的登记表单、焦点和现有概览数量。独立审查员用最终打包资源复核双语输入框、选区和延迟计数，验证[刷新](../../work/project-ui-20261229/reviewer/refresh.log)与[已有行定位](../../work/project-ui-20261229/reviewer/refresh-locate.log)。
 - 用户授权登记当前仓库时，原生扫描拒绝 Claude Code 同项目同名目录联接，注册事务回滚。[相同样本的旧版失败记录](../../work/project-ui-20261229/alias-baseline.log)。修复后按项目内独立推导并校验的物理路径读取，保持客户端入口身份，未登记为托管分发。验证跨项目、异名、改指后拒绝与事务回滚。三档 WebView2 通过表单登记、刷新、同一 Skill 跨客户端身份及原联接保留检查。[独立复测 16/16](../../work/project-ui-20261229/reviewer/ntfs-results.log)。已有托管链接改指同名共享目录的组合情形只复核了代码路径。
 - 依次通过应用内退出切换试用版，核对原进程结束后启动[最终构建](../../work/project-ui-20261229/workspace/AgentDeck.exe)。沿用正式标识和数据目录，按用户确认登记本仓库。实机已打开对应项目并核对三组七项与技能计数。未更改用户客户端配置、技能目录联接或资源正文。未提交、推送或发布，P7 仍待签收。
+
+## P7-UI 窗口与采集状态 · 2026-12-29
+
+Windows x64，基线 `c33cf2a`，隔离副本 [shell-ui-20261229](../../work/shell-ui-20261229/)。回归使用合成数据，用户授权的实机启动独立执行。
+
+- `npm.cmd ci --offline`、[`npm.cmd run build`](../../work/shell-ui-20261229/third-build.log)、[`npm.cmd run test`](../../work/shell-ui-20261229/third-unit.log) 和 [`npm.cmd run test:e2e -- --workers=2`](../../work/shell-ui-20261229/third-e2e.log) 通过。类型检查、Vitest 136/136、Edge Playwright 67/67。首轮将监听警告错误提升为告警，修正后保持状态提示。品牌字号曾使 F9 超过 5 档，恢复共用标题字号后通过。明细可见性按主内容区底边复验。
+- [130 组同场景对照](../../work/shell-ui-20261229/review.html)覆盖 13 个页面和子视图、640 至 1920px、双语、明暗和普通/玻璃。改前为 WebView 内容区，不含原生标题栏。补齐合成 IPC 事件解绑后复跑两版，检查[几何及控制台记录](../../work/shell-ui-20261229/release/results.json)和[图集](../../work/shell-ui-20261229/verify-gallery.log)。实看总览、分栏、托管库、项目、采集详情和窄窗。
+- 独立审查发现 220px 详情栏的插件对比、MCP 编辑和历史标题叠入窗口按钮区。已限制标题可用宽度并收纳次要信息。另修复最大化状态读取失败时未处理的拒绝和采集读取失败后的过期提示。[窄栏复测](../../work/shell-ui-20261229/reviewer/verify-captions.log)与[异常和草稿检查](../../work/shell-ui-20261229/reviewer/verify-state.log)通过。
+- `cargo.exe fmt --check`、`cargo.exe build --offline --locked -j 5`、[`cargo.exe test --offline --locked -j 5`](../../work/shell-ui-20261229/rust-tests.log) 通过，Rust 186/186。[原生 WebView2](../../work/shell-ui-20261229/third-webview.log) 进程缩放 100%、125%、150% 各 11 页，验证采集弹层、Esc、托盘就绪和关闭取消后草稿保留。100% 另验最大化、还原与标题区双击事件。未改 Windows 全局缩放，未实测拖到屏幕边缘贴靠或最大化按钮悬停布局。
+- [试用版](../../work/shell-ui-20261229/third-release.log) 使用正式标识和目录，`--verify-install 0.1.0` 通过。链接器报告 MSVC 调试符号缺失 LNK4099。前端 83 个源文件、后端与图标等 83 个输入、15 个打包资源分别对照一致。旧版仅驻留托盘，核对路径、无窗口与 WebView 子进程后停止原托盘进程。启动[新程序](../../work/shell-ui-20261229/preview/AgentDeck.exe)并确认原本机用量总览、采集时间弹层、最小化和恢复。未发布或提交。

@@ -90,6 +90,8 @@ kbd { font: var(--small)/1.2 "Segoe UI", sans-serif; font-variant-numeric: tabul
 
 /* Application shell */
 .shell {
+  --caption-width: 139px;
+  position: relative;
   height: 100dvh;
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
@@ -112,8 +114,8 @@ nav {
   padding-inline: 6px 0;
   font-size: var(--title);
 }
-.brand strong { font-weight: 650; letter-spacing: -.035em }
-.deck-mark { flex: none; width: 24px; height: 24px; background: var(--accent); mask: url("./deck.svg") center/contain no-repeat }
+.brand strong { font-weight: 650; letter-spacing: -.025em }
+.deck-mark { flex: none; width: 22px; height: 22px; background: url("./deck.svg") center/contain no-repeat }
 .rail-toggle {
   margin-left: auto;
   display: inline-flex;
@@ -232,25 +234,115 @@ main > header, .split > section > header {
 main > header > h1, .split > section > header > h1 { margin-right: auto }
 header span { font-size: var(--small); color: var(--quiet) }
 
-footer {
-  grid-column: 1 / -1;
+/* The main canvas reaches the bottom edge. Only the rail owns the status row. */
+.shell > main { grid-column: 2; grid-row: 1 / -1 }
+.shell > nav { grid-column: 1; grid-row: 1 }
+.windowed > nav { padding-bottom: 0 }
+.activity-dock {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  padding: 4px 10px 8px;
+  border-right: 1px solid var(--line);
+  background: var(--rail);
+}
+.activity-toggle {
   display: flex;
   align-items: center;
-  gap: var(--s-4);
-  min-height: 24px;
-  padding: 2px var(--s-4);
-  border-top: 1px solid var(--line);
-  background: var(--rail);
-  font-size: var(--small);
-  flex-wrap: wrap;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  gap: 10px;
+  border-radius: var(--r-sm);
+  color: var(--quiet);
+  font-size: var(--meta);
+  text-align: left;
 }
-footer:empty { display: none }
-.status-times { margin-left: auto; display: flex; gap: var(--s-4) }
-.status-times time { color: var(--ink); margin-left: 4px }
-@media (max-width: 760px) { .status-times { display: none } }
-.status-line { display: inline-flex; align-items: center; gap: 6px; color: var(--quiet) }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--solid); flex: none }
-.status-dot.paused { background: var(--quiet) }
+.activity-toggle:hover, .activity-dock:has(:popover-open) .activity-toggle { background: var(--hover); color: var(--ink) }
+.activity-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.status-dot { width: 8px; height: 8px; margin-inline: 4px; border-radius: 50%; background: var(--solid); flex: none }
+.activity-toggle .disclosure { margin-left: auto }
+.activity-dock:has(:popover-open) .disclosure { transform: rotate(180deg) }
+.activity-dock.fault .activity-toggle { color: var(--warn); background: var(--warn-soft) }
+.activity-dock.fault .activity-label { white-space: normal; overflow-wrap: anywhere; max-height: 3em }
+#collection-details {
+  position: fixed;
+  inset: auto auto 50px 10px;
+  margin: 0;
+  width: min(320px, 100vw - 20px);
+  max-height: calc(100dvh - 70px);
+  overflow: auto;
+  background: var(--elevated);
+  color: var(--ink);
+  font-size: var(--meta);
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-popover);
+}
+#collection-details h2 { display: flex; justify-content: space-between; gap: 10px; color: var(--ink); font-size: var(--meta); font-weight: 600 }
+#collection-details h2 span { color: var(--quiet); font-weight: 400 }
+#collection-details dl { grid-template-columns: auto 1fr; padding: 10px 0 0; margin: 10px 0 0; gap: 8px }
+#collection-details dd { text-align: end; font-weight: 500 }
+#collection-details p { color: var(--warn); margin-top: 10px; overflow-wrap: anywhere }
+#collection-details progress { width: 100%; margin-top: 8px }
+@media (prefers-reduced-motion:no-preference) {
+  .activity-toggle .scanning { animation: scanning 1.3s linear infinite }
+}
+@keyframes scanning { to { transform: rotate(360deg) } }
+@media (forced-colors:active) { .status-dot { background: ButtonText } }
+.shell.compact .activity-dock:not(.fault) { padding-inline: 8px }
+.shell.compact .activity-dock:not(.fault) .activity-toggle { justify-content: center; padding-inline: 0 }
+.shell.compact .activity-dock:not(.fault) :is(.activity-label, .disclosure) { display: none }
+.shell.compact .activity-dock.fault { grid-column: 1 / -1; padding: 0 }
+.shell.compact:has(.activity-dock.fault) main { grid-row: 1 }
+@media (max-width:960px) {
+  .activity-dock:not(.fault) { padding-inline: 8px }
+  .activity-dock:not(.fault) .activity-toggle { justify-content: center; padding-inline: 0 }
+  .activity-dock:not(.fault) :is(.activity-label, .disclosure) { display: none }
+  .activity-dock.fault { grid-column: 1 / -1; padding: 0 }
+  .shell:has(.activity-dock.fault) main { grid-row: 1 }
+}
+
+/* Reserve caption space only on the outermost toolbar, including split views. */
+.pane-caption { display: none }
+.windowed main > .split > section:last-child:not(:has(> header)) > .pane-caption {
+  display: flex;
+  align-items: center;
+  padding-left: var(--gutter);
+  font-size: var(--meta);
+  color: var(--quiet);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--line);
+}
+.windowed main > header,
+.windowed main > .library-page > .library-actions,
+.windowed main > div > .subview-bar,
+.windowed main > .split > section:last-child > :is(header, .pane-caption) {
+  padding-right: calc(var(--caption-width) + 16px);
+  min-height: var(--bar-height);
+}
+.windowed main > .split > section:last-child > :is(header, .pane-caption) {
+  white-space: nowrap;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+.windowed main > .split > section:last-child > :is(header, .pane-caption) > span:not(.client-icon) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 360px) {
+  .windowed main > .split > section:last-child > header > .client-icon ~ :is(span, svg),
+  .windowed main > .split > section:last-child > header > svg + span { display: none }
+}
+@container (max-width: 280px) {
+  .windowed main > .split > section:last-child > .pane-caption span { display: none }
+}
+[data-tauri-drag-region] { user-select: none }
 
 /* Articles & shared controls */
 article {
@@ -617,15 +709,14 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
     [data-material=glass] :is(.shell, .popover) {
       background: linear-gradient(145deg, light-dark(#d6eae6, #1c3735), var(--rail) 46%, light-dark(#dbe1ee, #212638));
     }
-    [data-material=glass] .shell > nav {
+    [data-material=glass] .shell > :is(nav, .activity-dock) {
       background: light-dark(rgb(255 255 255 / 28%), rgb(15 22 27 / 30%));
       box-shadow: inset -1px 0 var(--rim);
     }
-    [data-material=glass] .shell > :is(main, footer), [data-material=glass] .pop-body {
+    [data-material=glass] .shell > main, [data-material=glass] .pop-body {
       background: var(--pane);
     }
     [data-material=glass] .split > section:last-child { background: var(--pane) }
-    [data-material=glass] .shell > footer { background: color-mix(in srgb, var(--frost) 60%, transparent) }
     [data-material=glass] :is(main > header, .split > section > header, .shell dialog) {
       background: var(--frost);
       backdrop-filter: blur(18px) saturate(135%);

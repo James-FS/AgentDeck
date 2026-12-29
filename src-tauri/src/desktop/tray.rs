@@ -1,7 +1,6 @@
 use super::*;
 use tauri::{
     WebviewWindowBuilder, WindowEvent,
-    image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -154,20 +153,9 @@ pub fn install(app: &AppHandle, paused: bool) -> tauri::Result<Items> {
         menu.append(&item)?;
         entries.push(item);
     }
-    let mut rgba = vec![0; 32 * 32 * 4];
-    for y in 2..30 {
-        for x in 2..30 {
-            let i = 4 * (32 * y + x);
-            let bar = (8..24).contains(&x) && matches!(y,8..=10|14..=16|20..=22);
-            rgba[i..i + 4].copy_from_slice(if bar {
-                &[255, 255, 255, 255]
-            } else {
-                &[44, 70, 96, 255]
-            });
-        }
-    }
+    let icon = app.default_window_icon().expect("bundled AgentDeck icon");
     TrayIconBuilder::new()
-        .icon(Image::new_owned(rgba, 32, 32))
+        .icon(icon.clone())
         .tooltip("AgentDeck")
         .menu(&menu)
         .show_menu_on_left_click(false)

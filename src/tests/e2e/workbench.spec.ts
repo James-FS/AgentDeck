@@ -28,16 +28,18 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
     }))
     Object.assign(window, {
       isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label }, currentWebview: { label } },
         transformCallback: () => 1,
         invoke: async (command: string, args: { id: string; query: { kind: string; dimension: string }; bindingId: string }) => {
           if (command.startsWith('plugin:event|')) return 1
           switch (command) {
+            case 'plugin:window|is_maximized': return false
             case 'set_tray_language': return
             case 'get_desktop_state': return {
               collection_paused: false, tray_ready: true, watcher_sources: [instance.root],
-              app_data_dir: 'D:\\sample\\data', last_scan_at: null, last_usage_refresh_at: null,
+              app_data_dir: 'D:\\sample\\data', last_scan_at: 1798272000000, last_usage_refresh_at: 1798272060000,
             }
             case 'list_agents': return [instance]
             case 'list_projects': return [project]
@@ -119,6 +121,16 @@ for (const scale of [1, 1.25, 1.5]) {
         await page.goto('/#/' + path)
         await expect(page.locator(selector).first()).toBeVisible()
         await expect(page.locator('[role=alert]')).toHaveCount(0)
+        const chrome = page.locator('.window-actions')
+        await expect(chrome.locator('button')).toHaveCount(3)
+        await expect(page.locator('.activity-toggle')).toBeInViewport({ratio:1})
+        expect(await chrome.evaluate(controls => {
+          const area = controls.getBoundingClientRect()
+          return [...document.querySelectorAll('main :is(h1,button,input,summary,select,a)')].filter(item => {
+            const r = item.getBoundingClientRect()
+            return r.width && r.bottom > 0 && r.top < area.bottom && r.right > area.left
+          }).map(item => item.tagName)
+        }), path).toEqual([])
         const dimensions = await page.evaluate(() => {
           const root = document.documentElement
           const panes = [...document.querySelectorAll<HTMLElement>(
@@ -141,6 +153,7 @@ for (const scale of [1, 1.25, 1.5]) {
       await desktop(tray, 'zh', 'light', 'popover')
       await tray.goto('/#/overview')
       await expect(tray.locator('.pop-kpi')).toBeVisible()
+      await expect(tray.locator('.window-actions, .activity-dock')).toHaveCount(0)
       await expect(tray.locator('.pop-actions')).toBeInViewport({ ratio: 1 })
       await tray.screenshot({ path: info.outputPath('popover.png') })
       expect(errors).toEqual([])
@@ -149,6 +162,30 @@ for (const scale of [1, 1.25, 1.5]) {
     }
   })
 }
+
+test('sidebar status shows both timestamps on demand without resizing content', async ({page}) => {
+  await desktop(page, 'en', 'dark')
+  await page.goto('/#/overview')
+  const toggle = page.locator('.activity-toggle')
+  const details = page.locator('#collection-details')
+  await expect(toggle).toHaveText('Collecting')
+  await expect(details).toBeHidden()
+  for (const width of [1280,800]) {
+    await page.setViewportSize({width,height:600})
+    const canvas = await page.locator('main').boundingBox()
+    expect(canvas!.height).toBe(600)
+    await toggle.press('Enter')
+    await expect(details).toBeInViewport({ratio:1})
+    await expect(details.locator('time')).toHaveCount(2)
+    expect(await page.locator('main').boundingBox()).toEqual(canvas)
+    await page.keyboard.press('Escape')
+    await expect(details).toBeHidden()
+    await expect(toggle).toBeFocused()
+    await toggle.click()
+    await page.locator('.overview-header h1').click()
+    await expect(details).toBeHidden()
+  }
+})
 
 test('command menu restores focus and the keyboard can move across resource rows', async ({ page }) => {
   await desktop(page, 'en', 'light')
@@ -184,7 +221,7 @@ for (const scale of [1, 1.25, 1.5]) {
       await expect(rows).toHaveCount(7)
       for (const material of ['plain','glass']) {
         await page.evaluate(value => { document.documentElement.dataset.material = value }, material)
-        const limit = await page.locator('footer').evaluate(el => el.getBoundingClientRect().top)
+        const limit = await page.locator('main').evaluate(el => el.getBoundingClientRect().bottom)
         expect(await rows.nth(2).evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(limit)
         await expect(rows.nth(2)).toBeInViewport({ratio:1})
       }
@@ -382,7 +419,7 @@ test('short windows jump between trend and details and expose metric explanation
   await expect(row.locator('th')).toBeInViewport({ratio:1})
   const rect = await row.evaluate(el => el.getBoundingClientRect())
   expect(rect.top).toBeGreaterThanOrEqual(await page.locator('main > header').evaluate(el => el.getBoundingClientRect().bottom))
-  expect(rect.bottom).toBeLessThanOrEqual(await page.locator('footer').evaluate(el => el.getBoundingClientRect().top))
+  expect(rect.bottom).toBeLessThanOrEqual(await page.locator('main').evaluate(el => el.getBoundingClientRect().bottom))
   await row.locator('a').focus()
   await expect(row.locator('a')).toBeInViewport({ratio:1})
   await expect(row.locator('th')).toBeInViewport({ratio:1})
@@ -502,6 +539,23 @@ test('Skills keeps collection actions in the list and only previews the selected
   await add.click()
   await menu.getByRole('button',{name:'Import from folder'}).click()
   await expect(page.locator('.library-filters details[open] form').first()).toBeVisible()
+})
+
+test('narrow split captions keep comparison, editor and history labels clear of window controls', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.setViewportSize({width:800,height:600})
+  for (const route of ['plugins', 'mcp', 'history']) {
+    await page.goto('/#/' + route)
+    if (route === 'plugins') await page.locator('.resource-tools button').first().click()
+    if (route === 'mcp') await page.locator('.resource-tools button.primary').click()
+    const heading = page.locator('.split > section:last-child > header')
+    await expect(heading).toBeVisible()
+    await page.locator('.divider').press('End')
+    await expect(page.locator('.split > section').last()).toHaveCSS('width','220px')
+    const start = await page.locator('.window-actions').evaluate(el => el.getBoundingClientRect().left)
+    const end = await heading.evaluate(el => Math.max(...[...el.children].map(child => child.getBoundingClientRect().right)))
+    expect(end).toBeLessThanOrEqual(start)
+  }
 })
 
 test('resource inventory separates evidence, configuration, transport and runtime state', async ({ page }) => {

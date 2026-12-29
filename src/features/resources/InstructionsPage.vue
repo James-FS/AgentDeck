@@ -11,7 +11,7 @@ const view = ref<'instructions' | 'templates'>('instructions')
 </script>
 
 <template>
-  <header>
+  <header data-tauri-drag-region="deep">
     <h1>{{ ui.t.instructions }}</h1>
     <div v-if="native" class="segmented main-switch">
       <button :aria-pressed="view === 'instructions'" @click="view = 'instructions'">{{ ui.t.instructions }}</button>

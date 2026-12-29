@@ -35,6 +35,7 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
         transformCallback: () => 1,
         invoke: async (command: string, args: Record<string, unknown>) => {
           switch (command) {
+            case 'plugin:window|is_maximized': return false
             case 'list_projects': return [{ id: 'project:demo', root: 'D:\\isolated\\Workspace', name: 'Workspace', proof: 'Registered' }]
             case 'list_agents': return [instance]
             case 'list_sessions': return [summary]

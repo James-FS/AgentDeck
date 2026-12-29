@@ -148,7 +148,7 @@ if (desktop) {
   </template>
   <SplitView v-else>
     <template #list>
-      <header>
+      <header data-tauri-drag-region="deep">
         <h1>{{ ui.t[page] }}</h1>
         <button class="action ghost list-refresh" :disabled="restoring" @click="load(offset)"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
@@ -180,7 +180,9 @@ if (desktop) {
       </div>
     </template>
     <template #detail>
-      <header><FileClock :size="16" aria-hidden="true"/>{{ ui.t.historyDetails }}</header>
+      <header data-tauri-drag-region="deep" :title="ui.t.historyDetails">
+        <FileClock :size="16" aria-hidden="true"/><span>{{ ui.t.historyDetails }}</span>
+      </header>
       <p v-if="restored" class="p-4" role="status">{{ ui.t.historyRestored(restored) }}</p>
       <p v-if="!selected && !loading && !listError" class="empty-state history-empty"><History :size="20" aria-hidden="true"/>{{ operations.length ? ui.t.layout.noSelection : ui.t.layout.noHistory }}</p>
       <article v-if="selected" class="resource-detail">
