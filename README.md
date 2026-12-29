@@ -4,7 +4,7 @@
 
 <h1 align="center">AgentDeck</h1>
 
-<p align="center"><strong>在 Windows 上管理 AI 编程客户端的 Skills、Plugins 和 MCP，按项目追踪 Token 用量。</strong></p>
+<p align="center"><strong>在 Windows 上管理 AI 编程客户端的 Skills、Plugins 和 MCP，实时监控 Token 用量，按项目分析性能。</strong></p>
 
 <p align="center">
   <a href="https://github.com/James-FS/AgentDeck/releases">下载桌面版</a> ·
@@ -18,7 +18,7 @@
   <img alt="AgentDeck 总览，展示今日 Token、七天用量趋势、各模型占比、订阅额度和需要处理的资源" src="docs/screenshots/overview.png" width="100%">
 </picture>
 
-> 截图来自 `main` 分支，使用合成数据。[v0.1.0 预发行版](docs/releases/v0.1.0.md) 的界面较早。要体验项目工作空间、Skill 正文搜索、新标题栏和侧栏采集面板，请[从源码构建](docs/desktop-development.md#windows-构建)。
+> 截图来自 `main` 分支，使用合成数据。项目工作空间、Skill 正文搜索、新版窗口布局、Codex 任务计时、实时监控和统一托盘面板均在 [v0.1.0 预发行版](docs/releases/v0.1.0.md) 之后加入。要体验图中的功能，请[从源码构建](docs/desktop-development.md#windows-构建)。
 
 ## 快速开始
 
@@ -36,6 +36,8 @@
 3. **查看用量。** 在「总览」选择一天，点击「查看当天会话」追踪用量来源。使用 Kimi Code、Gemini CLI 或 OpenCode 时，先[手动导入本地用量](docs/refactor/p7-user-guide.md#手动导入其他客户端)。
 
 ## 能做什么
+
+[资源管理](#查找和对比同名-skill) · [项目工作空间](#按项目整理指令文档和资源) · [用量分析](#从用量峰值查到具体会话) · [性能指标](#性能指标) · [实时监控](#实时监控) · [统一托盘面板](#统一托盘面板)
 
 ### 查找和对比同名 Skill
 
@@ -71,6 +73,54 @@
 - **订阅额度**按实例显示来源、采集时间和重置窗口。没有可靠数据时显示未知，不根据 Token 用量推算余额。
 
 [查看统计口径与会话明细](docs/refactor/p7-user-guide.md#用量额度与后台采集) · [配置额度来源](docs/refactor/p7-user-guide.md#清理与额度)
+
+### 性能指标
+
+在「用量分析」的「用量明细」中切换到「性能指标」。按首 Token 延迟排序，可以找出等待首次响应最久的时段。按平均耗时排序，再点「查看会话」，可以追踪哪些任务耗时较长。
+
+![性能指标按日列出完整轮次、首 Token 延迟、平均耗时和整轮吞吐量，行末可查看会话](docs/screenshots/performance.png)
+
+| 视图 | 如何读数 |
+| --- | --- |
+| 任务轮次 | 一轮 Codex 任务可能包含多次请求。首 Token 延迟和耗时按轮取平均，整轮吞吐量用完整轮次的总输出除以总耗时，包含工具执行和等待时间。 |
+| 单次请求 | 有生成区间时显示实测速度，只有请求总耗时时显示估算速度。缺少请求计时的记录会标为不可用。 |
+
+**历史数据会自动补录。** 升级后首次采集会从仍在本机的 Codex 日志中匹配已完成的轮次，无需清空索引。按日期、项目或模型筛选后，只有完整落在同一分组且累计输出核对一致的轮次才参与性能统计。[了解样本范围与补录条件](docs/refactor/p7-user-guide.md#读懂统计与采集范围)
+
+### 实时监控
+
+在「使用统计 → 实时监控」切换 **1 分钟、5 分钟、15 分钟、1 小时**，查看 Token 总量或输出量。悬停在柱子上查看该时段的读数，点击下方的会话名称可打开详情。
+
+![实时监控的输出视图，展示近 60 秒输出均速、最近完整轮次和三个近期会话的活动状态](docs/screenshots/monitor.png)
+
+同一时刻，两种速率可能不同，因为统计范围不同。
+
+- **近 60 秒输出均速**反映所有会话最近的输出量。图中一分钟记录了 1,840 个输出 Token，平均为 **30.67 Token/秒**。切换图表时段不会改变这个窗口。
+- **整轮吞吐量**反映最近一次完整任务的执行效率。图中「Docs Portal」这一轮输出 752 个 Token，耗时 28 秒，平均为 **26.86 Token/秒**。
+
+监控只读取本机用量记录，不发起额外的模型请求。有些客户端在请求结束时才写入日志，图表可能集中跳升，无法据此判断模型逐 Token 的瞬时速度。没有输出样本时显示横线。
+
+### 统一托盘面板
+
+左键点击 Windows 系统托盘中的 AgentDeck 图标，就能在屏幕右下角查看今日用量、近 60 秒输出趋势和订阅额度。点击用量数字、趋势图或额度名称，可分别进入用量分析、实时监控和额度详情。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tray-panel-dark.png">
+    <img src="docs/screenshots/tray-panel.png" width="380" alt="置顶后的统一托盘面板，集中展示今日 Token、请求数、输出趋势、计时和订阅额度">
+  </picture>
+</p>
+
+临时查看时，点击其他窗口即可收起。想在编程时持续查看，点面板上的**图钉**，或从「实时监控 → 置顶监控」打开同一个面板。置顶后可拖动顶部，也可点折叠按钮切换成一行迷你条。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tray-mini-dark.png">
+    <img src="docs/screenshots/tray-mini.png" width="380" alt="迷你条显示近 60 秒输出均速、今日 Token 和首个可用额度窗口的周期及已用比例">
+  </picture>
+</p>
+
+在「设置 → 外观 → 快捷面板」调节背景不透明度或开启自动收起。开启后，鼠标移开 3 秒会收成迷你条，移回即可展开。[查看面板操作说明](docs/refactor/p7-user-guide.md#实时监控与桌面悬浮窗)
 
 ## 支持哪些客户端
 
