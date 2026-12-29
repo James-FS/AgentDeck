@@ -1,4 +1,6 @@
 pub mod compare;
+pub mod documents;
+pub mod instruction_templates;
 pub mod inventory;
 pub mod mcp_write;
 pub mod search;
@@ -24,6 +26,8 @@ pub enum IndexError {
     StaleSkill,
     RestrictedPreview,
     InvalidSkillSearch,
+    DocumentChanged,
+    DocumentAlreadyBound,
     #[expect(
         dead_code,
         reason = "Retained in the published IPC error contract after all three adapters were connected"

@@ -19,6 +19,16 @@ const observer = new ResizeObserver(([entry]) => { available.value = entry.conte
 onMounted(() => observer.observe(root.value!))
 onUnmounted(() => observer.disconnect())
 
+function moveFocus(event: KeyboardEvent) {
+  const row = event.target
+  if (!(row instanceof HTMLButtonElement) || !row.matches('.resource')) return
+  const rows = [...root.value!.querySelectorAll<HTMLButtonElement>(':scope > section:first-child > button.resource:enabled')]
+  const index = rows.indexOf(row)
+  const next = event.key === 'ArrowDown' ? index + 1 : index - 1
+  event.preventDefault()
+  if (next >= 0 && next < rows.length) rows[next].focus()
+}
+
 function resize(next: number) {
   width.value = clamp(next)
   localStorage.setItem('ui.listWidth', String(width.value))
@@ -33,7 +43,7 @@ function drag(e: PointerEvent) {
 <template>
   <div ref="root" class="split"
     :style="{gridTemplateColumns: `${visible}px ${DIVIDER}px minmax(${DETAIL_MIN}px,1fr)`}">
-    <section><slot name="list"/></section>
+    <section @keydown.down="moveFocus" @keydown.up="moveFocus"><slot name="list"/></section>
     <div class="divider" role="separator" tabindex="0" aria-orientation="vertical"
       :aria-label="ui.t.resize" :aria-valuemin="MIN_LIST" :aria-valuemax="max" :aria-valuenow="visible"
       @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"

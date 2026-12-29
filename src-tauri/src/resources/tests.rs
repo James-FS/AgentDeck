@@ -377,7 +377,7 @@ fn v1_snapshot_is_read_before_explicit_reindex_and_preferences_follow_the_file()
         .unwrap();
     db.execute_batch("COMMIT").unwrap();
     preference(&db, &legacy_id, true, true).unwrap();
-    db.execute_batch("DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries")
+    db.execute_batch("DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries")
         .unwrap();
     drop(db);
     let mut db = crate::storage::open(&path).unwrap();
@@ -685,7 +685,7 @@ fn registration_preserves_client_identity_on_ambiguous_roots() {
     let version: i32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 9);
+    assert_eq!(version, 11);
     let canonical = root.canonicalize().unwrap();
     let root_text = canonical.to_str().unwrap();
     let mut ids = HashSet::new();
@@ -847,6 +847,76 @@ fn defaults_and_environment_roots_are_client_specific() {
             );
         }
     }
+}
+
+#[test]
+fn manifestless_claude_install_does_not_block_inventory_or_usage() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let claude = home.join(".claude");
+    let optional = claude.join("plugins/cache/local/optional/1");
+    let regular = claude.join("plugins/cache/local/regular/1");
+    let manifest = regular.join(".claude-plugin/plugin.json");
+    fs::create_dir_all(&optional).unwrap();
+    fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    fs::write(&manifest, r#"{"name":"regular"}"#).unwrap();
+    let receipts = claude.join("plugins/installed_plugins.json");
+    let receipt_contents = serde_json::json!({
+        "version":2, "plugins":{
+            "optional@local":[{"scope":"user","installPath":optional}],
+            "regular@local":[{"scope":"user","installPath":regular}]
+        }
+    })
+    .to_string();
+    fs::write(&receipts, &receipt_contents).unwrap();
+    let session = claude.join("projects/fixture/session.jsonl");
+    fs::create_dir_all(session.parent().unwrap()).unwrap();
+    let usage = r#"{"type":"assistant","sessionId":"s","requestId":"r","timestamp":1000,"message":{"model":"fixture","usage":{"input_tokens":2,"output_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}"#;
+    fs::write(&session, format!("{usage}\n")).unwrap();
+
+    let mut db = crate::storage::open(&temp.path().join("index.db")).unwrap();
+    let clients = rescan(&mut db, home.clone(), None, None, ScanMode::Refresh).unwrap();
+    assert_eq!(clients.len(), 1);
+    assert_eq!(clients[0].client, Client::ClaudeCode);
+    let plugins = inventory::list(
+        &db,
+        inventory::Query {
+            kind: Some(ResourceKind::Plugin),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let plugins = serde_json::to_value(plugins).unwrap();
+    assert_eq!(plugins["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        plugins["items"][0]["definition"]["Plugin"]["name"],
+        "regular"
+    );
+    assert_eq!(
+        crate::usage::collect::refresh(&mut db, false)
+            .unwrap()
+            .inserted,
+        1
+    );
+    assert_eq!(
+        db.query_row("SELECT output_total FROM usage_records", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        7
+    );
+    assert_eq!(fs::read_to_string(receipts).unwrap(), receipt_contents);
+    assert_eq!(fs::read_to_string(session).unwrap(), format!("{usage}\n"));
+
+    let invalid = optional.join(".claude-plugin/plugin.json");
+    fs::create_dir_all(invalid.parent().unwrap()).unwrap();
+    fs::write(invalid, "malformed").unwrap();
+    assert!(matches!(
+        rescan(&mut db, home, None, None, ScanMode::Refresh),
+        Err(Failure {
+            kind: IndexError::InvalidConfig,
+            ..
+        })
+    ));
 }
 
 #[test]

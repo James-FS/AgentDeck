@@ -52,7 +52,8 @@ pub(crate) struct Receipt {
     pub version: Option<String>,
 }
 
-pub(crate) fn user_receipts(agent: &Agent) -> Result<Vec<Receipt>, IndexError> {
+/// Returns the user installations with a manifest that can anchor inventory and native actions.
+pub(crate) fn user_manifest_receipts(agent: &Agent) -> Result<Vec<Receipt>, IndexError> {
     let root = Path::new(&agent.root).canonicalize()?;
     let index = root.join("plugins/installed_plugins.json");
     if !index.try_exists()? {
@@ -76,6 +77,12 @@ pub(crate) fn user_receipts(agent: &Agent) -> Result<Vec<Receipt>, IndexError> {
                 return Err(IndexError::InvalidRoot);
             }
             let manifest = package.join(".claude-plugin/plugin.json");
+            match manifest.symlink_metadata() {
+                Ok(_) => (),
+                // Claude Code allows installations without a manifest.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            }
             if !manifest.canonicalize()?.starts_with(&package) {
                 return Err(IndexError::InvalidRoot);
             }
@@ -139,7 +146,7 @@ pub(crate) fn local_markets(agent: &Agent) -> Result<Vec<LocalMarket>, IndexErro
 pub(crate) fn installed_plugins(agent: &Agent) -> Result<Vec<Entry>, IndexError> {
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
-    for receipt in user_receipts(agent)? {
+    for receipt in user_manifest_receipts(agent)? {
         let manifest = receipt.manifest;
         if !seen.insert(manifest.clone()) {
             continue;

@@ -127,7 +127,7 @@ pub(super) fn read_skill_file_bounded(
     })
 }
 #[cfg(windows)]
-fn file_id(file: &fs::File) -> std::io::Result<String> {
+pub(crate) fn file_id(file: &fs::File) -> std::io::Result<String> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
@@ -153,13 +153,14 @@ fn file_id(file: &fs::File) -> std::io::Result<String> {
 }
 
 #[cfg(unix)]
-fn file_id(file: &fs::File) -> std::io::Result<String> {
+pub(crate) fn file_id(file: &fs::File) -> std::io::Result<String> {
     use std::os::unix::fs::MetadataExt;
     let info = file.metadata()?;
     Ok(format!("skill:{}:{}", info.dev(), info.ino()))
 }
 
 use crate::resources::inventory::{Entry, Project};
+pub(crate) mod instructions;
 
 // Only direct, physical child directories in the documented cache/profile layout.
 fn children(root: &Path, path: &Path) -> Result<Vec<PathBuf>, IndexError> {

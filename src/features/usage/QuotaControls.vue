@@ -64,7 +64,7 @@ watch([() => state.quota, () => state.usage], () => { if (!quotaBusy.value) void
 </script>
 
 <template>
-    <section id="quota" :aria-label="t.quota" class="quota">
+    <section id="quota" tabindex="-1" :aria-label="t.quota" class="quota">
       <h2>{{ t.quota }}</h2>
       <div class="controls">
         <label>{{ t.quotaAgent }}
@@ -98,7 +98,14 @@ watch([() => state.quota, () => state.usage], () => { if (!quotaBusy.value) void
 </template>
 
 <style scoped>
-.quota { border-top:1px solid var(--line); padding:12px 0; }
-.controls { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
-button { border:1px solid var(--line); border-radius:4px; padding:4px 8px; }
+.quota { border-top: 1px solid var(--line); padding: var(--s-4) 0 }
+.quota h2 { margin: 0 0 var(--s-3); font-size: var(--body); font-weight: 600; color: var(--ink) }
+.controls { display: flex; gap: var(--s-2); align-items: end; flex-wrap: wrap; margin-bottom: var(--s-2) }
+.controls label { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
+.controls label { min-width: 0; max-width: 100% }
+.controls select { height: 30px; min-width: min(180px,100%); max-width: 100%; text-overflow: ellipsis }
+.quota p { margin: 6px 0; font-size: var(--meta) }
+.quota ul { list-style: none; padding: 0; margin: var(--s-2) 0 0; border-top: 1px solid var(--line) }
+.quota li { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); font-size: var(--small); font-variant-numeric: tabular-nums; color: var(--ink) }
+.quota button[aria-pressed=true] { background: var(--active); border-color: var(--active-line); color: var(--accent) }
 </style>

@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
+mod project_documents;
+pub(crate) use project_documents::DocumentSelectionState;
+use project_documents::*;
 
 #[derive(Deserialize, Type)]
 struct Request {
@@ -58,6 +61,8 @@ pub fn bindings() -> Builder<tauri::Wry> {
             get_trend_models,
             list_sessions,
             get_session,
+            list_session_performance,
+            get_recent_performance,
             clear_usage_range,
             get_quota,
             set_quota_authorization,
@@ -114,6 +119,25 @@ pub fn bindings() -> Builder<tauri::Wry> {
             register_agent,
             register_project,
             list_projects,
+            list_project_documents,
+            count_project_documents,
+            choose_project_documents,
+            confirm_project_documents,
+            relocate_project_document,
+            update_project_document,
+            unbind_project_document,
+            read_project_document,
+            read_document_recovery,
+            preview_document_change,
+            save_project_document,
+            list_instruction_templates,
+            get_instruction_template,
+            save_instruction_template,
+            compose_instruction_templates,
+            unlink_document_templates,
+            preview_agent_profile,
+            inspect_instructions,
+            read_instruction,
             list_inventory,
             get_inventory_entry,
             list_resources,
@@ -305,6 +329,43 @@ async fn list_projects(app: tauri::AppHandle) -> Result<Vec<inventory::Project>,
 }
 
 #[tauri::command]
+async fn preview_agent_profile(
+    app: tauri::AppHandle,
+    project_id: String,
+    instance_id: String,
+    requirements: Vec<inventory::ProfileRequirement>,
+    template: Option<inventory::ProfileTemplateRequirement>,
+) -> Result<inventory::ConfigurationProfile, Failure> {
+    inventory::preview_profile(
+        &index(&app)?,
+        &project_id,
+        &instance_id,
+        requirements,
+        template,
+    )
+    .map_err(|error| error.at("preview_agent_profile"))
+}
+
+use crate::agents::instructions;
+
+#[tauri::command]
+async fn inspect_instructions(
+    app: tauri::AppHandle,
+    query: instructions::InstructionQuery,
+) -> Result<instructions::InstructionScan, Failure> {
+    instructions::scan(&index(&app)?, &query).map_err(|error| error.at("inspect_instructions"))
+}
+
+#[tauri::command]
+async fn read_instruction(
+    app: tauri::AppHandle,
+    query: instructions::InstructionQuery,
+    id: String,
+) -> Result<resources::documents::DocumentText, Failure> {
+    instructions::read(&index(&app)?, &query, &id).map_err(|error| error.at("read_instruction"))
+}
+
+#[tauri::command]
 async fn compare_resources(
     app: tauri::AppHandle,
     left_id: String,
@@ -454,7 +515,8 @@ async fn inspect_import(path: PathBuf) -> Result<library::LocalImport, LibraryEr
 fn choose_directory(window: tauri::Window) -> Result<Option<String>, Failure> {
     #[cfg(windows)]
     {
-        pick_directory(window)
+        pick_paths(window, Picker::Directory)
+            .map(|mut paths| paths.pop())
             .map_err(|e| IndexError::ReadFailed.at(format!("IFileOpenDialog {}", e.code())))
     }
     #[cfg(not(windows))]
@@ -465,12 +527,20 @@ fn choose_directory(window: tauri::Window) -> Result<Option<String>, Failure> {
 }
 
 #[cfg(windows)]
-fn pick_directory(window: tauri::Window) -> windows::core::Result<Option<String>> {
+#[derive(Clone, Copy)]
+enum Picker {
+    Directory,
+    Markdown { multiple: bool },
+}
+
+#[cfg(windows)]
+fn pick_paths(window: tauri::Window, picker: Picker) -> windows::core::Result<Vec<String>> {
     use windows::Win32::{
         Foundation::ERROR_CANCELLED,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
         UI::Shell::{
-            FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+            Common::COMDLG_FILTERSPEC, FOS_ALLOWMULTISELECT, FOS_DONTADDTORECENT,
+            FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
             FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
         },
     };
@@ -482,23 +552,42 @@ fn pick_directory(window: tauri::Window) -> windows::core::Result<Option<String>
     unsafe {
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetOptions(
-            dialog.GetOptions()?
-                | FOS_PICKFOLDERS
-                | FOS_FORCEFILESYSTEM
-                | FOS_PATHMUSTEXIST
-                | FOS_DONTADDTORECENT,
-        )?;
+        let options =
+            dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT;
+        match picker {
+            Picker::Directory => dialog.SetOptions(options | FOS_PICKFOLDERS)?,
+            Picker::Markdown { multiple } => {
+                dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: windows::core::w!("Markdown"),
+                    pszSpec: windows::core::w!("*.md;*.markdown"),
+                }])?;
+                let options = options | FOS_FILEMUSTEXIST;
+                dialog.SetOptions(if multiple {
+                    options | FOS_ALLOWMULTISELECT
+                } else {
+                    options
+                })?;
+            }
+        }
         if let Err(e) = dialog.Show(Some(owner)) {
             if e.code() == ERROR_CANCELLED.to_hresult() {
-                return Ok(None);
+                return Ok(Vec::new());
             }
             return Err(e);
         }
-        let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let value = path.to_string();
-        CoTaskMemFree(Some(path.0.cast()));
-        Ok(Some(value?))
+        let file_path = |item: windows::Win32::UI::Shell::IShellItem| {
+            let path = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let value = path.to_string();
+            CoTaskMemFree(Some(path.0.cast()));
+            value.map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG))
+        };
+        if matches!(picker, Picker::Directory) {
+            return Ok(vec![file_path(dialog.GetResult()?)?]);
+        }
+        let results = dialog.GetResults()?;
+        (0..results.GetCount()?)
+            .map(|index| file_path(results.GetItemAt(index)?))
+            .collect()
     }
 }
 
@@ -879,6 +968,23 @@ async fn get_session(
 ) -> Result<Option<UsageGroup>, UsageError> {
     let db = open_index(&app).map_err(|_| UsageError::Database)?;
     usage::session(&db, session_id)
+}
+#[tauri::command]
+async fn list_session_performance(
+    app: tauri::AppHandle,
+    session_id: String,
+    query: Option<UsageQuery>,
+    offset: u32,
+) -> Result<usage::SessionPerformance, UsageError> {
+    let db = open_index(&app).map_err(|_| UsageError::Database)?;
+    usage::session_performance(&db, session_id, query, offset)
+}
+#[tauri::command]
+async fn get_recent_performance(
+    app: tauri::AppHandle,
+) -> Result<Option<usage::RecentPerformance>, UsageError> {
+    let db = open_index(&app).map_err(|_| UsageError::Database)?;
+    usage::recent_codex_performance(&db)
 }
 #[tauri::command]
 async fn clear_usage_range(app: tauri::AppHandle, scope: ClearScope) -> Result<(), UsageError> {

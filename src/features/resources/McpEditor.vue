@@ -119,10 +119,12 @@ async function save(config: Meta, edit: Edit) {
 
 <template>
   <article>
-    <h1>{{ ui.t.mcpEdit }}</h1>
-    <p>{{ target }}</p>
+    <div class="heading-line">
+      <h1>{{ ui.t.mcpEdit }}</h1>
+      <button class="ghost" :disabled="busy" @click="emit('close')">{{ ui.t.compareResourceBack }}</button>
+    </div>
+    <code>{{ target }}</code>
     <p>{{ ui.t.mcpEditorPrivacy }}</p>
-    <button :disabled="busy" @click="emit('close')">{{ ui.t.compareResourceBack }}</button>
     <p v-if="busy" role="status">{{ ui.t.mcpWorking }}</p>
     <p v-if="error" role="alert">{{ operationError(ui.t, error) }}</p>
     <p v-if="validationFailed" role="alert">{{ ui.t.mcpCheckFailed }}</p>
@@ -133,7 +135,7 @@ async function save(config: Meta, edit: Edit) {
           <select v-model="mode" :aria-label="ui.t.mcpEditMode"><option value="raw">{{ ui.t.mcpRaw }}</option><option value="field">{{ ui.t.mcpField }}</option></select>
         </label>
         <template v-if="mode === 'raw'">
-          <label class="editor">{{ ui.t.mcpRawContents }} · {{ meta.format.toUpperCase() }}
+          <label class="source">{{ ui.t.mcpRawContents }} · {{ meta.format.toUpperCase() }}
             <textarea v-model="raw" :aria-label="ui.t.mcpRawContents" rows="10" autocomplete="off" spellcheck="false"/>
           </label>
           <button :disabled="!raw.trim()" @click="validate(meta)">{{ ui.t.mcpCheck }}</button>
@@ -152,7 +154,7 @@ async function save(config: Meta, edit: Edit) {
           <p v-if="field === 'Args'">{{ ui.t.mcpArrayHelp }}</p>
           <p v-if="field === 'Env' || field === 'Headers'">{{ ui.t.mcpMapHelp }}</p>
         </template>
-        <button :disabled="mode === 'raw' && issues?.length !== 0" @click="review">{{ ui.t.skillReviewSave }}</button>
+        <button class="primary" :disabled="mode === 'raw' && issues?.length !== 0" @click="review">{{ ui.t.skillReviewSave }}</button>
       </fieldset>
       <template v-if="mode === 'raw' && issues">
         <p v-if="!issues.length" role="status">{{ ui.t.mcpCheckPassed }}</p>
@@ -166,7 +168,7 @@ async function save(config: Meta, edit: Edit) {
       </template>
       <template v-if="pending">
         <p>{{ ui.t.mcpSaveImpact }}</p>
-        <button @click="save(meta, pending)">{{ ui.t.skillConfirmSave }}</button>
+        <button class="primary" @click="save(meta, pending)">{{ ui.t.skillConfirmSave }}</button>
         <button @click="pending = undefined">{{ ui.t.cancel }}</button>
       </template>
     </template>
@@ -174,7 +176,14 @@ async function save(config: Meta, edit: Edit) {
 </template>
 
 <style scoped>
-button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
-.editor { display: grid; gap: 8px; margin-block: 8px; }
-textarea { width: 100%; padding: 8px; border: 1px solid var(--line); background: var(--surface); font-family: monospace; }
+.heading-line { justify-content: space-between; margin-bottom: 8px }
+h1 { margin: 0; font-size: var(--title) }
+p, li { margin-block: 8px; font-size: var(--meta) }
+code { font: var(--small)/1.5 Consolas, monospace; user-select: all }
+.editor { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s-3); margin-block: var(--s-4); padding-block: var(--s-4); border-block: 1px solid var(--line); min-width: 0 }
+.editor :is(.source, p) { flex-basis: 100% }
+.editor :is(label, select) { min-width: 0; max-width: 100% }
+.editor label:has(input[type=checkbox]) { display: flex; align-items: center; min-height: 30px }
+.editor label { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
+textarea { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: var(--meta)/1.5 Consolas, monospace }
 </style>

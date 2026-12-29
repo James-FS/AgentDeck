@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Layers, LayoutDashboard, Blocks, Plug, Monitor, Folder, ChartColumn,
-  MessagesSquare, History, Settings, BookOpen, Search, PanelLeft, Activity } from 'lucide-vue-next'
+import { Search, PanelLeft } from 'lucide-vue-next'
+import { groups } from './navigation'
+import { localTime } from '../shared/display'
 import { commands, events, type Failure } from '../generated/bindings'
 import { savedText, usePreferences } from './preferences'
 import { useDesktop } from './desktop'
@@ -16,16 +17,10 @@ const desktop = useDesktop()
 const router = useRouter()
 const current = isTauri() ? getCurrentWindow() : null
 const popover = current?.label === 'popover'
-const groups = [
-  { label: null, links: [['overview', LayoutDashboard]] },
-  { label: 'resources', links: [['skills', BookOpen], ['plugins', Blocks], ['mcp', Plug]] },
-  { label: 'agents', links: [['clients', Monitor], ['projects', Folder]] },
-  { label: 'usage', links: [['analytics', ChartColumn], ['sessions', MessagesSquare]] },
-  { label: null, links: [['history', History], ['settings', Settings]] },
-] as const
-
 const searching = ref(false)
+const content = ref<HTMLElement>()
 const searchButton = ref<HTMLButtonElement>()
+let searchOrigin: Element | null
 const eventError = ref(false)
 const rail = savedText('ui.rail', 'wide')
 const startupError = ref<Failure>()
@@ -41,18 +36,29 @@ function subscribe(pending: Promise<() => void>) {
     eventError.value = true
   })
 }
+function openSearch() {
+  searchOrigin = document.activeElement
+  searching.value = true
+}
 function shortcut(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    searching.value = true
+    if (!searching.value) openSearch()
   }
 }
-function closeSearch() {
+async function closeSearch() {
   searching.value = false
-  searchButton.value?.focus()
+  await nextTick()
+  if (searchOrigin instanceof HTMLElement && searchOrigin.isConnected && searchOrigin !== document.body) searchOrigin.focus()
+  else searchButton.value!.focus()
 }
 
 if (current && !popover) {
+  unlisteners.push(router.beforeEach((_to, from) => {
+    if (from.name === 'skills' || from.name === 'plugins' || from.name === 'mcp') {
+      return desktop.confirmClose(ui.t.layout.leave)
+    }
+  }))
   let pending = Promise.resolve()
   watch([() => ui.language, () => ui.locale], ([, language]) => {
     pending = pending.then(async () => {
@@ -120,13 +126,14 @@ onUnmounted(() => {
 <template>
   <Popover v-if="popover" />
   <div v-else class="shell" :class="{ compact: rail === 'compact' }">
-    <nav>
-      <div class="brand flex items-center gap-2"><Layers :size="20" aria-hidden="true"/><strong>AgentDeck</strong>
+    <button class="skip-main" @click="content!.focus()">{{ ui.t.layout.skip }}</button>
+    <nav :aria-label="ui.t.layout.navigation">
+      <div class="brand"><span class="deck-mark" aria-hidden="true"/><strong translate="no">AgentDeck</strong>
         <button class="rail-toggle" :title="rail === 'wide' ? ui.t.layout.collapse : ui.t.layout.expand"
           :aria-label="rail === 'wide' ? ui.t.layout.collapse : ui.t.layout.expand"
-          @click="rail = rail === 'wide' ? 'compact' : 'wide'"><PanelLeft :size="16"/></button></div>
-      <button ref="searchButton" class="desktop-search" :title="ui.t.layout.search + ' (Ctrl+K)'" :aria-label="ui.t.desktop.globalSearch" @click="searching = true">
-        <Search :size="16" aria-hidden="true"/><span>{{ ui.t.desktop.globalSearch }}</span><kbd>Ctrl+K</kbd>
+          @click="rail = rail === 'wide' ? 'compact' : 'wide'"><PanelLeft :size="16" aria-hidden="true"/></button></div>
+      <button ref="searchButton" class="desktop-search" :title="ui.t.layout.search + ' (Ctrl+K)'" :aria-label="ui.t.desktop.globalSearch + ' Ctrl+K'" aria-keyshortcuts="Control+k" @click="openSearch">
+        <Search :size="16" aria-hidden="true"/><span>{{ ui.t.desktop.globalSearch }}</span> <kbd>Ctrl+K</kbd>
       </button>
       <section v-for="group in groups" :key="group.links[0][0]">
         <h2 v-if="group.label">{{ ui.t[group.label] }}</h2>
@@ -136,7 +143,7 @@ onUnmounted(() => {
         </RouterLink>
       </section>
     </nav>
-    <main :key="$route.path"><RouterView/></main>
+    <main ref="content" tabindex="-1" :key="$route.path"><RouterView/></main>
     <footer class="flex items-center gap-4">
       <span v-if="startupError" role="alert">{{ ui.t[startupError.kind] }} · {{ startupError.context }}</span>
       <span v-if="eventError" role="alert">{{ ui.t.desktop.errors.Event }}</span>
@@ -149,17 +156,31 @@ onUnmounted(() => {
       <span v-else-if="desktop.stateError" role="alert">{{ ui.t.desktop.errors.Event }}</span>
       <span v-else-if="desktop.state?.refresh_error" role="alert">{{ ui.t.desktop.errors[desktop.state.refresh_error] }}</span>
       <span v-else-if="desktop.state?.watcher_error" role="status">{{ ui.t.desktop.errors[desktop.state.watcher_error] }}</span>
-      <span v-else-if="current && desktop.state" class="status-line"><Activity :size="14"/>{{ ui.t.layout.activity }} · {{ desktop.state.collection_paused ? ui.t.desktop.paused : ui.t.desktop.running }}</span>
+      <span v-else-if="current && desktop.state" class="status-line"><i class="status-dot" :class="{ paused: desktop.state.collection_paused }" aria-hidden="true"/>{{ ui.t.layout.activity }} · {{ desktop.state.collection_paused ? ui.t.desktop.paused : ui.t.desktop.running }}</span>
+      <div v-if="desktop.state && !desktop.stateError" class="status-times">
+        <span v-if="desktop.state.last_scan_at !== null">{{ ui.t.desktop.lastScan }}
+          <time>{{ localTime(desktop.state.last_scan_at, ui.locale) }}</time>
+        </span>
+        <span v-if="desktop.state.last_usage_refresh_at !== null">{{ ui.t.desktop.lastUsage }}
+          <time>{{ localTime(desktop.state.last_usage_refresh_at, ui.locale) }}</time>
+        </span>
+      </div>
     </footer>
     <GlobalSearch v-if="searching" @close="closeSearch"/>
   </div>
 </template>
 
 <style scoped>
-.desktop-search { display:flex; align-items:center; gap:.45rem; margin:.25rem .5rem; }
-.desktop-search kbd { margin-inline-start:auto; font-size:var(--small); }
-@media (max-width:630px) {
-  .desktop-search { justify-content:center; margin-inline:0; }
-  .desktop-search kbd { display:none; }
+.skip-main {
+  position: fixed;
+  left: 8px;
+  top: 8px;
+  z-index: 10;
+  background: var(--surface);
+  padding: 6px 12px;
+  border-radius: var(--r-sm);
+  transform: translateY(-160%);
 }
+.skip-main:focus-visible { transform: none }
+main:focus-visible { outline-offset: -2px }
 </style>

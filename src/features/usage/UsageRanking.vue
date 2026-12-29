@@ -58,7 +58,7 @@ const entries = computed(() => {
         <strong>{{ primary }}</strong><small>{{ secondary }}</small>
       </RouterLink>
       <button v-if="dimension === 'Model'" :aria-label="words.showTrend + ' · ' + label(row)" :title="words.showTrend"
-        @click="$emit('trend',row)"><ChartNoAxesCombined :size="15"/></button>
+        @click="$emit('trend',row)"><ChartNoAxesCombined :size="14" aria-hidden="true"/></button>
     </div>
   </section>
 </template>
@@ -73,9 +73,9 @@ const entries = computed(() => {
 .ranking a { flex:1; min-width:0; display:grid; grid-template-columns:minmax(100px,1.3fr) 3fr minmax(110px,auto) 76px; align-items:center; gap:12px; color:var(--ink); padding-block:6px; font-size:var(--meta) }
 .ranking span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .ranking strong,.ranking a small { text-align:right; white-space:nowrap; font-weight:600 }
-.ranking a small { color:var(--accent) }
+.ranking a small { color:var(--quiet); font-weight:500 }
 .ranking a div { background:var(--hover); border-radius:4px }
-.ranking i { display:block; min-width:2px; height:7px; border-radius:4px; background:var(--agent-color,var(--solid)) }
+.ranking i { display:block; min-width:2px; height:5px; border-radius:4px; background:var(--agent-color,var(--solid)) }
 .empty-state { padding-block:18px }
 @container(max-width:720px) {
   .ranking a { grid-template-columns:minmax(90px,1.4fr) 1fr auto 70px; gap:6px }

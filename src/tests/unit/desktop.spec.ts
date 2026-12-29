@@ -71,7 +71,7 @@ async function open(page = 'overview') {
       {path:'/settings', name:'settings', component:Settings},
       {path:'/clients', name:'clients', component:Agents, props:{page:'clients'}},
       {path:'/projects', name:'projects', component:Agents, props:{page:'projects'}},
-      ...['skills', 'mcp', 'plugins', 'analytics', 'sessions', 'history'].map(name => ({path:'/' + name, name, component:empty})),
+      ...['skills', 'mcp', 'plugins', 'instructions', 'analytics', 'sessions', 'history'].map(name => ({path:'/' + name, name, component:empty})),
     ],
   })
   await router.push({name:page})

@@ -6,6 +6,9 @@ node_modules/
 **/*.tsbuildinfo
 **/.tsbuildinfo
 work/
+# Local Windows permission backups and junctions to .agents/skills/
+/.acl-recovery/
+/.claude/skills/
 coverage/
 src/test-results/
 /src-tauri/verify-ui.stdout.txt

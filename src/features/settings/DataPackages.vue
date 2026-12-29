@@ -109,14 +109,16 @@ async function confirmImport() {
 </script>
 
 <template>
-  <section class="setting" aria-labelledby="data-package-heading">
+  <section class="setting packages" aria-labelledby="data-package-heading">
     <h2 id="data-package-heading">{{ ui.t.desktop.packages }}</h2>
     <p>{{ t.scope }}</p>
-    <p>{{ t.trust }}</p>
+    <p class="package-trust">{{ t.trust }}</p>
     <div>
       <h3>{{ t.exportTitle }}</h3>
-      <button type="button" :disabled="!!busy" @click="exportPackage(true)">{{ t.export }}</button>
-      <button type="button" :disabled="!!busy" @click="exportPackage(false)">{{ t.exportPreferences }}</button>
+      <div class="package-actions">
+        <button type="button" :disabled="!!busy" @click="exportPackage(true)">{{ t.export }}</button>
+        <button type="button" :disabled="!!busy" @click="exportPackage(false)">{{ t.exportPreferences }}</button>
+      </div>
       <p v-if="busy === 'export'" role="status">{{ t.working }}</p>
       <p v-if="exportError" role="alert">{{ errorText(exportError) }}</p>
       <template v-if="exported">
@@ -152,3 +154,16 @@ async function confirmImport() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.packages > div { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; padding-top: 6px }
+.packages > div > * { max-width: 100% }
+.package-actions, label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+label { font-size: var(--meta); color: var(--quiet) }
+input[type=file] { max-width: 100%; min-width: 0 }
+input::file-selector-button { margin-right: 8px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: var(--ink); background: var(--surface); cursor: pointer }
+input::file-selector-button:hover { background: var(--hover) }
+.package-trust { color: var(--ink) }
+dl { width: 100%; margin: 0; padding: 12px 0 }
+dd { text-align: right }
+</style>

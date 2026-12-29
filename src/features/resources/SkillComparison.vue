@@ -74,36 +74,42 @@ function showLineEndings(text: string) {
 
 <template>
   <article>
-    <h1>{{ title }} · {{ ui.t.compareCopies }}</h1>
-    <button @click="emit('close')">{{ publicVersions ? ui.t.compareResourceBack : ui.t.compareBack }}</button>
+    <div class="heading-line">
+      <h1>{{ title }} · {{ ui.t.compareCopies }}</h1>
+      <button class="ghost" @click="emit('close')">{{ publicVersions ? ui.t.compareResourceBack : ui.t.compareBack }}</button>
+    </div>
     <p v-if="kind === 'Mcp'">{{ ui.t.compareMcpPrivacy }}</p>
     <p v-if="copyError" role="alert">{{ ui.t[copyError.kind] }} · {{ copyError.context }}</p>
     <p v-else-if="!loading && copies.length < 2">{{ ui.t.compareNeedCopies }}</p>
     <template v-if="copies.length >= 2">
-      <label class="compare-side">
-        {{ ui.t.compareLeft }}
-        <select v-model="leftKey" :aria-label="ui.t.compareLeft">
-          <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
-        </select>
-      </label>
-      <label class="compare-side">
-        {{ ui.t.compareRight }}
-        <select v-model="rightKey" :aria-label="ui.t.compareRight">
-          <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
-        </select>
-      </label>
-      <button :disabled="busy || sameResource" @click="compare">{{ ui.t.compareRun }}</button>
+      <div class="compare-pair">
+        <div>
+          <label class="compare-side">
+            {{ ui.t.compareLeft }}
+            <select v-model="leftKey" :aria-label="ui.t.compareLeft">
+              <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
+            </select>
+          </label>
+          <section v-if="left" :aria-label="ui.t.compareLeft">
+            <p>{{ left.path }}</p>
+            <button @click="emit('details', left.key)">{{ ui.t.compareOpenLeft }}</button>
+          </section>
+        </div>
+        <div>
+          <label class="compare-side">
+            {{ ui.t.compareRight }}
+            <select v-model="rightKey" :aria-label="ui.t.compareRight">
+              <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
+            </select>
+          </label>
+          <section v-if="right" :aria-label="ui.t.compareRight">
+            <p>{{ right.path }}</p>
+            <button @click="emit('details', right.key)">{{ ui.t.compareOpenRight }}</button>
+          </section>
+        </div>
+      </div>
+      <button class="primary" :disabled="busy || sameResource" @click="compare">{{ ui.t.compareRun }}</button>
       <p v-if="sameResource" role="status">{{ ui.t.compareSame }}</p>
-      <section v-if="left" :aria-label="ui.t.compareLeft">
-        <h2>{{ ui.t.compareLeft }}</h2>
-        <p>{{ left.path }}</p>
-        <button @click="emit('details', left.key)">{{ ui.t.compareOpenLeft }}</button>
-      </section>
-      <section v-if="right" :aria-label="ui.t.compareRight">
-        <h2>{{ ui.t.compareRight }}</h2>
-        <p>{{ right.path }}</p>
-        <button @click="emit('details', right.key)">{{ ui.t.compareOpenRight }}</button>
-      </section>
     </template>
     <p v-if="loading || busy" role="status">{{ ui.t.compareLoading }}</p>
     <div v-if="error" role="alert">
@@ -126,11 +132,11 @@ function showLineEndings(text: string) {
       <div v-for="span in difference.changes" :key="span.left_line + ':' + span.right_line">
         <template v-if="span.removed">
           <h3>{{ ui.t.compareRemoved }} · {{ ui.t.compareLine(span.left_line) }}</h3>
-          <pre>{{ showLineEndings(span.removed) }}</pre>
+          <pre class="removed">{{ showLineEndings(span.removed) }}</pre>
         </template>
         <template v-if="span.added">
           <h3>{{ ui.t.compareAdded }} · {{ ui.t.compareLine(span.right_line) }}</h3>
-          <pre>{{ showLineEndings(span.added) }}</pre>
+          <pre class="added">{{ showLineEndings(span.added) }}</pre>
         </template>
       </div>
     </section>
@@ -138,8 +144,18 @@ function showLineEndings(text: string) {
 </template>
 
 <style scoped>
-article { overflow-wrap: anywhere; }
-button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
-.compare-side { display: grid; gap: 4px; margin-block: 12px; }
-.compare-side select { max-width: 100%; }
+.heading-line { justify-content: space-between }
+h1 { margin: 0; font-size: var(--title) }
+h2 { margin: 0 0 8px }
+h3 { margin-top: var(--s-3); font-size: var(--small); color: var(--quiet) }
+p { margin: 8px 0; font-size: var(--meta) }
+.compare-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(244px, 100%), 1fr)); gap: var(--s-4); margin: var(--s-4) 0 }
+.compare-side { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
+.compare-side select { min-width: 0; max-width: 100%; text-overflow: ellipsis }
+.compare-pair section p, dd { font: var(--small)/1.55 Consolas, monospace; user-select: all }
+article > section { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line) }
+dl { margin-block: var(--s-3); grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) }
+pre { font: var(--meta)/1.55 Consolas, monospace; border-inline-start: 2px solid; white-space: pre-wrap; overflow-wrap: anywhere }
+.removed { background: var(--danger-soft); border-color: var(--danger) }
+.added { background: var(--active); border-color: var(--accent) }
 </style>

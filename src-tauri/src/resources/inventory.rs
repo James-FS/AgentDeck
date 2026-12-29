@@ -560,5 +560,161 @@ pub fn detail(db: &Connection, id: &str) -> Result<InventoryDetail, IndexError> 
     })
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Type)]
+pub enum ProfileState {
+    Satisfied,
+    WouldChange,
+    Conflict,
+    Unsupported,
+}
+
+#[derive(Deserialize, Type)]
+pub struct ProfileRequirement {
+    pub binding_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Type)]
+pub struct ProfileImpact {
+    pub binding_id: String,
+    pub name: String,
+    pub path: String,
+    pub global: bool,
+    pub state: ProfileState,
+}
+
+#[derive(Deserialize, Type)]
+pub struct ProfileTemplateRequirement {
+    pub document_id: String,
+    pub template_ids: Vec<String>,
+}
+
+#[derive(Serialize, Type)]
+pub struct ConfigurationProfile {
+    pub resources: Vec<ProfileImpact>,
+    pub template: Option<ProfileImpact>,
+}
+
+pub fn preview_profile(
+    db: &Connection,
+    project_id: &str,
+    instance_id: &str,
+    requirements: Vec<ProfileRequirement>,
+    templates: Option<ProfileTemplateRequirement>,
+) -> Result<ConfigurationProfile, IndexError> {
+    let tx = db.unchecked_transaction()?;
+    let project = super::documents::project(&tx, project_id)?;
+    let agent = super::agents(&tx)?
+        .into_iter()
+        .find(|agent| agent.id == instance_id)
+        .ok_or(IndexError::NotFound)?;
+    if (requirements.is_empty() && templates.is_none()) || requirements.len() > 50 {
+        return Err(IndexError::InvalidConfig);
+    }
+    let mut entries = Vec::new();
+    let mut ids = std::collections::HashSet::new();
+    for requirement in requirements {
+        if !ids.insert(requirement.binding_id.clone()) {
+            return Err(IndexError::InvalidConfig);
+        }
+        let row = detail(&tx, &requirement.binding_id)?.entry;
+        if row.instance_id != agent.id
+            || matches!(&row.scope, LocalScope::Project(scope) if scope.id != project.id)
+        {
+            return Err(IndexError::InvalidRoot);
+        }
+        let global = row.scope == LocalScope::User;
+        let desired = if requirement.enabled {
+            ConfigState::Enabled
+        } else {
+            ConfigState::Disabled
+        };
+        let state = if row.status != FileStatus::Normal || row.state == ConfigState::Unknown || row.scope == LocalScope::Unknown {
+            ProfileState::Conflict
+        } else if row.state == desired {
+            ProfileState::Satisfied
+        } else if row.kind == ResourceKind::Skill && global
+            && agent.client == Client::Codex && row.owner_binding.is_none()
+            && tx.query_row("SELECT EXISTS(SELECT 1 FROM bindings WHERE id=? OR (skill=? AND agent=? AND data->>'target'=?))",
+                params![row.binding_id, row.resource_id, row.instance_id, row.target], |row| row.get::<_, bool>(0))?
+        {
+            ProfileState::WouldChange
+        } else {
+            ProfileState::Unsupported
+        };
+        let name = match row.definition {
+            Definition::Skill { name }
+            | Definition::Plugin { name }
+            | Definition::Catalog { name, .. } => name,
+            Definition::Mcp { key, .. } => key.0,
+        };
+        entries.push(ProfileImpact {
+            binding_id: row.binding_id,
+            name,
+            path: row.target,
+            global,
+            state,
+        });
+    }
+    let template = if let Some(requirement) = templates {
+        use super::instruction_templates::{self, TemplateTrackingState};
+        let target = super::documents::bound_target(&tx, project_id, &requirement.document_id)?;
+        let versions = requirement
+            .template_ids
+            .into_iter()
+            .map(|id| {
+                let summary = instruction_templates::get(&tx, &id)?.summary;
+                Ok((
+                    instruction_templates::TemplateVersion {
+                        id,
+                        version: summary.version,
+                    },
+                    summary.title,
+                ))
+            })
+            .collect::<Result<Vec<_>, IndexError>>()?;
+        if versions.is_empty() || versions.len() > 16 {
+            return Err(IndexError::InvalidConfig);
+        }
+        let (versions, names): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+        let state = match super::documents::read(&tx, project_id, &requirement.document_id) {
+            Ok(document) if !document.editable => ProfileState::Unsupported,
+            Ok(document) => match document.template_tracking {
+                Some(tracking)
+                    if tracking.state == TemplateTrackingState::Current
+                        && tracking.parts == versions =>
+                {
+                    ProfileState::Satisfied
+                }
+                Some(tracking)
+                    if matches!(
+                        tracking.state,
+                        TemplateTrackingState::TargetChanged | TemplateTrackingState::MergeRequired
+                    ) =>
+                {
+                    ProfileState::Conflict
+                }
+                _ => ProfileState::WouldChange,
+            },
+            Err(IndexError::Database) => return Err(IndexError::Database),
+            Err(_) => ProfileState::Conflict,
+        };
+        Some(ProfileImpact {
+            binding_id: requirement.document_id,
+            name: names.join(" · "),
+            path: target,
+            global: false,
+            state,
+        })
+    } else {
+        None
+    };
+    tx.commit()?;
+    Ok(ConfigurationProfile {
+        resources: entries,
+        template,
+    })
+}
+
 #[cfg(test)]
 mod tests;

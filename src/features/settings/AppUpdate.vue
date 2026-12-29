@@ -50,8 +50,10 @@ async function run(action: 'check' | 'preview' | 'confirm') {
 <template>
   <section class="setting" aria-labelledby="app-update-heading">
     <h2 id="app-update-heading">{{ ui.t.desktop.updaters }}</h2>
-    <p v-if="version">{{ ui.t.version }} {{ version }}</p>
-    <button type="button" :disabled="busy" @click="run('check')">{{ t.check }}</button>
+    <div class="version-check">
+      <p v-if="version">{{ ui.t.version }} {{ version }}</p>
+      <button type="button" :disabled="busy" @click="run('check')">{{ t.check }}</button>
+    </div>
     <p v-if="busy" role="status">{{ t.working }}</p>
     <p v-if="error" role="alert">{{ errorText }}</p>
     <div v-if="staged" role="status">
@@ -88,3 +90,9 @@ async function run(action: 'check' | 'preview' | 'confirm') {
     <p v-else-if="checked?.Current" role="status">{{ t.current }}</p>
   </section>
 </template>
+
+<style scoped>
+.version-check { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; width: 100% }
+dl { margin: 12px 0; padding-block: 12px }
+code { user-select: all }
+</style>

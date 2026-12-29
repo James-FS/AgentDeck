@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
 import SkillPreview from './SkillPreview.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
@@ -7,7 +8,7 @@ import { commands, type Agent, type Detail_Serialize, type Filter_Deserialize,
   type Group, type SkillBodyExcerpt, type Failure, type Client, type Binding, type Error_Serialize, type LibraryError } from '../../generated/bindings'
 import { savedText, usePreferences } from '../../app/preferences'
 import { libraryError, operationError } from '../../app/translations'
-import { Archive, BookOpen, FileText, GitCompare, Pencil, Plus, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
+import { Archive, ArrowLeft, ChevronDown, FileText, GitCompare, Pencil, Plus, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
 import { instanceLabel, shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import { protectDraft, useDesktop } from '../../app/desktop'
@@ -60,6 +61,7 @@ const client = ref<Client>('Codex')
 const root = ref('')
 const error = ref<Failure>()
 const busy = ref(false)
+const scanMenu = ref<HTMLDetailsElement>()
 const addTask = ref<'copy'|'create'>()
 const savedView = savedText('skills.view')
 const skillViews = ['Plugin', 'Project', 'Library'] as const
@@ -366,7 +368,7 @@ void discover('open')
 
 <template>
   <div v-if="skillInventory" class="flex h-full min-h-0 flex-col">
-    <div class="p-2"><button class="toolbar-button" @click="leaveInventory">{{ ui.t.skillSnapshot }}</button></div>
+    <div class="subview-bar"><button class="ghost toolbar-button" @click="leaveInventory"><ArrowLeft :size="14" aria-hidden="true"/>{{ ui.t.skillSnapshot }}</button></div>
     <div class="min-h-0 flex-1">
       <Library v-if="skillInventory === 'Library'" :agents="agents" @registered="agents = $event" :target="props.library" :add-task="addTask" :distribution="props.distribution"/>
       <Inventory v-else :key="skillInventory" page="skills" :skill-origin="skillInventory" :binding="props.binding" :project="props.project"/>
@@ -374,22 +376,39 @@ void discover('open')
   </div>
   <SplitView v-else>
     <template #list>
-      <header><h1>{{ ui.t.skills }}</h1><button class="maintenance-link" :disabled="busy || dirty" @click="discover('rebuild')">{{ busy ? t.busy : t.rebuild }}</button></header>
+      <header class="list-head">
+        <h1>{{ ui.t.skills }}</h1>
+        <button class="ghost compact-tool" :title="ui.t.libraryUi.title" :disabled="busy || dirty" @click="skillInventory = 'Library'">
+          <Archive :size="14" aria-hidden="true"/>{{ ui.t.libraryUi.title }}
+        </button>
+        <fieldset class="scan-actions" :disabled="busy || dirty">
+          <button class="ghost list-refresh" :aria-label="t.refresh" :title="t.refresh" @click="discover('refresh')">
+            <RefreshCw :size="14" aria-hidden="true"/><span class="sr-only">{{ t.refresh }}</span>
+          </button>
+          <details ref="scanMenu" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
+            <summary :aria-label="t.rebuild" :title="t.rebuild"><ChevronDown :size="14" aria-hidden="true"/></summary>
+            <div class="add-menu">
+              <button @click="scanMenu!.open = false; discover('rebuild')">{{ t.rebuild }}</button>
+            </div>
+          </details>
+        </fieldset>
+      </header>
       <fieldset class="filters" :disabled="busy || dirty">
-        <label class="flex items-center gap-2"><Search :size="14" aria-hidden="true"/>
-          <input v-model="filter.keyword" :placeholder="bodyMode ? t.bodyMode : ui.t.search" :aria-label="bodyMode ? t.bodyMode : ui.t.search"
-            @keyup.enter="submitBodySearch">
-          <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="clearSearch"><X :size="14"/></button>
-        </label>
-        <div class="skill-tools">
-          <button :aria-pressed="bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''"><FileText :size="14" aria-hidden="true"/>{{ t.bodyMode }}</button>
-          <button v-if="bodyMode" :disabled="!canSearchBody" @click="submitBodySearch">{{ t.bodySubmit }}</button>
+        <div class="search-row">
+          <label class="search-box"><Search :size="14" aria-hidden="true"/>
+            <input v-model="filter.keyword" :placeholder="bodyMode ? t.bodyMode : ui.t.search" :aria-label="bodyMode ? t.bodyMode : ui.t.search"
+              @keyup.enter="submitBodySearch">
+            <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="clearSearch"><X :size="14"/></button>
+          </label>
+          <button class="mode-toggle" :aria-pressed="bodyMode" :title="t.bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''">
+            <FileText :size="14" aria-hidden="true"/><span>{{ t.bodyMode }}</span>
+          </button>
         </div>
-        <div class="skill-tools">
-          <button @click="skillInventory = 'Library'"><Archive :size="14"/>{{ ui.t.libraryUi.title }}</button>
-          <button @click="discover('refresh')"><RefreshCw :size="14"/>{{ t.refresh }}</button>
+        <div v-if="bodyMode" class="body-submit-row">
+          <small class="body-hint-inline">{{ t.bodyHint }}</small>
+          <button class="primary compact-submit" :disabled="!canSearchBody" @click="submitBodySearch">{{ t.bodySubmit }}</button>
         </div>
-        <div class="skill-tools skill-selects">
+        <div class="filter-pair">
           <select v-model="filter.instance" :aria-label="t.instances">
             <option :value="null">{{ t.instances }}</option>
             <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }} · {{ a.root }}</option>
@@ -399,80 +418,117 @@ void discover('open')
             <option v-for="s in (['User','Custom','Builtin'] as const)" :key="s" :value="s">{{ t[s] }}</option>
           </select>
         </div>
-        <div class="skill-tools">
-          <button :aria-pressed="filter.favorite" @click="filter.favorite = !filter.favorite"><Star :size="14"/>{{ t.favorite }}</button>
-          <button :aria-pressed="filter.authored" @click="filter.authored = !filter.authored"><Tag :size="14"/>{{ t.authored }}</button>
+        <div class="filter-bar">
+          <button :aria-pressed="filter.favorite" @click="filter.favorite = !filter.favorite"><Star :size="14" aria-hidden="true"/><span>{{ t.favorite }}</span></button>
+          <button :aria-pressed="filter.authored" @click="filter.authored = !filter.authored"><Tag :size="14" aria-hidden="true"/><span>{{ t.authored }}</span></button>
+          <details class="skill-extra">
+            <summary>{{ ui.t.layout.menu }}</summary>
+            <div class="grid gap-2">
+              <div class="filter-pair">
+                <button @click="skillInventory = 'Plugin'">{{ ui.t.pluginSkills }}</button>
+                <button @click="skillInventory = 'Project'">{{ ui.t.projectSkills }}</button>
+              </div>
+              <form class="flex flex-wrap gap-2" @submit.prevent="discover('register')">
+                <select v-model="client" class="w-full" :aria-label="ui.t.registrationClient">
+                  <option v-for="option in clients" :key="option" :value="option">{{ ui.t[`client${option}`] }}</option>
+                </select>
+                <label class="min-w-0 flex-1"><input v-model.trim="root" required
+                  :aria-label="ui.t.registrationRoot" :placeholder="ui.t.registrationRoot"></label>
+                <ChooseDirectory @selected="root = $event"/>
+                <button type="submit">{{ t.register }}</button>
+              </form>
+            </div>
+          </details>
         </div>
-        <details class="skill-extra">
-          <summary>{{ ui.t.layout.filters }} · {{ t.register }}</summary>
-          <div class="grid gap-2">
-            <button @click="skillInventory = 'Plugin'">{{ ui.t.pluginSkills }}</button>
-            <button @click="skillInventory = 'Project'">{{ ui.t.projectSkills }}</button>
-            <form class="flex flex-wrap gap-2" @submit.prevent="discover('register')">
-              <select v-model="client" class="w-full" :aria-label="ui.t.registrationClient">
-                <option v-for="option in clients" :key="option" :value="option">{{ ui.t[`client${option}`] }}</option>
-              </select>
-              <label class="min-w-0 flex-1"><input v-model.trim="root" required
-                :aria-label="ui.t.registrationRoot" :placeholder="ui.t.registrationRoot"></label>
-              <ChooseDirectory @selected="root = $event"/>
-              <button type="submit">{{ t.register }}</button>
-            </form>
-
-          </div>
-        </details>
       </fieldset>
+      <p v-if="busy" role="status" class="p-3">{{ t.busy }}</p>
       <p v-if="error" role="alert" class="p-4">{{ ui.t[error.kind] }} · {{ error.context }}</p>
-      <div v-else-if="bodyMode" class="p-3 text-sm" role="status">
+      <div v-else-if="bodyMode" class="body-status" role="status">
         <p v-if="bodyLoading">{{ t.bodyLoading }}</p>
         <template v-else-if="bodyStatus">
           <p><strong>{{ bodyKeyword }}</strong> · {{ t.bodyStatus(bodyStatus.checked, bodyStatus.skipped) }}</p>
           <p v-if="!groups.length">{{ t.bodyEmpty }}</p>
         </template>
-        <p v-else>{{ t.bodyHint }}</p>
       </div>
-      <p v-else-if="!busy && !groups.length" class="p-4">{{ ui.t.empty }}</p>
+      <div v-else-if="!busy && !groups.length" class="empty-list">
+        <p>{{ ui.t.empty }}</p>
+      </div>
       <button v-for="g in groups" :key="g.ids[0]" class="resource catalog-row" :disabled="busy"
         :aria-pressed="!!selected && g.ids.includes(selected)" @click="select(g.ids[0])">
-        <BookOpen :size="16" aria-hidden="true"/><strong :title="g.name">{{ g.name }}</strong><span :title="g.description">{{ g.description }}</span>
-        <small class="flex items-center gap-1">
-          <span v-if="g.status !== 'Normal' || g.ids.length > 1">{{ t[g.status] }} · {{ g.ids.length }}</span>
-          <ClientIcon v-for="client in g.clients" :key="client" :client="client" :label="ui.t[`client${client}`]"/>
+        <strong :title="g.name">{{ g.name }}</strong>
+        <span :title="g.description">{{ g.description }}</span>
+        <small class="row-meta">
+          <span v-if="g.status !== 'Normal'" class="status-flag" :title="t[g.status]">{{ t[g.status] }}</span>
+          <span v-if="g.ids.length > 1" class="copy-count" :title="t.copies">{{ g.ids.length }}</span>
+          <ClientIcon v-for="c in g.clients" :key="c" :client="c" :label="ui.t[`client${c}`]"/>
         </small>
         <span v-if="g.excerpt" class="body-excerpt">{{ g.excerpt.before }}<mark>{{ g.excerpt.matched }}</mark>{{ g.excerpt.after }}</span>
       </button>
-      <button v-if="filter.offset" :disabled="busy || bodyLoading" @click="load(filter.offset - 50)">{{ t.back }}</button>
-      <button v-if="next !== null" :disabled="busy" @click="load(next)">{{ bodyMode ? t.bodyNext : t.more }}</button>
+      <div v-if="filter.offset || next !== null" class="pager">
+        <button v-if="filter.offset" :disabled="busy || bodyLoading" @click="load(filter.offset - 50)">{{ t.back }}</button>
+        <button v-if="next !== null" :disabled="busy" @click="load(next)">{{ bodyMode ? t.bodyNext : t.more }}</button>
+      </div>
     </template>
     <template #detail>
       <header class="detail-title">
-        <span class="detail-label"><FileText :size="16" aria-hidden="true"/>{{ ui.t.detail }}</span>
-        <details v-if="!busy && !dirty && !editing" class="add-skill">
-          <summary><Plus :size="14"/>{{ ui.t.layout.add }}</summary>
-          <div>
+        <span class="detail-label">{{ current ? t.snapshot : ui.t.detail }}</span>
+        <details v-if="!busy && !dirty && !editing" class="add-skill" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
+          <summary><Plus :size="14" aria-hidden="true"/>{{ ui.t.layout.add }}</summary>
+          <div class="add-menu">
             <button @click="addResource('create')">{{ ui.t.libraryUi.create }}</button>
             <button @click="addResource('copy')">{{ ui.t.layout.folder }}</button>
           </div>
         </details>
       </header>
-      <p v-if="nativeSuccess" class="p-4" role="status">{{ ui.t.libraryUi.success }}</p>
-      <p v-if="writeSuccess" class="p-4" role="status">{{ ui.t[writeSuccess.kind](writeSuccess.id) }}</p>
+      <p v-if="nativeSuccess" class="notice ok" role="status">{{ ui.t.libraryUi.success }}</p>
+      <p v-if="writeSuccess" class="notice ok" role="status">{{ ui.t[writeSuccess.kind](writeSuccess.id) }}</p>
       <SkillComparison v-if="current && comparing" :title="current.summary.name"
         :initial-key="current.summary.id" :loading="compareBusy" :copy-error="copyError"
         :copies="comparisonCopies"
         @close="closeComparison" @details="select"/>
       <article v-else-if="current" class="resource-detail">
-        <small class="snapshot">{{ t.snapshot }}</small>
-        <h1 class="mt-2">{{ current.summary.name }}</h1>
-        <p>{{ current.summary.description }}</p>
-        <div class="heading-line resource-tools">
-          <button class="primary" v-if="!builtin && current.summary.version !== null && !editing" :disabled="busy || !!pendingToggle || !!pendingNative"
-            @click="startEdit"><Pencil :size="14" aria-hidden="true"/>{{ ui.t.skillEdit }}</button>
-          <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openComparison"><GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}</button>
-          <div class="flex gap-2">
-            <button v-for="k in (['favorite','authored'] as const)" :key="k" :disabled="busy || editing || !!pendingToggle || !!pendingNative"
-              :aria-pressed="current.summary[k]" @click="toggle(k)"><component :is="k === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ t[k] }}</button>
+        <div class="detail-hero">
+          <h1>{{ current.summary.name }}</h1>
+          <p v-if="current.summary.description" class="detail-desc">{{ current.summary.description }}</p>
+          <div class="resource-tools">
+            <button class="primary" v-if="!builtin && current.summary.version !== null && !editing" :disabled="busy || !!pendingToggle || !!pendingNative"
+              @click="startEdit"><Pencil :size="14" aria-hidden="true"/>{{ ui.t.skillEdit }}</button>
+            <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openComparison"><GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}</button>
+            <div class="pref-group">
+              <button v-for="k in (['favorite','authored'] as const)" :key="k" :disabled="busy || editing || !!pendingToggle || !!pendingNative"
+                :aria-pressed="current.summary[k]" @click="toggle(k)"><component :is="k === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ t[k] }}</button>
+            </div>
           </div>
         </div>
+        <template v-for="group in groups" :key="group.ids[0]">
+          <div v-if="group.ids.length > 1 && group.ids.includes(current.summary.id)" class="copy-switcher">
+            <small>{{ t.copies }}</small>
+            <div class="segmented">
+              <button v-for="(id, i) in group.ids" :key="id" :aria-pressed="id === selected" :disabled="busy" @click="select(id)">{{ i + 1 }}</button>
+            </div>
+          </div>
+        </template>
+        <p v-if="writeError" role="alert" class="notice err">{{ operationError(ui.t, writeError) }}</p>
+        <p v-if="nativeError" role="alert" class="notice err">{{ libraryError(ui.t, nativeError) }}</p>
+        <p v-if="builtin" class="notice info">{{ ui.t.skillBuiltinReadOnly }}</p>
+        <section v-if="editing" class="editor">
+          <p>{{ ui.t.skillDraftHelp }}</p>
+          <label class="editor-field">
+            <span>{{ ui.t.skillDraft }}</span>
+            <textarea v-model="draft" rows="10" :disabled="busy || confirmSave"/>
+          </label>
+          <template v-if="confirmSave">
+            <p>{{ ui.t.skillSaveImpact }}</p><code>{{ current.summary.path }}</code>
+            <div class="heading-line">
+              <button class="primary" :disabled="busy" @click="saveDraft(current.summary)">{{ ui.t.skillConfirmSave }}</button>
+              <button :disabled="busy" @click="confirmSave = false">{{ ui.t.cancel }}</button>
+            </div>
+          </template>
+          <div v-else class="heading-line">
+            <button class="primary" :disabled="busy || !draft.trim()" @click="confirmSave = true">{{ ui.t.skillReviewSave }}</button>
+            <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
+          </div>
+        </section>
         <SkillPreview v-if="current.summary.version && !editing" :key="current.summary.id + current.summary.version"
           :id="current.summary.id" :version="current.summary.version"/>
         <details class="file-info">
@@ -481,116 +537,219 @@ void discover('open')
             <dt>{{ ui.t.path }}</dt><dd>{{ current.summary.path }}</dd>
             <dt>{{ ui.t.inventoryOwner }}</dt><dd>{{ ui.t.inventoryUnknownOwner }}</dd>
             <dt>SKILL.md</dt><dd>{{ t[current.summary.status] }}</dd>
-            <template v-if="current.summary.version"><dt>SHA-256</dt><dd>{{ current.summary.version }}</dd></template>
+            <template v-if="current.summary.version"><dt>SHA-256</dt><dd><code>{{ current.summary.version }}</code></dd></template>
           </dl>
         </details>
-        <p v-if="writeError" role="alert">{{ operationError(ui.t, writeError) }}</p>
-        <p v-if="nativeError" role="alert">{{ libraryError(ui.t, nativeError) }}</p>
-        <p v-if="builtin">{{ ui.t.skillBuiltinReadOnly }}</p>
-        <section v-if="editing" class="editor">
-          <p>{{ ui.t.skillDraftHelp }}</p>
-          <label class="editor">
-            {{ ui.t.skillDraft }}
-            <textarea v-model="draft" rows="10" :disabled="busy || confirmSave"/>
-          </label>
-          <template v-if="confirmSave">
-            <p>{{ ui.t.skillSaveImpact }}</p><code>{{ current.summary.path }}</code>
-            <button :disabled="busy" @click="saveDraft(current.summary)">{{ ui.t.skillConfirmSave }}</button>
-            <button :disabled="busy" @click="confirmSave = false">{{ ui.t.cancel }}</button>
-          </template>
-          <template v-else>
-            <button :disabled="busy || !draft.trim()" @click="confirmSave = true">{{ ui.t.skillReviewSave }}</button>
-            <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
-          </template>
-        </section>
-        <template v-for="group in groups" :key="group.ids[0]">
-          <div v-if="group.ids.length > 1 && group.ids.includes(current.summary.id)" class="flex gap-2">
-            {{ t.copies }}
-            <button v-for="(id,i) in group.ids" :key="id" :aria-pressed="id === selected" :disabled="busy" @click="select(id)">{{ i+1 }}</button>
-          </div>
-        </template>
         <h2 class="links-title">{{ ui.t.layout.links }} <small>{{ current.bindings.length }}</small></h2>
-        <section v-for="b in current.bindings" :key="b.id" class="binding">
-          <div class="binding-heading">
-            <ClientIcon :client="agentFor(b)?.client" :label="instanceLabel(b.instance_id)"/>
-            <strong :title="agentFor(b)?.name">{{ agentFor(b)?.discovery === 'DefaultHome' ? instanceLabel(b.instance_id) : agentFor(b)?.name }}</strong>
-            <span>{{ b.management === 'Managed' ? ui.t.managed : t[b.source] }}</span>
-            <span class="binding-state" :class="{ enabled: b.state === 'Enabled' }">{{ t[b.state] }}</span>
-          </div>
-          <p v-if="pendingNative?.binding.id === b.id || pendingToggle?.id === b.id">{{ b.target }}</p>
-          <p v-else class="path-label" :title="b.target">{{ shortPath(b.target) }}</p>
-          <p v-if="toggleReason(b)">{{ toggleReason(b) }}</p>
-          <button v-if="pendingToggle?.id !== b.id" :disabled="busy || editing || !!pendingToggle || !!pendingNative || !!toggleReason(b)"
-            @click="requestToggle(b)">{{ b.state === 'Enabled' ? ui.t.skillDisable : ui.t.skillEnable }}</button>
-          <template v-else>
-            <p>{{ ui.t.skillToggleBackup }}</p>
-            <p>{{ ui.t.native }} · {{ agentFor(b)?.name }} · {{ b.instance_id }}</p>
-            <button :disabled="busy" @click="commitToggle(b)">{{ ui.t.skillConfirmToggle }}</button>
-            <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
-          </template>
-          <div v-if="nativeDirectory(b)" class="native-actions">
-            <template v-if="pendingNative?.binding.id === b.id">
-              <p>{{ pendingNative.kind === 'convert' ? ui.t.libraryUi.convertImpact : ui.t.libraryUi.trashImpact }}</p>
-              <button :disabled="busy" @click="nativeAction(b, pendingNative.kind)">
-                {{ pendingNative.kind === 'convert' ? ui.t.libraryUi.convert : ui.t.libraryUi.trash }}
-              </button>
-              <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
-            </template>
-            <details v-else>
-              <summary>{{ ui.t.layout.menu }}</summary>
-              <div class="heading-line">
-                <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="nativeAction(b, 'import')">
-                  {{ ui.t.libraryUi.import }}
-                </button>
-                <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openNativeConfirm(b, 'convert')">
-                  {{ ui.t.libraryUi.convert }}
-                </button>
-                <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" class="destructive" @click="openNativeConfirm(b, 'trash')">
-                  {{ ui.t.libraryUi.trash }}
-                </button>
-              </div>
+        <div class="binding-list">
+          <section v-for="b in current.bindings" :key="b.id" class="binding">
+            <div class="binding-heading">
+              <ClientIcon :client="agentFor(b)?.client" :label="instanceLabel(b.instance_id)"/>
+              <strong :title="agentFor(b)?.name ?? b.instance_id">{{ agentFor(b)?.name ?? instanceLabel(b.instance_id) }}</strong>
+              <span class="binding-origin">{{ b.management === 'Managed' ? ui.t.managed : t[b.source] }}</span>
+              <span class="binding-state" :class="{ enabled: b.state === 'Enabled', disabled: b.state === 'Disabled' }">{{ t[b.state] }}</span>
+            </div>
+            <p v-if="pendingNative?.binding.id === b.id || pendingToggle?.id === b.id" class="path-full">{{ b.target }}</p>
+            <details v-else-if="shortPath(b.target) !== b.target" class="binding-path">
+              <summary class="path-label" :title="b.target">{{ shortPath(b.target) }}</summary>
+              <code>{{ b.target }}</code>
             </details>
-          </div>
-        </section>
+            <p v-else class="path-label" :title="b.target">{{ b.target }}</p>
+            <div class="binding-actions">
+              <button v-if="pendingToggle?.id !== b.id" :disabled="busy || editing || !!pendingToggle || !!pendingNative || !!toggleReason(b)"
+                @click="requestToggle(b)">{{ b.state === 'Enabled' ? ui.t.skillDisable : ui.t.skillEnable }}</button>
+              <template v-else>
+                <div class="confirm-box">
+                  <p>{{ ui.t.skillToggleBackup }}</p>
+                  <p>{{ ui.t.native }} · {{ agentFor(b)?.name }} · {{ b.instance_id }}</p>
+                  <div class="heading-line">
+                    <button class="primary" :disabled="busy" @click="commitToggle(b)">{{ ui.t.skillConfirmToggle }}</button>
+                    <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
+                  </div>
+                </div>
+              </template>
+              <span v-if="toggleReason(b)" class="toggle-hint">{{ toggleReason(b) }}</span>
+              <div v-if="nativeDirectory(b)" class="native-actions">
+                <template v-if="pendingNative?.binding.id === b.id">
+                  <div class="confirm-box">
+                    <p>{{ pendingNative.kind === 'convert' ? ui.t.libraryUi.convertImpact : ui.t.libraryUi.trashImpact }}</p>
+                    <div class="heading-line">
+                      <button :class="pendingNative.kind === 'trash' ? 'destructive' : 'primary'" :disabled="busy" @click="nativeAction(b, pendingNative.kind)">
+                        {{ pendingNative.kind === 'convert' ? ui.t.libraryUi.convert : ui.t.libraryUi.trash }}
+                      </button>
+                      <button :disabled="busy" @click="resetWrite">{{ ui.t.cancel }}</button>
+                    </div>
+                  </div>
+                </template>
+                <details v-else class="binding-menu">
+                  <summary>{{ ui.t.layout.menu }}</summary>
+                  <div class="heading-line menu-items">
+                    <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="nativeAction(b, 'import')">
+                      {{ ui.t.libraryUi.import }}
+                    </button>
+                    <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" @click="openNativeConfirm(b, 'convert')">
+                      {{ ui.t.libraryUi.convert }}
+                    </button>
+                    <button :disabled="busy || editing || !!pendingToggle || !!pendingNative" class="destructive" @click="openNativeConfirm(b, 'trash')">
+                      {{ ui.t.libraryUi.trash }}
+                    </button>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+        </div>
       </article>
+      <div v-else-if="!busy" class="empty-list detail-empty">
+        <p>{{ ui.t.layout.inventoryHint }}</p>
+      </div>
     </template>
   </SplitView>
 </template>
 
 <style scoped>
+.subview-bar { display: flex; align-items: center; padding: 6px var(--s-3); border-bottom: 1px solid var(--line); background: var(--panel) }
+.scan-actions { display: flex; align-items: center }
+.scan-actions details { position: relative }
+.scan-actions summary { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; list-style: none }
+.scan-actions summary:hover, .scan-actions details[open] summary { border-radius: var(--r-xs); background: var(--hover) }
+.scan-actions .add-menu { min-width: 134px; margin: 0 }
+.compact-tool { min-height: 26px; padding: 2px 8px; font-size: var(--small) }
 
-button[aria-pressed=true] { color: var(--accent); background: var(--hover) }
-article { overflow-wrap: anywhere }
-.native-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
-.native-actions p { flex-basis: 100%; }
-.editor { display: grid; gap: 8px; margin-block: 8px; }
-textarea { width: 100%; padding: 8px; border: 1px solid var(--line); color: var(--ink); background: var(--surface); font-family: monospace; }
-.detail-title { justify-content:space-between }
-.add-skill { position:relative }
-.add-skill summary { display:flex; align-items:center; gap:4px; padding:6px 12px; border-radius:6px; background:var(--solid); color:var(--on-solid) }
-.add-skill div { position:absolute; right:0; top:calc(100% + 4px); display:grid; gap:4px; min-width:168px; background:var(--surface); padding:8px; border:1px solid var(--line); border-radius:8px }
-.skill-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
-.skill-selects { grid-template-columns:minmax(0,9fr) minmax(0,11fr) }
-.skill-tools select { width:100%; text-overflow:ellipsis }
-.skill-tools button[aria-pressed=true] { background:var(--active); border-color:var(--accent) }
-.skill-extra summary { padding:0 }
-.catalog-row > .body-excerpt { grid-row:3; grid-column-end:-1; white-space:pre-line; overflow-wrap:anywhere }
-.body-excerpt mark { background:var(--active); color:var(--accent); font-weight:650 }
-.detail-label,.binding-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
-.detail-label { font:inherit; color:inherit }
-.links-title { display:flex; gap:8px; align-items:center }
-.links-title small { font-weight:500 }
-.binding-heading span { font-size:var(--meta); color:var(--quiet) }
-.binding-state { margin-inline-start:auto; display:inline-flex; align-items:center; gap:6px }
-.binding-state::before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
-.binding-state.enabled { color:var(--accent) }
-.binding .path-label { font-family:Consolas,monospace; font-size:var(--small); margin:6px 0 12px }
-.resource-tools { margin-block:18px }
-.resource-tools > div { flex-wrap:wrap }
-.file-info { border-bottom:1px solid var(--line); padding:6px 0 }
-.file-info dl { border:0; margin:0; padding-block:8px }
-.binding { padding:14px 0; border-bottom:1px solid var(--line) }
-.binding > span,.binding > p { font-size:var(--meta); color:var(--quiet) }
-.binding p { margin:6px 0 }
-@container (max-width:230px) { .skill-tools { grid-template-columns:1fr } }
+/* Compact 3-row filter stack */
+.search-row { display: flex; align-items: center; gap: 6px; min-width: 0 }
+.search-box { flex: 1; min-width: 0 }
+.mode-toggle {
+  flex: none;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: var(--small);
+  white-space: nowrap;
+  color: var(--quiet);
+}
+.mode-toggle[aria-pressed=true] {
+  color: var(--accent);
+  border-color: var(--active-line);
+  background: var(--active);
+}
+.body-submit-row { display: flex; align-items: center; gap: 8px; justify-content: space-between }
+.body-hint-inline { font-size: var(--small); color: var(--quiet); line-height: 1.35 }
+.compact-submit { flex: none; min-height: 26px; padding: 2px 10px; font-size: var(--small) }
+
+.skill-extra .filter-pair button { padding-inline: 4px; overflow-wrap: anywhere }
+.skill-extra[open] { padding: 0 var(--s-1) var(--s-2) }
+.skill-extra form label { flex-basis: 100% }
+/* Resource list rows */
+.body-status { padding: var(--s-2) var(--s-3); font-size: var(--small); color: var(--quiet); border-bottom: 1px solid var(--line) }
+.body-status strong { color: var(--ink) }
+.empty-list { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-7) var(--s-4); color: var(--quiet); font-size: var(--meta) }
+.detail-empty { padding-top: 20vh }
+.resource.row-meta, .row-meta { gap: 4px; white-space: nowrap; max-width: 156px }
+.status-flag { color: var(--warn); font-size: var(--small); font-weight: 500; padding: 0 5px; border-radius: var(--r-xs); background: var(--warn-soft); line-height: 1.5; max-width: 108px; overflow: hidden; text-overflow: ellipsis }
+.copy-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-xs);
+  background: var(--hover);
+  color: var(--quiet);
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+.catalog-row > .body-excerpt { grid-row: 3; grid-column: 1 / -1; white-space: pre-line; overflow-wrap: anywhere; font-size: var(--small); color: var(--quiet); margin-top: 2px }
+.body-excerpt mark { background: var(--active); color: var(--accent); font-weight: 600; border-radius: 2px; padding: 0 2px }
+.pager { display: flex; gap: 6px; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line) }
+
+/* Detail header & actions */
+.detail-title { justify-content: space-between }
+.detail-label { font-size: var(--small); flex: 1 1 112px; font-weight: 500; color: var(--quiet) }
+.add-skill { position: relative }
+.add-skill summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: var(--meta);
+  font-weight: 550;
+  list-style: none;
+}
+.add-skill summary:hover { background: var(--accent); color: var(--on-solid) }
+.add-menu {
+  margin: 0;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 10;
+  display: grid;
+  gap: 2px;
+  min-width: 176px;
+  padding: var(--s-1);
+  background: var(--elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-popover);
+}
+.add-menu button { justify-content: flex-start; border-color: transparent; background: transparent }
+.add-menu button:hover { background: var(--hover) }
+
+.notice { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); font-size: var(--meta) }
+.notice.ok { background: var(--active); color: var(--accent); margin-inline: var(--s-5) }
+.notice.err { background: var(--danger-soft); color: var(--danger) }
+.notice.info { background: var(--panel); color: var(--quiet) }
+
+.detail-hero { padding-bottom: var(--s-4); border-bottom: 1px solid var(--line) }
+.detail-hero h1 { font-size: var(--kpi); font-weight: 600; line-height: 1.3; margin: 0 0 var(--s-2); color: var(--ink) }
+.detail-desc { margin: 0; font-size: var(--body); line-height: 1.6; color: var(--quiet); max-width: 68ch }
+.copy-switcher { display: flex; align-items: center; gap: var(--s-2); padding-top: var(--s-3) }
+.copy-switcher small { color: var(--quiet); font-size: var(--small) }
+
+.editor { display: grid; gap: var(--s-2); margin-block: var(--s-3); padding: var(--s-3); background: var(--panel); border-radius: var(--r-md) }
+.editor-field { display: grid; gap: 6px; font-size: var(--small); color: var(--quiet) }
+.editor textarea { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: var(--ink); background: var(--surface); font: var(--meta)/1.5 Consolas, monospace }
+
+.file-info { border-bottom: 1px solid var(--line); padding: var(--s-2) 0 }
+.file-info dl { border: 0; margin: 0; padding-block: var(--s-2) }
+
+/* Client associations */
+.links-title { display: flex; gap: 6px; align-items: baseline; margin: var(--s-5) 0 var(--s-2); font-size: var(--body); font-weight: 600; color: var(--ink) }
+.links-title small { font-weight: 400; font-size: var(--small); color: var(--quiet) }
+.binding-list { display: grid; grid-template-columns: minmax(0, 1fr) }
+.binding { padding: var(--s-3) 0; border-bottom: 1px solid var(--line) }
+.binding:last-child { border-bottom: 0 }
+.binding-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.binding-heading strong { font-size: var(--meta); font-weight: 600; color: var(--ink) }
+.binding-origin { font-size: var(--small); color: var(--quiet) }
+.binding-path summary { display: list-item; list-style-position: inside; padding: 0 }
+.binding-path code { display: block; margin: 0 0 8px }
+.binding-state { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: var(--small); color: var(--quiet); font-weight: 500 }
+.binding-state::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50% }
+.binding-state.enabled { color: var(--accent) }
+.binding-state.disabled { color: var(--quiet) }
+.binding .path-label, .binding .path-full { font-family: Consolas, monospace; font-size: var(--small); color: var(--quiet); margin: 4px 0 var(--s-2) }
+.binding-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) }
+.toggle-hint { flex: 1 1 148px; font-size: var(--small); color: var(--quiet) }
+.native-actions { display: contents }
+.confirm-box { flex-basis: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--panel); display: grid; gap: 6px; font-size: var(--small) }
+.confirm-box p { margin: 0; color: var(--ink) }
+.binding-menu { margin-inline-start: auto }
+.binding-menu summary { padding: 4px 8px; font-size: var(--small); border-radius: var(--r-sm) }
+.binding-menu summary:hover { background: var(--hover) }
+.menu-items { margin-top: 6px }
+
+@container (max-width: 245px) {
+  .detail-title .add-menu { right: auto; left: 0 }
+  .detail-title .add-skill { flex-basis: 100% }
+}
+@container (max-width: 240px) {
+  .list-head .compact-tool { order: 1; width: 100% }
+  .search-row { flex-wrap: wrap }
+  .mode-toggle { width: 100% }
+}
 </style>

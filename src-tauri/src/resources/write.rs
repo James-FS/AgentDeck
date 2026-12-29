@@ -1,8 +1,12 @@
-use super::mcp_write::{self as mcp, Edit, Meta};
 use super::{Agent, Client, ScanMode, agents, digest, write_snapshot};
+use super::{
+    documents,
+    instruction_templates::{self as templates, TemplateApplication},
+    mcp_write::{self as mcp, Edit, Meta},
+};
 use crate::backup;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{
     fs,
@@ -61,7 +65,7 @@ pub struct JournalEntry {
 }
 #[derive(Serialize, Type)]
 pub struct Preview {
-    current_version: Option<String>,
+    pub(super) current_version: Option<String>,
     external_change: bool,
     changed_lines: u32,
     redacted: bool,
@@ -86,6 +90,13 @@ impl Target {
         fs::read_to_string(&self.path).map_err(|_| InvalidConfig)
     }
     fn validate(&self, data: &str) -> Result<()> {
+        if self.locator.starts_with("document:") {
+            return if data.len() as u64 <= documents::MAX_PREVIEW_BYTES {
+                Ok(())
+            } else {
+                Err(InvalidConfig)
+            };
+        }
         let text = data.strip_prefix('\u{feff}').unwrap_or(data);
         let valid = match self.path.extension().and_then(|s| s.to_str()) {
             Some("md") => true,
@@ -214,6 +225,38 @@ fn load(dir: &Path, id: &str, hash: &str) -> Result<String> {
     }
     Ok(text)
 }
+#[derive(Deserialize, Serialize)]
+struct DocumentRecovery {
+    binding: String,
+    path: String,
+    version: String,
+}
+
+fn recovery_note(dir: &Path, id: &str) -> Result<PathBuf> {
+    Ok(file(dir, id)?.with_extension("document-recovery"))
+}
+
+pub fn read_document_recovery(
+    db: &Connection,
+    project_id: &str,
+    id: &str,
+    backup_id: &str,
+) -> Result<String> {
+    let dir = backup::location(db).map_err(|_| BackupFailed)?;
+    let note = recovery_note(&dir, backup_id)?;
+    if !note.try_exists().map_err(|_| BackupFailed)? {
+        return Err(Missing);
+    }
+    backup::check(&note).map_err(|_| Corrupted)?;
+    let record: DocumentRecovery =
+        serde_json::from_slice(&fs::read(note).map_err(|_| Corrupted)?).map_err(|_| Corrupted)?;
+    let target = documents::bound_target(db, project_id, id).map_err(document_error)?;
+    if record.binding != id || record.path != target {
+        return Err(UnsafeTarget);
+    }
+    load(&dir, backup_id, &record.version)
+}
+
 fn history(
     db: &Connection,
     target: Option<&str>,
@@ -262,16 +305,19 @@ pub fn list(db: &Connection, target: Option<&str>, offset: u32) -> Result<Vec<Jo
     for op in &mut entries {
         // Old journals did not mark plain-text configuration saves. Only expose
         // legacy SHA versions for positively identified Markdown targets.
-        let legacy_config =
-            if !op.config && op.locator != "mcp" && !op.before_version.starts_with("v1:") {
-                match resource(db, None, Some(&op.key)) {
-                    Ok(t) => t.path.extension().is_none_or(|ext| ext != "md"),
-                    Err(UnsafeTarget) => true,
-                    Err(e) => return Err(e),
-                }
-            } else {
-                false
-            };
+        let legacy_config = if !op.config
+            && op.locator != "mcp"
+            && !op.locator.starts_with("document:")
+            && !op.before_version.starts_with("v1:")
+        {
+            match resource(db, None, Some(&op.key)) {
+                Ok(t) => t.path.extension().is_none_or(|ext| ext != "md"),
+                Err(UnsafeTarget) => true,
+                Err(e) => return Err(e),
+            }
+        } else {
+            false
+        };
         if op.config || op.locator == "mcp" || legacy_config {
             op.before_version.clear();
             op.after_version.clear();
@@ -286,7 +332,9 @@ fn source(db: &Connection, id: &str) -> Result<(JournalEntry, Target, String)> {
         Availability::Corrupted => return Err(Corrupted),
         Availability::Available => (),
     }
-    let t = if op.config {
+    let t = if let Some(id) = op.locator.strip_prefix("document:") {
+        document_target(db, None, id)?
+    } else if op.config {
         binding(db, &op.locator)?
     } else {
         resource(db, None, Some(&op.key))?
@@ -319,7 +367,7 @@ fn mask(lines: &str, marker: &str) -> String {
 
 fn diff(path: &Path, now: &str, text: &str, after_version: &str) -> Result<Preview> {
     let current_version = digest(now.as_bytes());
-    let redacted = path.extension().is_none_or(|ext| ext != "md");
+    let redacted = !documents::is_markdown(path);
     let mut changes = super::compare::changes(now, text).map_err(|_| InvalidConfig)?;
     let mut changed_lines = 0usize;
     for change in &mut changes {
@@ -345,6 +393,13 @@ pub fn preview(db: &Connection, id: &str) -> Result<Preview> {
     let (op, t, text) = source(db, id)?;
     let now = t.read()?;
     let mut preview = diff(&t.path, &now, &text, &op.after_version)?;
+    if let Some(binding) = t.locator.strip_prefix("document:") {
+        let current = documents::writable(db, None, binding).map_err(document_error)?;
+        if current.path != t.path || current.text.text != now {
+            return Err(UnsafeTarget);
+        }
+        preview.current_version = Some(document_restore_token(id, &current)?);
+    }
     if op.after_version.starts_with("v1:") {
         preview.external_change = recorded_version(
             &backup::location(db).map_err(|_| BackupFailed)?,
@@ -354,8 +409,116 @@ pub fn preview(db: &Connection, id: &str) -> Result<Preview> {
     }
     Ok(preview)
 }
+
+fn document_restore_token(
+    operation: &str,
+    current: &documents::WritableDocument,
+) -> Result<String> {
+    Ok(digest(
+        &serde_json::to_vec(&(
+            operation,
+            &current.path,
+            &current.identity,
+            &current.text.version,
+        ))
+        .map_err(|_| InvalidConfig)?,
+    ))
+}
+
+fn document_error(error: super::IndexError) -> Error {
+    match error {
+        super::IndexError::Database => Database,
+        super::IndexError::InvalidConfig | super::IndexError::RestrictedPreview => InvalidConfig,
+        super::IndexError::NotFound => Missing,
+        _ => UnsafeTarget,
+    }
+}
+
+fn document_target(db: &Connection, project: Option<&str>, id: &str) -> Result<Target> {
+    let document = documents::writable(db, project, id).map_err(document_error)?;
+    Ok(Target {
+        path: document.path,
+        entry: None,
+        locator: format!("document:{id}"),
+    })
+}
+
+#[derive(Serialize, Type)]
+pub struct DocumentChangePreview {
+    pub path: String,
+    pub projects: Vec<String>,
+    pub token: String,
+    pub diff: Preview,
+}
+
+fn document_confirmation(
+    db: &Connection,
+    id: &str,
+    before: &documents::WritableDocument,
+    after: &str,
+    application: Option<&TemplateApplication>,
+) -> Result<(String, Vec<String>)> {
+    if let Some(application) = application {
+        templates::validate(db, application).map_err(document_error)?;
+    }
+    let projects =
+        documents::affected(db, &before.text.path, &before.identity).map_err(document_error)?;
+    let token = digest(
+        &serde_json::to_vec(&(
+            id,
+            &before.path,
+            &before.identity,
+            &before.text.version,
+            digest(after.as_bytes()),
+            &projects,
+            application,
+        ))
+        .map_err(|_| InvalidConfig)?,
+    );
+    Ok((token, projects))
+}
+
+pub fn preview_document(
+    db: &Connection,
+    project_id: &str,
+    id: &str,
+    expected: &str,
+    draft: &str,
+    application: Option<&TemplateApplication>,
+) -> Result<DocumentChangePreview> {
+    let before = documents::writable(db, Some(project_id), id).map_err(document_error)?;
+    if before.text.version != expected {
+        return Err(Conflict(before.text.version));
+    }
+    let formatted = document_format(&before.text.text, draft)?;
+    let (token, projects) = document_confirmation(db, id, &before, &formatted, application)?;
+    Ok(DocumentChangePreview {
+        diff: diff(&before.path, &before.text.text, &formatted, expected)?,
+        path: before.text.path,
+        projects,
+        token,
+    })
+}
+
+fn document_format(old: &str, input: &str) -> Result<String> {
+    if input.len() as u64 > documents::MAX_PREVIEW_BYTES {
+        return Err(InvalidConfig);
+    }
+    let text = format_text(old, input)?;
+    if text.len() as u64 > documents::MAX_PREVIEW_BYTES {
+        return Err(InvalidConfig);
+    }
+    Ok(text)
+}
+
 pub enum Change<'a> {
     Save(&'a str),
+    Document {
+        project_id: &'a str,
+        draft: &'a str,
+        confirmation: &'a str,
+        application: Option<&'a TemplateApplication>,
+    },
     Toggle(bool),
     Restore(bool),
     Mcp(&'a Edit),
@@ -456,6 +619,12 @@ pub(crate) fn apply_in_batch(
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM local_entries WHERE resource=? AND data->>'kind' IN ('Mcp','Catalog'))",[id],|r|r.get::<_,bool>(0))?{return Err(UnsupportedOperation)}
             (resource(&tx, Some(id), None)?, id.to_owned(), "save", None)
         }
+        Change::Document { project_id, .. } => (
+            document_target(&tx, Some(project_id), id)?,
+            id.to_owned(),
+            "save_document",
+            None,
+        ),
         Change::Mcp(_) => {
             let (t, key) = mcp_target(&tx, id)?;
             server_key = Some(key);
@@ -487,20 +656,36 @@ pub(crate) fn apply_in_batch(
             if matches!(op.action.as_str(), "mcp_distribute" | "mcp_unlink") {
                 return Err(UnsupportedOperation);
             }
+            let is_document = t.locator.starts_with("document:");
+            if force && is_document {
+                return Err(UnsupportedOperation);
+            }
             if op.locator == "mcp" {
                 t.locator = op.locator;
             }
             (
                 t,
                 op.target,
-                "restore",
+                if is_document {
+                    "restore_document"
+                } else {
+                    "restore"
+                },
                 Some((text, force, op.after_version)),
             )
         }
     };
-    let old = t.read()?;
+    let document_id = t.locator.strip_prefix("document:");
+    let previous_document = document_id
+        .map(|id| documents::writable(&tx, None, id).map_err(document_error))
+        .transpose()?;
+    let old = match &previous_document {
+        Some(document) if document.path == t.path => document.text.text.clone(),
+        Some(_) => return Err(UnsafeTarget),
+        None => t.read()?,
+    };
 
-    let sensitive = t.path.extension().is_none_or(|v| v != "md");
+    let sensitive = document_id.is_none() && t.path.extension().is_none_or(|v| v != "md");
     let key = if sensitive {
         Some(backup::token_key(&tx).map_err(|_| BackupFailed)?)
     } else {
@@ -524,7 +709,14 @@ pub(crate) fn apply_in_batch(
         return Err(ExternalConflict(before));
     }
     let batch_key = (t.key(), expected.to_owned());
-    if before
+    let expected_version = if matches!(change, Change::Restore(_))
+        && let Some(document) = &previous_document
+    {
+        document_restore_token(id, document)?
+    } else {
+        before.clone()
+    };
+    if expected_version
         != versions
             .get(&batch_key)
             .map(String::as_str)
@@ -551,6 +743,20 @@ pub(crate) fn apply_in_batch(
         Change::Save(input) => format_text(&old, input)?,
         Change::Toggle(value) => agents::codex::toggle(&old, t.entry.as_ref().unwrap(), value)
             .map_err(|_| InvalidConfig)?,
+        Change::Document {
+            draft,
+            confirmation,
+            application,
+            ..
+        } => {
+            let formatted = document_format(&old, draft)?;
+            let document = previous_document.as_ref().expect("document target");
+            let (token, _) = document_confirmation(&tx, id, document, &formatted, application)?;
+            if confirmation != token {
+                return Err(Conflict(before));
+            }
+            formatted
+        }
         Change::Restore(_) => restore.unwrap().0,
     };
     let validate = |text: &str| -> Result<()> {
@@ -605,15 +811,61 @@ pub(crate) fn apply_in_batch(
         }
     }
     let after = version(&new);
+    #[cfg(windows)]
+    let _document_directories = if document_id.is_some() {
+        let parents: Vec<_> = t
+            .path
+            .ancestors()
+            .skip(1)
+            .filter(|path| path.has_root() && path.parent().is_some_and(Path::has_root))
+            .collect();
+        Some(
+            parents
+                .into_iter()
+                .rev()
+                .map(backup::open_pinned_directory)
+                .collect::<io::Result<Vec<_>>>()
+                .map_err(|_| UnsafeTarget)?,
+        )
+    } else {
+        None
+    };
     let dir = backup::root(&tx).map_err(|_| BackupFailed)?;
     let op: String = tx.query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
     let archive = file(&dir, &op)?;
     create(&archive, &old).map_err(|_| BackupFailed)?;
     load(&dir, &op, &before).map_err(|_| BackupFailed)?;
+    let recovery = if let (Some(id), Some(document)) = (document_id, &previous_document) {
+        let path = recovery_note(&dir, &op)?;
+        let note = serde_json::to_string(&DocumentRecovery {
+            binding: id.into(),
+            path: document.text.path.clone(),
+            version: before.clone(),
+        })
+        .map_err(|_| BackupFailed)?;
+        if create(&path, &note).is_err() {
+            fs::remove_file(&archive).map_err(|_| CleanupFailed(op.clone()))?;
+            return Err(BackupFailed);
+        }
+        Some(path)
+    } else {
+        None
+    };
     let temp = t.path.with_file_name(format!(".agentdeck-{op}.tmp"));
     let prepare = || -> Result<()> {
+        if document_id.is_some() {
+            documents::check_physical(&t.path).map_err(document_error)?;
+        }
         create(&temp, &new).map_err(|_| ReplaceFailed)?;
-        let current = t.read()?;
+        let current = if let (Some(id), Some(previous)) = (document_id, &previous_document) {
+            let current = documents::writable(&tx, None, id).map_err(document_error)?;
+            if current.path != t.path || current.identity != previous.identity {
+                return Err(UnsafeTarget);
+            }
+            current.text.text
+        } else {
+            t.read()?
+        };
         if current != old {
             return Err(Conflict(version(&current)));
         }
@@ -626,13 +878,26 @@ pub(crate) fn apply_in_batch(
                 current_version: t.read().ok().map(|s| version(&s)),
             });
         }
+        if let Some(note) = &recovery {
+            fs::remove_file(note).map_err(|_| CleanupFailed(op.clone()))?;
+        }
         fs::remove_file(&archive).map_err(|_| CleanupFailed(op.clone()))?;
         if temp.try_exists().map_err(|_| ReplaceFailed)? {
             fs::remove_file(temp).map_err(|_| CleanupFailed(op))?;
         }
         return Err(err);
     }
-    let read = t.read();
+    let mut replacement_identity = None;
+    let read = if document_id.is_some() {
+        documents::verify_replacement(&t.path)
+            .map(|(identity, document)| {
+                replacement_identity = Some(identity);
+                document.text
+            })
+            .map_err(document_error)
+    } else {
+        t.read()
+    };
     if !matches!(&read,Ok(s) if s==&new&&validate(s).is_ok()) {
         return Err(VerificationFailed {
             backup_id: op,
@@ -640,6 +905,18 @@ pub(crate) fn apply_in_batch(
         });
     }
     let record = || -> Result<Vec<String>> {
+        if let (Some(previous), Some(identity)) = (&previous_document, replacement_identity) {
+            documents::follow_replacement(&tx, &t.path, &previous.identity, &identity)
+                .map_err(document_error)?;
+        }
+        if let Change::Document {
+            application: Some(application),
+            ..
+        } = change
+            && application.linked
+        {
+            templates::record(&tx, id, application, &after).map_err(document_error)?;
+        }
         tx.execute("INSERT INTO operations(id,target,locator,file_key,config,action,before_version,after_version) VALUES(?,?,?,?,?,?,?,?)",params![op,target,t.locator,t.key(),t.entry.is_some(),action,before,after])?;
         tx.execute("INSERT INTO backups VALUES(?)", [&op])?;
         let expired=tx.prepare("SELECT operation FROM backups JOIN operations o ON o.id=operation WHERE file_key=? ORDER BY o.rowid DESC LIMIT -1 OFFSET 10")?.query_map([t.key()],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -650,12 +927,18 @@ pub(crate) fn apply_in_batch(
         Ok(expired)
     };
     let expired = record().map_err(|_| IndexFailed(op.clone()))?;
+    if let Some(note) = recovery {
+        fs::remove_file(note).map_err(|_| CleanupFailed(op.clone()))?;
+    }
     for key in expired {
         if let Err(e) = fs::remove_file(file(&dir, &key)?)
             && e.kind() != io::ErrorKind::NotFound
         {
             return Err(CleanupFailed(op));
         }
+    }
+    if document_id.is_some() {
+        return Ok(op);
     }
     let mut refresh = || -> Result<()> {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

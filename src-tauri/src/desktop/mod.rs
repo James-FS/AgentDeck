@@ -365,6 +365,7 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let cycle = std::env::args().any(|v| v == "--cycle");
     let silent = std::env::args().any(|v| v == "--silent");
     let app = tauri::Builder::default()
+        .manage(commands::DocumentSelectionState::default())
         .invoke_handler(api.invoke_handler())
         .setup(move |app| {
             api.mount_events(app)?;

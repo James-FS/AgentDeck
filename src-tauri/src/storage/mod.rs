@@ -17,7 +17,7 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<rusqlite::Connection> {
              );
              PRAGMA user_version=1;",
         )?,
-        1..=9 => (),
+        1..=11 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -84,6 +84,31 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<rusqlite::Connection> {
             UNIQUE(library_item_id, instance_id));
         CREATE INDEX mcp_distribution_instance ON mcp_distributions(instance_id);
         PRAGMA user_version=9;",
+        )?;
+    }
+    if version < 10 {
+        tx.execute_batch(
+            "CREATE TABLE project_documents(
+                id TEXT PRIMARY KEY NOT NULL,
+                project_root TEXT NOT NULL REFERENCES registered_projects(root) ON DELETE CASCADE,
+                path TEXT NOT NULL,
+                external INTEGER NOT NULL CHECK(external IN (0,1)),
+                target TEXT NOT NULL,
+                identity TEXT NOT NULL,
+                properties TEXT NOT NULL,
+                UNIQUE(project_root, external, path));
+             PRAGMA user_version=10;",
+        )?;
+    }
+    if version < 11 {
+        tx.execute_batch(
+            "CREATE TABLE instruction_templates(
+                id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
+                body TEXT NOT NULL, version TEXT NOT NULL);
+             CREATE TABLE document_templates(
+                document_id TEXT PRIMARY KEY NOT NULL REFERENCES project_documents(id) ON DELETE CASCADE,
+                fragments TEXT NOT NULL, target_version TEXT NOT NULL);
+             PRAGMA user_version=11;",
         )?;
     }
     tx.commit()?;
@@ -207,7 +232,7 @@ mod tests {
         let path = tmp.path().join("index.db");
         let db = super::open(&path)?;
         db.execute_batch(
-            "DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups;DROP TABLE operations; PRAGMA user_version=4;
+            "DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups;DROP TABLE operations; PRAGMA user_version=4;
  INSERT INTO registered_projects VALUES('keep'); INSERT INTO preferences VALUES('p',1,1);
  CREATE TABLE backups(bad TEXT)",
         )?;
@@ -225,7 +250,7 @@ mod tests {
             let db = super::open(&path)?;
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
-                9
+                11
             );
             assert_eq!(
                 db.query_row(
@@ -243,7 +268,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let p = tmp.path().join("db");
         let db = super::open(&p)?;
-        db.execute_batch("DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE library_root; DROP TABLE distributions; DROP TABLE library_items; CREATE TABLE distributions(blocker TEXT);PRAGMA user_version=5;
+        db.execute_batch("DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE library_root; DROP TABLE distributions; DROP TABLE library_items; CREATE TABLE distributions(blocker TEXT);PRAGMA user_version=5;
  INSERT INTO operations(id,target,locator,file_key,config,action,before_version,after_version) VALUES('a','b','','k',0,'save','v','w');INSERT INTO backups VALUES('a')")?;
         drop(db);
         assert!(super::open(&p).is_err());
@@ -267,7 +292,7 @@ mod tests {
             );
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))?,
-                9
+                11
             );
         }
         Ok(())
@@ -279,7 +304,7 @@ fn upgrade_v7_keeps_registrations() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v7.db");
     let db = open(&path).unwrap();
-    db.execute_batch("DROP TABLE mcp_distributions; DROP TABLE registered_folders; INSERT INTO registered_projects VALUES('kept'); PRAGMA user_version=7;").unwrap();
+    db.execute_batch("DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; INSERT INTO registered_projects VALUES('kept'); PRAGMA user_version=7;").unwrap();
     drop(db);
     let db = open(&path).unwrap();
     assert!(db.table_exists(None, "registered_folders").unwrap());
@@ -289,4 +314,48 @@ fn upgrade_v7_keeps_registrations() {
             .unwrap(),
         "kept"
     );
+}
+
+#[test]
+fn project_documents_upgrade_from_v9_rolls_back_on_schema_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v9.db");
+    let db = open(&path).unwrap();
+    db.execute_batch(
+        "DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents;
+         PRAGMA user_version=9;
+         INSERT INTO registered_projects VALUES('kept');
+         CREATE TABLE project_documents(blocker TEXT);
+         INSERT INTO project_documents VALUES('sentinel');",
+    )
+    .unwrap();
+    drop(db);
+    assert!(open(&path).is_err());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+            .unwrap(),
+        9
+    );
+    let sentinel: String = db
+        .query_row("SELECT blocker FROM project_documents", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(sentinel, "sentinel");
+    db.execute_batch("DROP TABLE project_documents").unwrap();
+    drop(db);
+    let db = open(&path).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+            .unwrap(),
+        11
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM registered_projects", [], |row| row
+            .get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    assert!(db.table_exists(None, "project_documents").unwrap());
 }

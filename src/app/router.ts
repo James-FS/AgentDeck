@@ -13,6 +13,7 @@ const pages = {
   overview: Overview, skills: isTauri() ? Skills : () => import('../features/resources/BrowserSkills.vue'), plugins: Resources, mcp: Resources,
   clients: Agents, projects: Agents, analytics: Usage, sessions: Usage,
   history: History, settings: Settings,
+  instructions: () => import('../features/resources/InstructionsPage.vue'),
 }
 
 const last = localStorage.getItem('ui.page')
@@ -27,6 +28,7 @@ export const router = createRouter({
         if (name === 'skills') return { page: name, target: value('target'), binding: value('binding'),
           library: value('library'), distribution: value('distribution'), project: value('project') }
         if (name === 'plugins' || name === 'mcp') return { page: name, binding: value('binding') }
+        if (name === 'history') return { page: name, targetId: value('target') }
         return { page: name }
       },
     })),

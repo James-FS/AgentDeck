@@ -60,6 +60,84 @@ fn query() -> UsageQuery {
 fn totals(db: &Connection) -> UsageGroup {
     groups(db, query(), None, None).unwrap().pop().unwrap()
 }
+
+#[test]
+fn session_performance_matches_scoped_aggregates_and_deduplicates() {
+    let temp = tempfile::tempdir().unwrap();
+    let log = temp.path().join("sample");
+    fs::write(&log, "a\nb\nc\nd\n").unwrap();
+    let mut db = storage::open(&temp.path().join("index.db")).unwrap();
+    let parse = |_: u64, bytes: &[u8]| {
+        let (at, output, duration, ttft, generation) = match bytes[0] {
+            b'a' => (1, 200, Some(5000), Some(1000), Some(4000)),
+            b'b' => (2, 100, Some(3000), Some(2000), Some(1000)),
+            b'c' => (3, 150, Some(5000), None, None),
+            _ => (4, 90, None, None, None),
+        };
+        let mut row = record(at);
+        row.delta.as_mut().unwrap().output_total = Some(output);
+        row.request_duration_ms = duration;
+        row.ttft_ms = ttft;
+        row.generation_ms = generation;
+        Ok(Some(row))
+    };
+    let key = r#"["stream","s"]"#;
+    for _ in 0..2 {
+        scan(&mut db, source(), &mut File::open(&log).unwrap(), parse).unwrap();
+        let performance = session_performance(&db, key.into(), None, 0).unwrap();
+        let summary = performance.summary.unwrap();
+        assert_eq!(
+            (
+                summary.output_total,
+                summary.measured_samples,
+                summary.requests
+            ),
+            (Some(540), 2, 4)
+        );
+        assert_eq!(
+            (
+                summary.measured_tps,
+                summary.estimated_tps,
+                summary.avg_ttft_ms
+            ),
+            (Some(60.0), Some(30.0), Some(1500.0))
+        );
+        assert!((summary.avg_request_ms.unwrap() - 4333.333333333333).abs() < 0.001);
+        assert_eq!(
+            performance.records[0].evidence,
+            PerformanceEvidence::HistoricalUnknown
+        );
+        assert_eq!(performance.records[1].speed, Some(30.0));
+        let recent = recent_codex_performance(&db).unwrap().unwrap();
+        assert_eq!(
+            (
+                recent.session_key.as_str(),
+                recent.record.output_tokens,
+                recent.record.speed
+            ),
+            (key, Some(90), None)
+        );
+    }
+    let mut scope = query();
+    scope.end_ms = 3;
+    let scoped = session_performance(&db, key.into(), Some(scope), 0).unwrap();
+    assert_eq!(scoped.summary.unwrap().requests, 2);
+    assert_eq!(scoped.records.len(), 2);
+    assert_eq!(
+        session_performance(&db, r#"["stream", "s"]"#.into(), None, 0)
+            .unwrap()
+            .summary
+            .unwrap()
+            .requests,
+        4
+    );
+    assert!(
+        session_performance(&db, r#"["other","s"]"#.into(), None, 0)
+            .unwrap()
+            .records
+            .is_empty()
+    );
+}
 #[test]
 fn incremental() {
     let tmp = tempfile::tempdir().unwrap();
@@ -282,7 +360,7 @@ fn migration_v6() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("db");
     let db = storage::open(&path).unwrap();
-    db.execute_batch("INSERT INTO library_root VALUES(1,'keep');DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; PRAGMA user_version=6;CREATE TABLE quota_snapshots(x)").unwrap();
+    db.execute_batch("INSERT INTO library_root VALUES(1,'keep');DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; PRAGMA user_version=6;CREATE TABLE quota_snapshots(x)").unwrap();
     drop(db);
     assert!(storage::open(&path).is_err());
     let db = Connection::open(&path).unwrap();
@@ -300,7 +378,7 @@ fn migration_v6() {
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
                 .unwrap(),
-            9
+            11
         );
     }
 }

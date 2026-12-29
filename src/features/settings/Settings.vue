@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { RadioGroupRoot, RadioGroupItem } from 'reka-ui'
 import { themes, languages, usePreferences } from '../../app/preferences'
@@ -14,6 +15,7 @@ import QuotaControls from '../usage/QuotaControls.vue'
 const ui = usePreferences()
 const desktop = useDesktop()
 const native = isTauri()
+const route = useRoute()
 const state = computed(() => desktop.state)
 const busy = ref(false)
 const error = ref('')
@@ -30,12 +32,15 @@ const links = computed(() => [
 const layout = ref<HTMLElement>()
 const currentSection = ref('appearance')
 function reveal(id: string) {
-  layout.value!.querySelector('#' + id)!.scrollIntoView({ block:'start' })
+  const section = layout.value!.querySelector<HTMLElement>('#' + id)!
+  section.focus({ preventScroll: true })
+  section.scrollIntoView({ block:'start' })
   currentSection.value = id
 }
 const listeners = new AbortController()
 onMounted(() => {
   if (!native) return
+  if (route.hash === '#background') reveal('background')
   const main = layout.value!.parentElement!
   const sections = [...links.value].reverse().map(([id]) => layout.value!.querySelector<HTMLElement>('#' + id)!)
   main.addEventListener('scroll', () => {
@@ -104,8 +109,8 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 <template>
   <header class="settings-heading"><h1>{{ ui.t.settings }}</h1></header>
   <div ref="layout" class="settings-layout" :class="{ native }">
-    <aside v-if="native" class="settings-nav">
-      <button v-for="[id,label,icon] in links" :key="id" @click="reveal(id)"
+    <aside v-if="native" class="settings-nav" :aria-label="ui.t.settings">
+      <button v-for="[id,label,icon] in links" :key="id" :aria-controls="id" @click="reveal(id)"
         :aria-current="currentSection === id ? 'location' : undefined">
         <component :is="icon" :size="16" aria-hidden="true"/>{{ label }}
       </button>
@@ -114,7 +119,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
       <p v-if="desktop.stateError || error" role="alert">{{ error || t.errors.Event }}</p>
       <p v-if="!native">{{ t.desktopOnly }}</p>
       <p v-else-if="!state && !desktop.stateError" role="status">{{ t.loading }}</p>
-      <section id="appearance" class="setting">
+      <section id="appearance" tabindex="-1" class="setting">
         <h2>{{ t.appearance }}<small>{{ ui.t.theme }}</small></h2>
         <RadioGroupRoot v-model="ui.theme" :aria-label="ui.t.theme" class="flex flex-wrap gap-1" @keydown="selectWithArrow($event, 'theme')">
           <RadioGroupItem v-for="option in themes" :key="option" :value="option"><component :is="themeIcons[option]" :size="16" aria-hidden="true"/>{{ ui.t[option] }}</RadioGroupItem>
@@ -130,7 +135,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
           </button>
         </div>
       </section>
-      <section id="general" class="setting">
+      <section id="general" tabindex="-1" class="setting">
         <h2>{{ t.general }}<small>{{ ui.t.language }}</small></h2>
         <RadioGroupRoot v-model="ui.language" :aria-label="ui.t.language" class="flex flex-wrap gap-1" @keydown="selectWithArrow($event, 'language')">
           <RadioGroupItem v-for="option in languages" :key="option" :value="option">{{ ui.t[option] }}</RadioGroupItem>
@@ -138,7 +143,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 
       </section>
       <template v-if="native">
-        <section id="paths" class="setting">
+        <section id="paths" tabindex="-1" class="setting">
           <h2>{{ t.paths }}</h2>
           <code class="data-path" v-if="state">{{ state.app_data_dir }}</code>
           <details v-if="state"><summary>{{ ui.t.layout.paths }} · {{ state.watcher_sources.length }}</summary>
@@ -146,15 +151,15 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
           </details>
           <div class="path-actions">
             <RouterLink :to="{name:'skills', query:{library:''}}">{{ t.library }} <ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
-          <RouterLink :to="{name:'skills', query:{target:''}}">{{ t.resourcePreferences }} <ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
+            <RouterLink :to="{name:'skills', query:{target:''}}">{{ t.resourcePreferences }} <ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
           </div>
         </section>
-        <section id="background" class="setting">
+        <section id="background" tabindex="-1" class="setting">
           <h2>{{ t.background }}</h2>
           <template v-if="state">
             <div class="collection-control">
               <span :class="{ running: !state.collection_paused }">{{ state.collection_paused ? t.paused : t.running }}</span>
-            <button :disabled="busy" @click="change('pause')">{{ state.collection_paused ? t.resume : t.pause }}</button>
+              <button :disabled="busy" @click="change('pause')">{{ state.collection_paused ? t.resume : t.pause }}</button>
             </div>
             <dl class="collection-info">
               <dt>{{ t.lastScan }} ({{ t.sessionTimes }})</dt><dd>{{ time(state.last_scan_at) }}</dd>
@@ -173,16 +178,16 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
         </section>
         <p v-if="quotaListError" role="alert">{{ quotaListError }}</p>
         <QuotaControls :agents="agents"/>
-        <section id="maintenance" class="setting">
+        <section id="maintenance" tabindex="-1" class="setting">
           <h2>{{ t.maintenance }}</h2>
-          <div class="flex flex-wrap gap-2">
+          <div class="maintenance-actions">
             <button :disabled="busy" @click="change('refresh')">{{ t.refreshAll }}</button>
             <button :disabled="busy" @click="change('rebuild')">{{ t.rebuild }}</button>
             <RouterLink :to="{name:'analytics', hash:'#usage-controls'}">{{ t.cleanup }}</RouterLink>
           </div>
         </section>
-        <div id="packages"><DataPackages /></div>
-        <div id="version"><AppUpdate :version="state?.version" /></div>
+        <div id="packages" tabindex="-1"><DataPackages /></div>
+        <div id="version" tabindex="-1"><AppUpdate :version="state?.version" /></div>
         <button class="toolbar-button destructive" :disabled="busy" @click="change('exit')">{{ t.exit }}</button>
       </template>
     </article>
@@ -190,13 +195,24 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 </template>
 
 <style>
-.settings-heading { padding-inline:clamp(16px,3vw,32px) }
-.settings-layout { max-width:1180px; margin:auto; padding:16px clamp(16px,3vw,32px) 48px }
-.settings-layout.native { display:grid; grid-template-columns:196px minmax(0,1fr); align-items:start; gap:32px }
-.settings-page { min-width:0; width:100%; padding:0; margin:0 auto; container-type:inline-size }
-.settings-nav { display:grid; position:sticky; top:72px; gap:3px; padding-right:16px; border-right:1px solid var(--line) }
-.settings-nav button { display:flex; align-items:center; gap:10px; padding:9px 12px; text-align:start; border-radius:6px; font-size:var(--meta); color:var(--quiet) }
-.settings-nav button[aria-current] { color:var(--accent); background:var(--active); box-shadow:inset 3px 0 var(--solid); font-weight:600 }
+.settings-layout { padding: 20px var(--gutter) 48px }
+.settings-layout.native { display: grid; grid-template-columns: 196px minmax(0, 760px); align-items: start; gap: var(--s-6); padding: 0 var(--gutter) 0 0 }
+.settings-page { min-width: 0; width: 100%; max-width: 760px; padding: 0 0 var(--s-6); margin: 0; container-type: inline-size }
+.settings-nav {
+  position: sticky;
+  top: var(--bar-height);
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: var(--s-4) 10px;
+  height: calc(100dvh - var(--bar-height) - 24px);
+  overflow: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.settings-nav button { display: flex; align-items: center; gap: 9px; padding: 7px 10px; min-height: 34px; text-align: start; border: 0; border-radius: var(--r-sm); font-size: var(--meta); color: var(--quiet); background: transparent }
+.settings-nav button:hover { background: var(--hover); color: var(--ink) }
+.settings-nav button[aria-current] { color: var(--accent); background: var(--active); font-weight: 600 }
 .settings-page .setting { display:grid; grid-template-columns:minmax(0,1fr); justify-content:stretch; justify-items:start; padding-block:20px; gap:10px }
 .settings-page .setting > * { max-width:100%; min-width:0 }
 .settings-page .setting :is(code,p,li) { font-size:var(--meta) }
@@ -204,9 +220,18 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 .settings-page .quota { padding-block:20px }
 .settings-page .quota h2,.settings-page .setting h2 { margin:0 }
 .settings-page .setting h2 small { display:block; margin-top:3px; font-weight:400 }
+.settings-page > :focus-visible { outline-offset: 2px; border-radius: var(--r-xs) }
+.settings-page .setting :is(h3,h4) { font-size: var(--meta); font-weight: 600 }
+.settings-page .maintenance-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); font-size: var(--meta) }
+.settings-page .maintenance-actions a { margin-left: auto }
+.settings-page #paths li { padding-block: 4px }
+.settings-page #paths li code { user-select: all }
+.settings-page #background { border-bottom: none; padding-bottom: 4px }
+.settings-page .startup { padding-block: 12px 18px; border-bottom: none }
+.settings-page [role=radio]:hover { color: var(--ink); background: var(--hover) }
 .settings-page :is(#general,#appearance) { display:flex; justify-content:space-between; align-items:center; gap:12px }
-.settings-page #appearance { flex-wrap:wrap; padding-top:6px }
-.material-setting { width:100%; display:flex; gap:20px; align-items:center; justify-content:space-between; padding-top:16px }
+.settings-page #appearance { flex-wrap:wrap }
+.material-setting { width:100%; display:flex; gap:20px; align-items:center; justify-content:space-between; padding-top:8px }
 .material-setting strong { font-weight:600 }
 .material-setting p { margin:3px 0 0 }
 .material-setting p span { display:none }
@@ -224,7 +249,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 .settings-page [role=radiogroup] { background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:3px; gap:2px }
 .settings-page [role=radio] { border:1px solid transparent; background:transparent; color:var(--quiet); min-height:30px; padding-inline:12px }
 .settings-page [role=radio][data-state=checked] { background:var(--surface); color:var(--accent); border-color:var(--line); font-weight:600 }
-.settings-page .data-path { background:var(--panel); border-radius:5px; padding:8px 12px; width:100%; line-height:1.6; user-select:all }
+.settings-page .data-path { width:100%; line-height:1.6; user-select:all; font-family: Consolas, monospace }
 .settings-page #paths details { width:100% }
 .settings-page .path-actions,.settings-page .path-actions a,.collection-control,.settings-page .startup label { display:flex; align-items:center; gap:6px }
 .settings-page .path-actions { flex-wrap:wrap; gap:8px 20px; font-size:var(--meta) }
@@ -243,8 +268,8 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
   .settings-page [role=radio] { padding-inline:8px }
 }
 @media(max-width:960px) {
-  .settings-layout.native { display:block; padding:8px 16px 24px }
-  .settings-nav { position:static; display:flex; flex-wrap:wrap; border-right:0; padding:0 0 8px; margin-bottom:12px; border-bottom:1px solid var(--line) }
+  .settings-layout.native { display:block; padding:10px var(--gutter) 32px }
+  .settings-nav { position:static; display:flex; flex-wrap:wrap; height:auto; border-right:0; padding:0 0 8px; background:transparent; border-bottom:1px solid var(--line) }
   .settings-nav button { padding:6px 8px; gap:6px }
 }
 </style>

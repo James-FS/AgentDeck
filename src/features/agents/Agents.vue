@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ChartColumn, Folder, FolderOpen, Layers, Plus, Search } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, ChevronRight, Folder, FolderOpen, Plus, Search } from 'lucide-vue-next'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
 import ClientIcon from '../../shared/ClientIcon.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { commands, type Agent, type Client, type Project, type QuotaSummary_Serialize } from '../../generated/bindings'
@@ -10,6 +10,9 @@ import { usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
 import { shortPath, instanceLabel } from '../../shared/display'
 import QuotaSummary from '../overview/QuotaSummary.vue'
+import ProjectDocuments from './ProjectDocuments.vue'
+const InstructionsView = defineAsyncComponent(() => import('../resources/InstructionsView.vue'))
+const AgentProfile = defineAsyncComponent(() => import('./AgentProfile.vue'))
 
 const { page } = defineProps<{page: 'clients'|'projects'}>()
 const ui = usePreferences()
@@ -29,6 +32,11 @@ const loading = ref(false)
 const busy = ref(false)
 const target = ref('')
 const pending = ref<Agent | Project>()
+const documentCount = ref(0)
+const workspace = computed(() => page === 'projects' && projects.value.find(item => item.id === route.query.workspace))
+const workspaceTab = computed(() => route.query.tab === 'documents' || route.query.tab === 'instructions' || route.query.tab === 'profile' ? route.query.tab : 'overview')
+const enrollOpen = ref(false)
+const showEnroll = computed(() => enrollOpen.value || (!loading.value && !(page === 'clients' ? agents.value.length : projects.value.length)))
 async function unregister(item: Agent | Project) {
   busy.value = true
   error.value = ''
@@ -47,7 +55,23 @@ async function unregister(item: Agent | Project) {
     busy.value = false
   }
 }
-watch([filter, () => page], () => { pending.value = undefined })
+let removeSequence = 0
+async function prepareProjectRemoval(project: Project) {
+  const request = ++removeSequence
+  error.value = ''
+  try {
+    const result = await commands.countProjectDocuments(project.id)
+    if (request !== removeSequence) return
+    if (result.status === 'error') error.value = ui.t[result.error.kind]
+    else {
+      documentCount.value = result.data
+      pending.value = project
+    }
+  } catch {
+    if (request === removeSequence) error.value = ui.t.ReadFailed
+  }
+}
+watch([filter, () => page, workspace], () => { pending.value = undefined; ++removeSequence })
 let sequence = 0
 const heading = ref<HTMLElement[]>()
 const matching = computed(() => (page === 'clients' ? agents.value : projects.value)
@@ -90,6 +114,7 @@ async function register() {
     if (result.status === 'error') error.value = ui.t[result.error.kind] + ' · ' + result.error.context
     else {
       root.value = ''
+      enrollOpen.value = false
       await read()
       desktop.summary++
     }
@@ -116,99 +141,208 @@ if (native) {
 </script>
 
 <template>
-  <header class="directory-heading">
-    <h1>{{ ui.t[page] }}</h1>
+  <header v-if="workspace" class="directory-heading workspace-heading">
+    <RouterLink class="toolbar-button ghost" :aria-label="ui.t.documents.back" :title="ui.t.documents.back" :to="{ name:'projects', query:{ target:workspace.id } }"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <h1 :title="workspace.name">{{ workspace.name }}</h1>
+  </header>
+  <header v-else class="directory-heading">
+    <h1>{{ ui.t[page] }} <small v-if="native && !loading">{{ matching.length }}</small></h1>
     <label v-if="native" class="directory-search">
-      <Search :size="15"/>
+      <Search :size="14" aria-hidden="true"/>
       <input v-model="filter" type="search" :aria-label="ui.t.layout.searchDirectory[page]" :placeholder="ui.t.layout.searchDirectory[page]">
     </label>
+    <button v-if="native && (page === 'clients' ? agents.length : projects.length)" class="toolbar-button" :aria-expanded="enrollOpen" :class="{ primary: !enrollOpen }" @click="enrollOpen = !enrollOpen">
+      <Plus :size="14" aria-hidden="true"/>{{ ui.t.desktop.register }}
+    </button>
   </header>
-  <article class="agent-page">
+  <article v-if="workspace" class="agent-page workspace-page">
+    <div role="navigation" :aria-label="ui.t.documents.workspace" class="workspace-tabs">
+      <RouterLink :to="{ name:'projects', query:{ workspace:workspace.id } }" :aria-current="workspaceTab === 'overview' ? 'page' : undefined">{{ ui.t.documents.overview }}</RouterLink>
+      <RouterLink :to="{ name:'projects', query:{ workspace:workspace.id, tab:'instructions' } }" :aria-current="workspaceTab === 'instructions' ? 'page' : undefined">{{ ui.t.instructions }}</RouterLink>
+      <RouterLink :to="{ name:'projects', query:{ workspace:workspace.id, tab:'documents' } }" :aria-current="workspaceTab === 'documents' ? 'page' : undefined">{{ ui.t.documents.title }}</RouterLink>
+      <RouterLink :to="{ name:'skills', query:{ project:workspace.id } }">{{ ui.t.desktop.projectResources }}</RouterLink>
+      <RouterLink :to="{ name:'sessions', query:{ project:workspace.root, agent:'', model:'', from:'projects', workspace:workspace.id, workspaceTab } }">{{ ui.t.sessions }}</RouterLink>
+      <RouterLink :to="{ name:'projects', query:{ workspace:workspace.id, tab:'profile' } }" :aria-current="workspaceTab === 'profile' ? 'page' : undefined">{{ ui.t.profile.title }}</RouterLink>
+    </div>
+    <ProjectDocuments v-if="workspaceTab === 'documents'" :key="workspace.id" :project-id="workspace.id"/>
+    <InstructionsView v-else-if="workspaceTab === 'instructions'" :key="workspace.id" :project-id="workspace.id"/>
+    <AgentProfile v-else-if="workspaceTab === 'profile'" :key="workspace.id" :project-id="workspace.id"/>
+    <div v-else class="workspace-overview">
+      <dl>
+        <dt>{{ ui.t.instructionView.projectRoot }}</dt>
+        <dd><code>{{ workspace.root }}</code></dd>
+        <dt>{{ ui.t.source }}</dt>
+        <dd>{{ ui.t.desktop.proof[workspace.proof] }}</dd>
+      </dl>
+      <RouterLink v-for="[tab, title, description] in [
+        ['documents', ui.t.documents.title, ui.t.documents.bindingOnly],
+        ['instructions', ui.t.instructions, ui.t.instructionView.scopeHint],
+        ['profile', ui.t.profile.title, ui.t.profile.readonly],
+      ]" :key="tab" :to="{ name:'projects', query:{ workspace:workspace.id, tab } }">
+        <strong>{{ title }}</strong><span>{{ description }}</span><ChevronRight :size="14" aria-hidden="true"/>
+      </RouterLink>
+    </div>
+  </article>
+  <article v-else class="agent-page">
     <p v-if="!native">{{ ui.t.desktop.desktopOnly }}</p>
     <template v-else>
-      <form class="enroll" @submit.prevent="register">
+      <form v-if="showEnroll" class="enroll" @submit.prevent="register">
         <label v-if="page === 'clients'">{{ ui.t.clients }}
           <select v-model="client"><option v-for="kind in clientKinds" :key="kind">{{ kind }}</option></select>
         </label>
         <label>{{ ui.t.desktop.root }} <input v-model="root" required></label>
         <ChooseDirectory :disabled="busy" @selected="root = $event"/>
-        <button class="primary" :disabled="busy || !root.trim()"><Plus :size="15"/>{{ ui.t.desktop.register }}</button>
+        <button class="primary" :disabled="busy || !root.trim()"><Plus :size="14" aria-hidden="true"/>{{ ui.t.desktop.register }}</button>
+        <button v-if="enrollOpen && (page === 'clients' ? agents.length : projects.length)" type="button" class="ghost" @click="enrollOpen = false">{{ ui.t.cancel }}</button>
       </form>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="quotaError" role="alert">{{ quotaError }}</p>
       <p v-if="loading" role="status">{{ ui.t.desktop.loading }}</p>
-      <p v-else-if="!matching.length && !error" class="empty-state directory-empty"><FolderOpen :size="30"/>{{ filter ? ui.t.layout.noMatch : page === 'clients' ? ui.t.layout.emptyClient : ui.t.layout.emptyProject }}</p>
+      <p v-else-if="!matching.length && !error" class="empty-state directory-empty"><FolderOpen :size="20" aria-hidden="true"/>{{ filter ? ui.t.layout.noMatch : page === 'clients' ? ui.t.layout.emptyClient : ui.t.layout.emptyProject }}</p>
       <p v-if="!loading && target && !matching.some(item => item.id === target)" role="alert">{{ ui.t.desktop.missingTarget }}</p>
-      <section v-for="item in matching" :key="item.id" class="entity" :class="{ located: item.id === target }">
-        <div>
+      <div v-if="matching.length" class="directory-columns" :class="{ 'is-project': page === 'projects' }">
+        <span>{{ page === 'clients' ? ui.t.desktop.instance : ui.t.projects }}</span>
+        <span v-if="page === 'projects'">{{ ui.t.source }}</span>
+        <span>{{ page === 'clients' ? ui.t.usageUi.quota : ui.t.layout.actions }}</span>
+      </div>
+      <section v-for="item in matching" :key="item.id" class="entity" :class="{ located: item.id === target, 'is-project': !('client' in item) }">
+        <div class="entity-main">
           <h2 ref="heading" :data-target="item.id" tabindex="-1">
             <span v-if="'client' in item" class="heading-line" :title="item.name">
               <ClientIcon :client="item.client" :label="ui.t[`client${item.client}`]"/>
               {{ item.discovery === 'DefaultHome' ? instanceLabel(item.id) : item.name }}
             </span>
-            <span v-else class="heading-line"><Folder :size="17"/>{{ item.name }}</span>
-            <small>{{ 'client' in item ? ui.t.desktop.discovery[item.discovery] : ui.t.desktop.proof[item.proof] }}</small>
+            <RouterLink v-else class="project-name" :to="{ name:'projects', query:{ workspace:item.id } }" :aria-label="ui.t.documents.open + ' · ' + item.name" :title="ui.t.documents.open">
+              <Folder :size="16" aria-hidden="true"/>{{ item.name }}<ChevronRight :size="14" aria-hidden="true"/>
+            </RouterLink>
+            <small v-if="'client' in item">{{ ui.t.desktop.discovery[item.discovery] }}</small>
           </h2>
-          <details><summary :title="item.root">{{ shortPath(item.root) }}</summary>
+          <details class="entity-path"><summary :title="item.root">{{ shortPath(item.root) }}</summary>
             <code>{{ item.root }}</code>
             <p v-if="'client' in item">{{ ui.t.desktop.instance }} · {{ item.id }}</p>
           </details>
           <div v-if="'client' in item" class="capabilities">
-            {{ ui.t.desktop.capabilities }}
             <span v-for="capability in item.capabilities" :key="capability">{{ ui.t.desktop.capability[capability] }}</span>
             <span v-if="!item.capabilities.length">{{ ui.t.empty }}</span>
           </div>
           <template v-if="!('client' in item) || item.discovery === 'Manual'">
             <div v-if="pending?.id === item.id" class="remove">
-              <p>{{ ui.t.unregisterImpact }}</p><code>{{ item.root }}</code>
-              <button class="destructive" :disabled="busy" @click="unregister(item)">{{ ui.t.confirmUnregister }}</button>
-              <button :disabled="busy" @click="pending = undefined">{{ ui.t.cancel }}</button>
+              <p>{{ ui.t.unregisterImpact }} <template v-if="!('client' in item)">{{ ui.t.documents.removeCount(documentCount) }}</template></p><code>{{ item.root }}</code>
+              <div class="heading-line">
+                <button class="destructive" :disabled="busy" @click="unregister(item)">{{ ui.t.confirmUnregister }}</button>
+                <button :disabled="busy" @click="pending = undefined">{{ ui.t.cancel }}</button>
+              </div>
             </div>
-            <button v-else class="unregister" :disabled="busy" @click="pending = item">{{ ui.t.unregister }}</button>
+            <button v-else-if="'client' in item" class="ghost unregister" :disabled="busy" @click="pending = item">{{ ui.t.unregister }}</button>
           </template>
         </div>
         <div v-if="'client' in item" class="quota-block">
-          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)"/>
-          <RouterLink :to="{ name:'analytics', query:{ agent:item.id, project:'', model:'' } }"><ChartColumn :size="15"/>{{ ui.t.analytics }}</RouterLink>
+          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)" :heading="false"/>
+          <RouterLink class="quota-analytics" :to="{ name:'analytics', query:{ agent:item.id, project:'', model:'' } }">{{ ui.t.analytics }}<ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
         </div>
-        <div v-else class="project-links">
-          <RouterLink :to="{ name:'skills', query:{ project:item.id } }"><Layers :size="15"/>{{ ui.t.desktop.projectResources }}</RouterLink>
-          <RouterLink :to="{ name:'analytics', query:{ project:item.root, agent:'', model:'' } }"><ChartColumn :size="15"/>{{ ui.t.desktop.projectUsage }}</RouterLink>
-        </div>
+        <template v-else>
+          <span class="project-proof">{{ ui.t.desktop.proof[item.proof] }}</span>
+          <div class="project-links">
+            <RouterLink :to="{ name:'skills', query:{ project:item.id } }">{{ ui.t.desktop.projectResources }}</RouterLink>
+            <RouterLink :to="{ name:'analytics', query:{ project:item.root, agent:'', model:'' } }">{{ ui.t.desktop.projectUsage }}</RouterLink>
+            <button v-if="pending?.id !== item.id" class="ghost unregister" :disabled="busy" @click="prepareProjectRemoval(item)">{{ ui.t.unregister }}</button>
+          </div>
+        </template>
       </section>
     </template>
   </article>
 </template>
 
 <style scoped>
-.directory-heading { padding-inline:clamp(16px,3vw,32px) }
-.directory-search { display:flex; align-items:center; gap:8px; width:min(290px,65%); padding:6px 10px; border:1px solid var(--line); border-radius:6px; color:var(--quiet) }
-.directory-search:focus-within { border-color:var(--accent); outline:2px solid var(--active) }
-.directory-search input { width:100%; min-width:0; outline:none; color:var(--ink); font-size:var(--meta) }
-.agent-page { max-width:1180px; padding-block:20px; container-type:inline-size }
-.enroll { display:flex; gap:10px; align-items:end; flex-wrap:wrap; background:var(--panel); padding:14px 16px; border-radius:8px; margin-bottom:12px }
-.enroll label { display:grid; gap:6px; color:var(--quiet); font-size:var(--meta) }
-.enroll label:last-of-type { flex:1; min-width:170px }
-.enroll :is(button,select,input) { height:34px }
-.entity { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(220px,1fr); gap:24px; padding:20px 12px; font-size:var(--meta) }
-.entity + .entity { border-top:1px solid var(--line) }
-.located { background:var(--active); box-shadow:inset 3px 0 var(--solid) }
-.entity h2 { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin:0 0 4px; font-size:var(--title) }
-.entity h2 small,.capabilities span { font-weight:400; font-size:var(--small); color:var(--quiet); background:var(--panel); border-radius:4px; padding:2px 6px }
-.entity summary { color:var(--accent); font-family:Consolas,monospace }
-.entity code { display:block; margin-bottom:8px; user-select:all }
-.capabilities,.project-links { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; color:var(--quiet) }
-.capabilities span { color:var(--ink) }
-.quota-block { border-left:1px solid var(--line); padding-left:24px }
-.project-links { align-self:center; justify-content:end; gap:18px }
-.entity a { display:inline-flex; align-items:center; gap:6px; min-height:30px }
-.remove { padding:10px; background:var(--panel); margin-top:8px }
-.unregister { color:var(--quiet); margin-top:8px }
-.directory-empty { display:grid; justify-items:center; gap:12px; padding-block:12vh }
-@container (max-width:630px) {
-  .enroll label:last-of-type { flex-basis:100% }
-  .entity { grid-template-columns:minmax(0,1fr); gap:12px }
-  .quota-block { padding-left:0; border-left:0 }
-  .project-links { justify-content:start }
+.directory-heading h1 small { margin-left: 4px; font-weight: 450 }
+.directory-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(280px, 55%);
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--quiet);
+}
+.directory-search:focus-within { border-color: var(--accent); outline: 2px solid var(--active); outline-offset: -1px }
+.directory-search input { width: 100%; min-width: 0; outline: none; color: var(--ink); font-size: var(--meta); background: transparent }
+.agent-page { max-width: 1400px; padding: var(--s-3) var(--gutter) var(--s-6); container-type: inline-size }
+.workspace-heading { justify-content: flex-start; gap: var(--s-2) }
+.workspace-heading h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.workspace-heading a { flex: none }
+.workspace-page { padding-top: 0 }
+.workspace-tabs { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); margin-bottom: var(--s-4); border-bottom: 1px solid var(--line); font-size: var(--meta) }
+.workspace-tabs a { padding: 11px 2px; border-bottom: 2px solid transparent; color: var(--quiet) }
+.workspace-tabs a:hover { text-decoration: none; border-color: var(--line-strong); color: var(--ink) }
+.workspace-tabs a[aria-current=page] { color: var(--accent); border-color: var(--accent); font-weight: 600 }
+.workspace-overview { max-width: 880px; font-size: var(--meta) }
+.workspace-overview dl { margin: 0; border-top: 0; padding-top: 0 }
+.workspace-overview code { user-select: all }
+.workspace-overview a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 16px 8px; border-bottom: 1px solid var(--line); color: var(--ink) }
+.workspace-overview a:hover { text-decoration: none; background: var(--panel); color: var(--accent) }
+.workspace-overview span { grid-column: 1; color: var(--quiet); font-weight: 400 }
+.workspace-overview svg { grid-area: 1 / 2 / 3; color: var(--quiet) }
+.enroll {
+  display: flex;
+  gap: var(--s-2);
+  align-items: end;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 var(--s-4);
+  margin-bottom: var(--s-4);
+}
+.enroll label { display: grid; gap: 4px; color: var(--quiet); font-size: var(--small) }
+.enroll label:last-of-type { flex: 1; min-width: 180px }
+.enroll :is(button, select, input) { height: 32px; min-height: 32px }
+.directory-columns, .entity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 44%);
+  gap: var(--s-5);
+  padding: var(--s-4) var(--s-2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--meta);
+}
+.is-project { grid-template-columns: minmax(0, 1fr) 14% minmax(270px, 32%); align-items: center; padding-block: 12px }
+.is-project:hover { background: var(--panel) }
+.directory-columns { padding-block: var(--s-2); color: var(--quiet); font-size: var(--small); font-weight: 500 }
+.is-project > :last-child { justify-self: end }
+.project-proof { color: var(--quiet); font-size: var(--meta) }
+.entity.located { background: var(--active) }
+.entity h2 { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 2px; font-size: var(--body); font-weight: 600; color: var(--ink) }
+.entity h2 small { font-weight: 400 }
+.project-name { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; min-width: 0 }
+.project-name svg { color: var(--quiet) }
+.project-name:hover { color: var(--accent) }
+.entity-path { min-width: 0 }
+.entity-path:not([open]) summary { list-style-position: inside; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.entity-path summary { color: var(--quiet); font: var(--small)/1.5 Consolas, monospace; padding-block: 2px }
+.entity-path summary:hover { color: var(--accent) }
+.entity-path code { display: block; margin: 4px 0 6px; font: var(--small)/1.5 Consolas, monospace; user-select: all; color: var(--ink) }
+.capabilities { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px }
+.capabilities span { font-size: var(--small); color: var(--quiet) }
+.capabilities span + span::before { content: '·'; margin-right: 6px }
+.quota-block { display: flex; flex-direction: column; min-width: 0; gap: 4px }
+.quota-block :deep(.quota-row) { padding: 0 0 4px }
+.quota-block :deep(.quota-row + .quota-row) { padding-top: var(--s-2) }
+.quota-analytics { display: inline-flex; align-items: center; gap: 4px; font-size: var(--small); color: var(--quiet); align-self: flex-start }
+.project-links { display: flex; align-items: center; justify-content: end; gap: var(--s-3); flex-wrap: wrap }
+.project-links a { display: inline-flex; align-items: center; min-height: 28px; color: var(--quiet); font-size: var(--meta) }
+.project-links a:hover, .quota-analytics:hover { color: var(--accent) }
+.remove { display: grid; gap: 6px; padding: var(--s-2) var(--s-3); background: var(--panel); border-radius: var(--r-sm); margin-top: var(--s-2) }
+.remove p { margin: 0; font-size: var(--small) }
+.unregister { color: var(--quiet); font-size: var(--small); min-height: 26px; padding: 2px 8px }
+.unregister:hover { color: var(--danger); background: var(--danger-soft) }
+.directory-empty { display: grid; justify-items: center; gap: var(--s-3); padding-block: 12vh }
+@container (max-width: 680px) {
+  .enroll label:last-of-type { flex-basis: 100% }
+  .directory-columns { display: none }
+  .entity { grid-template-columns: minmax(0, 1fr); gap: var(--s-2) }
+  .entity.is-project { grid-template-columns: minmax(0, 1fr) auto }
+  .is-project > :last-child { grid-column: 1 / -1; justify-self: start }
+  .project-links { justify-content: start }
+  .quota-block { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); padding-top: var(--s-3) }
 }
 </style>

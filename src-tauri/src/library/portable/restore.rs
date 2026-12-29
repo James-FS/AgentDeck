@@ -25,19 +25,14 @@ pub struct Restoration {
 
 #[cfg(windows)]
 pub(super) fn pin_directory(path: &Path) -> Result<fs::File> {
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-    use windows_sys::Win32::Storage::FileSystem::*;
     check(path)?;
-    let guard = fs::File::options()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
-        .open(path)?;
-    let metadata = guard.metadata()?;
-    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(UnsafeEntry);
-    }
-    Ok(guard)
+    crate::backup::open_pinned_directory(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            UnsafeEntry
+        } else {
+            error.into()
+        }
+    })
 }
 
 #[cfg(not(windows))]

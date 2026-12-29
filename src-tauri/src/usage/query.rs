@@ -239,26 +239,159 @@ pub fn groups(
     }
     Ok(out)
 }
+fn whole_session() -> UsageQuery {
+    UsageQuery {
+        start_ms: i64::MIN,
+        end_ms: i64::MAX,
+        source_key: None,
+        instance_id: None,
+        model: None,
+        order_by_tokens: None,
+        weekday_hour: None,
+        project_id: None,
+        account_id: None,
+        dimension: UsageDimension::Session,
+        utc_offset_minutes: 0,
+    }
+}
+
 pub fn session(db: &Connection, id: String) -> UsageResult<Option<UsageGroup>> {
-    Ok(groups(
-        db,
-        UsageQuery {
-            start_ms: i64::MIN,
-            end_ms: i64::MAX,
-            source_key: None,
-            instance_id: None,
-            model: None,
-            order_by_tokens: None,
-            weekday_hour: None,
-            project_id: None,
-            account_id: None,
-            dimension: UsageDimension::Session,
-            utc_offset_minutes: 0,
-        },
-        None,
-        Some(id),
-    )?
-    .pop())
+    Ok(groups(db, whole_session(), None, Some(id))?.pop())
+}
+
+#[derive(Debug, PartialEq, Serialize, Type)]
+pub enum PerformanceEvidence {
+    GenerationInterval,
+    RequestDuration,
+    MissingOutput,
+    InvalidTiming,
+    HistoricalUnknown,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub struct PerformanceRecord {
+    pub record_key: String,
+    #[specta(type=f64)]
+    pub occurred_at_ms: i64,
+    pub model: Option<String>,
+    #[specta(type=Option<f64>)]
+    pub output_tokens: Option<i64>,
+    #[specta(type=Option<f64>)]
+    pub effective_ms: Option<i64>,
+    #[specta(type=Option<f64>)]
+    pub ttft_ms: Option<i64>,
+    #[specta(type=Option<f64>)]
+    pub request_duration_ms: Option<i64>,
+    pub speed: Option<f64>,
+    pub evidence: PerformanceEvidence,
+}
+
+#[derive(Serialize, Type)]
+pub struct SessionPerformance {
+    pub summary: Option<UsageGroup>,
+    pub records: Vec<PerformanceRecord>,
+    pub next: Option<u32>,
+}
+
+#[derive(Serialize, Type)]
+pub struct RecentPerformance {
+    pub instance_id: String,
+    pub session_key: String,
+    pub record: PerformanceRecord,
+}
+
+pub fn recent_codex_performance(db: &Connection) -> UsageResult<Option<RecentPerformance>> {
+    Ok(db
+        .query_row(
+            "SELECT record_key, occurred_at_ms, model, output_total, effective_ms, ttft_ms,
+                    request_duration_ms, output_speed_tps, speed_quality, instance_id, json_array(source_key,session_id)
+         FROM usage_records JOIN usage_sources USING(source_key)
+         WHERE semantics IN ('CodexDeltaOrSnapshot','CodexThread')
+         ORDER BY occurred_at_ms DESC, source_key, record_key DESC LIMIT 1",
+            [],
+            |row| Ok(RecentPerformance { record: performance_record(row)?, instance_id: row.get(9)?, session_key: row.get(10)? }),
+        )
+        .optional()?)
+}
+
+fn performance_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<PerformanceRecord> {
+    let output_tokens: Option<i64> = row.get(3)?;
+    let request_duration_ms: Option<i64> = row.get(6)?;
+    let quality: String = row.get(8)?;
+    let evidence = match quality.as_str() {
+        "Measured" => PerformanceEvidence::GenerationInterval,
+        "Estimated" => PerformanceEvidence::RequestDuration,
+        "Unavailable" if output_tokens.is_none() => PerformanceEvidence::MissingOutput,
+        "Unavailable" if request_duration_ms.is_some_and(|ms| ms <= 0) => {
+            PerformanceEvidence::InvalidTiming
+        }
+        "Unavailable" => PerformanceEvidence::HistoricalUnknown,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    Ok(PerformanceRecord {
+        record_key: row.get(0)?,
+        occurred_at_ms: row.get(1)?,
+        model: row.get(2)?,
+        output_tokens,
+        effective_ms: row.get(4)?,
+        ttft_ms: row.get(5)?,
+        request_duration_ms,
+        speed: row.get(7)?,
+        evidence,
+    })
+}
+
+pub fn session_performance(
+    db: &Connection,
+    session_id: String,
+    filters: Option<UsageQuery>,
+    offset: u32,
+) -> UsageResult<SessionPerformance> {
+    const PAGE: u32 = 50;
+    let (source, session): (String, String) =
+        serde_json::from_str(&session_id).map_err(|_| UsageError::InvalidRange)?;
+    let mut query = filters.unwrap_or_else(whole_session);
+    query.dimension = UsageDimension::Session;
+    let tx = db.unchecked_transaction()?;
+    let records = {
+        let sql = format!(
+            "SELECT record_key, occurred_at_ms, model, output_total, effective_ms, ttft_ms,
+                    request_duration_ms, output_speed_tps, speed_quality {FILTERED}
+             AND source_key=?10 AND session_id=?11
+             ORDER BY occurred_at_ms DESC, record_key DESC LIMIT ?12 OFFSET ?13"
+        );
+        let mut stmt = tx.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params![
+                query.start_ms,
+                query.end_ms,
+                query.source_key,
+                query.instance_id,
+                query.model,
+                query.project_id,
+                query.account_id,
+                query.utc_offset_minutes,
+                query.weekday_hour,
+                source,
+                session,
+                PAGE + 1,
+                offset
+            ],
+            performance_record,
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let key = serde_json::to_string(&(source, session)).map_err(|_| UsageError::InvalidRange)?;
+    let summary = groups(&tx, query, None, Some(key))?.pop();
+    tx.commit()?;
+    let next = (records.len() > PAGE as usize)
+        .then(|| offset.checked_add(PAGE))
+        .flatten();
+    Ok(SessionPerformance {
+        summary,
+        records: records.into_iter().take(PAGE as usize).collect(),
+        next,
+    })
 }
 pub fn clear(db: &mut Connection, s: ClearScope) -> UsageResult<u32> {
     if s.start_ms >= s.end_ms {

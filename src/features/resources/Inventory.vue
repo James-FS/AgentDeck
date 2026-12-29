@@ -2,7 +2,7 @@
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { Blocks, BookOpen, FileText, GitCompare, Plug, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
+import { ChevronRight, GitCompare, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import {
@@ -304,7 +304,7 @@ if (desktop) {
     <template #list>
       <header>
         <h1>{{ page === 'skills' ? (skillOrigin === 'Project' ? ui.t.projectSkills : ui.t.pluginSkills) : ui.t[page] }}</h1>
-        <button v-if="desktop" class="action" :disabled="actionBusy || loading" @click="refresh">
+        <button v-if="desktop" class="action ghost list-refresh" :disabled="actionBusy || loading" @click="refresh">
           <RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}
         </button>
       </header>
@@ -315,48 +315,51 @@ if (desktop) {
             <option value="Plugin">{{ ui.t.inventoryInstalled }}</option>
             <option value="Catalog">{{ ui.t.inventoryCatalog }}</option>
           </select>
-          <label class="flex items-center gap-2"><Search :size="14"/>
+          <label><Search :size="14" aria-hidden="true"/>
             <input v-model="keyword" :placeholder="ui.t.search" :aria-label="ui.t.search">
-            <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14"/></button>
+            <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14" aria-hidden="true"/></button>
           </label>
-          <select v-if="page !== 'skills' || skillOrigin !== 'Project'" v-model="origin" :aria-label="ui.t.source">
-            <option :value="null">{{ ui.t.inventoryOrdinary }}</option>
-            <option v-for="option in origins" :key="option" :value="option">{{ ui.t.inventoryOrigins[option] }}</option>
-          </select>
-          <select v-model="scope" :aria-label="ui.t.inventoryScope">
-            <option value="">{{ ui.t.inventoryAllScopes }}</option>
-            <option value="User">{{ ui.t.inventoryUserScope }}</option>
-            <option value="Unknown">{{ ui.t.inventoryUnknownScope }}</option>
-            <option v-for="project in projects" :key="project.id" :value="project.id">
-              {{ project.name }} · {{ project.root }}
-            </option>
-          </select>
-          <div v-if="!catalogView" class="inventory-preferences">
-            <button v-for="key in preferenceKeys" :key="key" class="action" type="button"
-              :aria-pressed="preferenceFilter[key]" @click="preferenceFilter[key] = !preferenceFilter[key]">
-              <component :is="key === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ ui.t.inventoryPreferences[key] }}
-            </button>
+          <div :class="{ 'filter-pair': page !== 'skills' || skillOrigin !== 'Project' }">
+            <select v-if="page !== 'skills' || skillOrigin !== 'Project'" v-model="origin" :aria-label="ui.t.source" :title="origin ? ui.t.inventoryOrigins[origin] : ui.t.inventoryOrdinary">
+              <option :value="null">{{ ui.t.inventoryOrdinary }}</option>
+              <option v-for="option in origins" :key="option" :value="option">{{ ui.t.inventoryOrigins[option] }}</option>
+            </select>
+            <select v-model="scope" :aria-label="ui.t.inventoryScope">
+              <option value="">{{ ui.t.inventoryAllScopes }}</option>
+              <option value="User">{{ ui.t.inventoryUserScope }}</option>
+              <option value="Unknown">{{ ui.t.inventoryUnknownScope }}</option>
+              <option v-for="project in projects" :key="project.id" :value="project.id">
+                {{ project.name }} · {{ project.root }}
+              </option>
+            </select>
           </div>
-          <details><summary>{{ ui.t.inventoryRegisterProject }}</summary>
-            <form class="flex gap-2" @submit.prevent="registerProject">
-              <label class="min-w-0 flex-1">
-                <input v-model="projectRoot" required :aria-label="ui.t.inventoryProjectRoot"
-                  :placeholder="ui.t.inventoryProjectRoot">
-              </label>
-              <button class="action">{{ ui.t.inventoryRegisterProject }}</button>
-            </form>
-          </details>
+          <div class="filter-bar">
+            <template v-if="!catalogView">
+              <button v-for="key in preferenceKeys" :key="key" class="action" type="button"
+                :aria-pressed="preferenceFilter[key]" @click="preferenceFilter[key] = !preferenceFilter[key]">
+                <component :is="key === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ ui.t.inventoryPreferences[key] }}
+              </button>
+            </template>
+            <details><summary>{{ ui.t.inventoryRegisterProject }}</summary>
+              <form class="grid gap-2" @submit.prevent="registerProject">
+                <label class="min-w-0 flex-1">
+                  <input v-model="projectRoot" required :aria-label="ui.t.inventoryProjectRoot"
+                    :placeholder="ui.t.inventoryProjectRoot">
+                </label>
+                <button class="action">{{ ui.t.inventoryRegisterProject }}</button>
+              </form>
+            </details>
+          </div>
         </fieldset>
         <p v-if="actionError" class="p-4" role="alert">{{ ui.t[actionError.kind] }} · {{ actionError.context }}</p>
         <p v-if="actionBusy || loading" class="p-4" role="status">{{ ui.t.inventoryLoading }}</p>
         <p v-else-if="listError" class="p-4" role="alert">{{ ui.t[listError.kind] }} · {{ listError.context }}</p>
-        <p v-else-if="!items.length" class="p-4">{{ ui.t.empty }}</p>
-        <button v-for="item in items" :key="item.binding_id" class="resource catalog-row"
+        <p v-else-if="!items.length" class="empty-state">{{ ui.t.empty }}</p>
+        <button v-for="item in items" :key="item.binding_id" class="resource catalog-row inventory-entry"
           :disabled="actionBusy" :aria-pressed="selected === item.binding_id" @click="select(item.binding_id)">
-          <component :is="page === 'plugins' ? Blocks : page === 'mcp' ? Plug : BookOpen" :size="16" aria-hidden="true"/>
           <strong :title="nameOf(item.definition)">{{ nameOf(item.definition) }}</strong>
           <span class="agent-mark" :data-client="clientOf(item.instance_id)" :title="instanceLabel(item.instance_id)">{{ ui.t.inventoryOrigins[item.origin] }}</span>
-          <small>{{ ui.t.inventoryStates[item.state] }}</small>
+          <small class="inv-state" :class="{ enabled: item.state === 'Enabled' }">{{ ui.t.inventoryStates[item.state] }}</small>
         </button>
         <div v-if="previousOffsets.length || next !== null" class="flex gap-2 p-3">
           <button v-if="previousOffsets.length" class="action" :disabled="loading || actionBusy" @click="previousPage">
@@ -369,7 +372,15 @@ if (desktop) {
       </template>
     </template>
     <template #detail>
-      <header><FileText :size="16"/>{{ ui.t.detail }}</header>
+      <header>
+        <template v-if="detail && !detailLoading">
+          <ClientIcon :client="clientOf(detail.entry.instance_id)" :label="instanceLabel(detail.entry.instance_id)"/>
+          <span :title="detail.entry.instance_id">{{ instanceLabel(detail.entry.instance_id) }}</span>
+          <ChevronRight :size="14" aria-hidden="true"/>
+          <span>{{ ui.t.inventoryKinds[detail.entry.kind] }}</span>
+        </template>
+        <template v-else>{{ ui.t.detail }}</template>
+      </header>
       <p v-if="mcpSaved" class="p-4" role="status">{{ ui.t.mcpSaved(mcpSaved) }}</p>
       <p v-if="detailLoading" class="p-4" role="status">{{ ui.t.inventoryLoading }}</p>
       <p v-else-if="detailError" class="p-4" role="alert">{{ ui.t[detailError.kind] }} · {{ detailError.context }}</p>
@@ -384,19 +395,15 @@ if (desktop) {
         <button v-if="selected && selected !== detail.entry.binding_id" class="action" @click="select(selected, true, true)">
           {{ ui.t.inventoryBackToSelection }}
         </button>
-        <div class="heading-line entry-kind">
-          <ClientIcon :client="clientOf(detail.entry.instance_id)" :label="instanceLabel(detail.entry.instance_id)"/>
-          <span :title="detail.entry.instance_id">{{ instanceLabel(detail.entry.instance_id) }}</span>
-          <small>{{ ui.t.inventoryKinds[detail.entry.kind] }}</small>
-          <small v-if="detail.entry.definition.Mcp">{{ ui.t.inventoryTransports[detail.entry.definition.Mcp.transport] }}</small>
-        </div>
         <h1 ref="detailHeading" tabindex="-1">{{ nameOf(detail.entry.definition) }}</h1>
-        <div class="heading-line resource-tools">
+        <p v-if="detail.entry.kind === 'Mcp' && detail.owner">{{ ui.t.mcpPluginReadOnly }}</p>
+        <div class="resource-tools">
+          <button v-if="detail.entry.kind === 'Mcp' && !detail.owner" class="action primary" :disabled="actionBusy" @click="openMcpEditor">{{ ui.t.mcpEdit }}</button>
           <button v-if="comparisonKind" class="action" :disabled="actionBusy" @click="openComparison">
             <GitCompare :size="14" aria-hidden="true"/>{{ ui.t.compareCopies }}
           </button>
           <p v-if="detail.entry.kind === 'Catalog'">{{ ui.t.inventoryCatalogNotice }}</p>
-          <div v-else class="flex flex-wrap gap-2">
+          <div v-else class="pref-group">
             <button v-for="key in preferenceKeys" :key="key" class="action" type="button"
               :disabled="actionBusy" :aria-pressed="detail.entry[key]" @click="togglePreference(detail.entry, key)">
               <component :is="key === 'favorite' ? Star : Tag" :size="14" aria-hidden="true"/>{{ ui.t.inventoryPreferences[key] }}
@@ -410,16 +417,12 @@ if (desktop) {
           <dd v-if="detail.entry.scope === 'User'">{{ ui.t.inventoryUserScope }}</dd>
           <dd v-else-if="detail.entry.scope === 'Unknown'">{{ ui.t.inventoryUnknownScope }}</dd>
           <dd v-else>{{ detail.entry.scope.Project.name }} · {{ detail.entry.scope.Project.root }}</dd>
-          <dt>{{ ui.t.inventoryState }}</dt><dd>{{ ui.t.inventoryStates[detail.entry.state] }}</dd>
-          <dt>{{ ui.t.path }}</dt><dd><details v-if="shortPath(detail.entry.target) !== detail.entry.target"><summary>{{ shortPath(detail.entry.target) }}</summary><code>{{ detail.entry.target }}</code></details><template v-else>{{ detail.entry.target }}</template></dd>
+          <dt>{{ ui.t.inventoryState }}</dt><dd><span class="inv-state" :class="{ enabled: detail.entry.state === 'Enabled' }">{{ ui.t.inventoryStates[detail.entry.state] }}</span></dd>
+          <dt>{{ ui.t.path }}</dt><dd><details v-if="shortPath(detail.entry.target) !== detail.entry.target"><summary>{{ shortPath(detail.entry.target) }}</summary><code>{{ detail.entry.target }}</code></details><code v-else>{{ detail.entry.target }}</code></dd>
           <template v-if="detail.entry.definition.Mcp">
             <dt>{{ ui.t.inventoryTransport }}</dt><dd>{{ ui.t.inventoryTransports[detail.entry.definition.Mcp.transport] }}</dd>
           </template>
         </dl>
-        <template v-if="detail.entry.kind === 'Mcp'">
-          <p v-if="detail.owner">{{ ui.t.mcpPluginReadOnly }}</p>
-          <button v-else class="action primary" :disabled="actionBusy" @click="openMcpEditor">{{ ui.t.mcpEdit }}</button>
-        </template>
         <template v-if="detail.entry.kind === 'Mcp' || detail.entry.kind === 'Skill'">
           <h2>{{ ui.t.inventoryOwner }}</h2>
           <button v-if="detail.owner" class="action" @click="select(detail.owner.binding_id, false)">
@@ -431,25 +434,34 @@ if (desktop) {
           <h2>{{ ui.t.inventoryComponents }}</h2>
           <ul v-if="detail.components.length" :aria-label="ui.t.inventoryComponents">
             <li v-for="component in detail.components" :key="component.binding_id">
-              <button class="action" @click="select(component.binding_id, false)">
-                {{ ui.t.inventoryKinds[component.kind] }} · {{ nameOf(component.definition) }}
+              <button class="component-link" @click="select(component.binding_id, false)">
+                {{ ui.t.inventoryKinds[component.kind] }} · {{ nameOf(component.definition) }}<ChevronRight :size="14" aria-hidden="true"/>
               </button>
             </li>
           </ul>
           <p v-else>{{ ui.t.inventoryNoComponents }}</p>
         </template>
       </article>
+      <p v-else-if="desktop && !loading && !listError" class="empty-state">{{ ui.t.layout.inventoryHint }}</p>
     </template>
   </SplitView>
 </template>
 
 <style scoped>
-.inventory-preferences { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
-.entry-kind { font-size:var(--meta); margin-bottom:8px }
-.entry-kind small { padding-left:8px; border-left:1px solid var(--line) }
-.resource-tools { margin-top:18px }
-@container(max-width:230px) { .inventory-preferences { grid-template-columns:1fr } }
-.action[aria-pressed="true"] { background: var(--active); border-color: var(--accent); }
-.resource strong { overflow: hidden; text-overflow: ellipsis; }
-article { overflow-wrap: anywhere; }
+.inventory-entry > strong { grid-column: 1 / -1 }
+.inventory-entry > .agent-mark { display: flex; font-weight: 400 }
+.split .inventory-entry > small { grid-row: 2; max-width: 52cqi }
+.inventory-entry > .inv-state { justify-self: end }
+.resource-detail dl { margin-block: var(--s-4) }
+.component-link { width: 100%; justify-content: space-between; text-align: left; background: transparent; border-color: transparent; overflow-wrap: anywhere }
+.component-link svg { color: var(--quiet) }
+header span { overflow-wrap: anywhere }
+.inv-state { display: inline-flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
+.inv-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+.inv-state.enabled { color: var(--accent) }
+.filters details form { margin-top: 6px }
+@container (max-width: 245px) {
+  .split .inventory-entry > .inv-state { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: 100%; white-space: normal }
+  .inventory-entry > .agent-mark { grid-column: 1 / -1 }
+}
 </style>

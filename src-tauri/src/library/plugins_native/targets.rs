@@ -63,7 +63,7 @@ fn local_source(index: &Path, value: &str, levels: usize) -> Result<Option<PathB
 
 fn claude_targets(agent: &resources::Agent, root: &Path) -> Result<Vec<Evidence>> {
     let mut entries = BTreeMap::new();
-    for receipt in claude::plugins::user_receipts(agent).map_err(instance_error)? {
+    for receipt in claude::plugins::user_manifest_receipts(agent).map_err(instance_error)? {
         if !qualified(&receipt.id) {
             continue;
         }

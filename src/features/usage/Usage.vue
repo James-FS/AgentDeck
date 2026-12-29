@@ -3,12 +3,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { isTauri } from '@tauri-apps/api/core'
 import { useRoute } from 'vue-router'
-import { Activity, ArrowLeft, ArrowUpRight, Clock3, Database, Layers, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, Clock3, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
 import { clientOf, instanceLabel, localTime, manualNames, manualSources } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
+import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
 import TrendChart from './TrendChart.vue'
+import MetricSwitch from './MetricSwitch.vue'
 import UsageTable from './UsageTable.vue'
+import SessionPerformance from './SessionPerformance.vue'
+import RecentPerformance from './RecentPerformance.vue'
 import { bucketStart, cacheStats, clipBucket, percent, periodLabel, sumKnown, timeWindow, utcInput, useInsightView, vDrill } from './insights'
 import QuotaControls from './QuotaControls.vue'
 import { useDesktop } from '../../app/desktop'
@@ -113,6 +117,7 @@ const query = computed<UsageQuery_Deserialize>(() => ({
   weekday_hour: page === 'sessions' && weekdayHour.value ? weekdayHour.value : null,
   project_id: project.value || null, utc_offset_minutes: 0,
 }))
+const filtersOpen = ref(true)
 const presets = [['day',1], ['week',7], ['month',30], ['all',0]] as const
 const maintenance = ref<HTMLDetailsElement>()
 watch(action, next => {
@@ -372,11 +377,12 @@ if (desktop) {
 
 <template>
   <header class="usage-heading">
-    <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="{name:origin}" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="17"/></RouterLink>
+    <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="{name:origin}" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <RouterLink v-else-if="origin === 'projects' && queryValue('workspace')" :to="{name:'projects', query:{ workspace:queryValue('workspace'), tab:queryValue('workspaceTab') }}" class="origin" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <h1>{{ ui.t[page] }}</h1>
     <template v-if="desktop && page === 'analytics'">
-      <button class="toolbar-button" :disabled="busy || !!action" @click="run('refresh')"><RefreshCw :size="14"/>{{ t.refresh }}</button>
-      <details class="maintenance" ref="maintenance">
+      <button class="toolbar-button" :disabled="busy || !!action" @click="run('refresh')"><RefreshCw :size="14" aria-hidden="true"/>{{ t.refresh }}</button>
+      <details class="maintenance" ref="maintenance" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
         <summary>{{ ui.t.layout.maintenance }}</summary>
         <div>
           <button :disabled="busy || !!action" @click="action = 'import'">{{ words.importUsage }}</button>
@@ -388,17 +394,20 @@ if (desktop) {
     </template>
   </header>
   <article v-if="!desktop"><p>{{ t.desktop }}</p></article>
-  <article v-else class="usage">
+  <article v-else class="usage" :class="{ sessions: page === 'sessions' }">
     <div class="periods">
       <button v-for="[key,days] in presets" :key="key" :aria-pressed="matchesPeriod(days)" :disabled="busy" @click="choosePeriod(days)">{{ ui.t.layout[key] }}</button>
-      <small><Clock3 :size="14"/> UTC</small>
-      <button v-if="narrowed" class="clear-filters" :disabled="busy" @click="clearFilters"><X :size="13"/>{{ words.clearFilters }}</button>
+      <small><Clock3 :size="14" aria-hidden="true"/> UTC</small>
+      <button class="filter-toggle" :aria-expanded="filtersOpen" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
+        <ListFilter :size="14" aria-hidden="true"/>{{ filtersOpen ? ui.t.layout.hideFilters : ui.t.layout.filters }}
+      </button>
+      <button v-if="narrowed" class="clear-filters" :disabled="busy" @click="clearFilters"><X :size="14" aria-hidden="true"/>{{ words.clearFilters }}</button>
       <div v-if="page === 'sessions'" class="segmented session-order">
         <button :aria-pressed="order === 'recent'" @click="order = 'recent'">{{ words.recent }}</button>
         <button :aria-pressed="order === 'tokens'" @click="order = 'tokens'">{{ words.largest }}</button>
       </div>
     </div>
-    <fieldset id="usage-controls" class="controls" :disabled="busy">
+    <fieldset v-show="filtersOpen" id="usage-controls" class="controls" :disabled="busy">
       <label>{{ t.start }}<input v-model="start" type="datetime-local" step="0.001" :aria-label="t.start"></label>
       <label>{{ t.end }}<input v-model="end" type="datetime-local" step="0.001" :aria-label="t.end"></label>
       <label>{{ t.agent }}
@@ -411,7 +420,7 @@ if (desktop) {
         </select>
       </label>
       <label>{{ t.model }}
-        <button v-if="unknown" class="unknown-model" :aria-label="words.modelFilter" @click="unknown = ''">{{ words.unknown }}<X :size="13"/></button>
+        <button v-if="unknown" class="unknown-model" :aria-label="words.modelFilter" @click="unknown = ''">{{ words.unknown }}<X :size="14" aria-hidden="true"/></button>
         <input v-else v-model="model" list="usage-models" autocomplete="off" :placeholder="t.allModels" :aria-label="t.model">
         <datalist id="usage-models"><option v-for="name in modelOptions" :key="name" :value="name"/></datalist>
       </label>
@@ -424,7 +433,7 @@ if (desktop) {
     </fieldset>
 
     <button v-if="page === 'sessions' && weekdayHour" class="unknown-model" :aria-label="words.clearHour" @click="weekdayHour = ''">
-      {{ t.weekdays[Number(weekdayHour[0])] }} {{ weekdayHour.slice(2) }}:00 UTC <X :size="14"/>
+      {{ t.weekdays[Number(weekdayHour[0])] }} {{ weekdayHour.slice(2) }}:00 UTC <X :size="14" aria-hidden="true"/>
     </button>
     <p v-if="project === unassigned">{{ t.unassignedNote }}</p>
     <p v-if="optionsError" role="alert">{{ optionsError }}</p>
@@ -450,14 +459,14 @@ if (desktop) {
       <div v-else-if="action" class="confirmation">
         <p>{{ action === 'clear' ? t.clearImpact : t.rebuildImpact }}</p>
         <p v-if="action === 'clear'">{{ time(bounds.start_ms) }} → {{ time(bounds.end_ms) }}</p>
-        <button @click="run(action)">{{ action === 'clear' ? t.clearConfirm : t.rebuild }}</button>
+        <button :class="{ destructive: action === 'clear' }" @click="run(action)">{{ action === 'clear' ? t.clearConfirm : t.rebuild }}</button>
         <button @click="action = undefined">{{ ui.t.cancel }}</button>
       </div>
       <p v-if="cleared" role="status">{{ t.cleared }}</p>
       <p v-if="busy" role="status">{{ t.read }}</p>
       <ul v-if="report" class="counters" role="status" :aria-label="words.results">
         <li v-for="key in counters" :key="key" :class="{issue: key === 'unreadable_sessions' && report[key]}">{{ t.stats[key] }} · <strong>{{ report[key] }}</strong></li>
-        <li><button :aria-label="words.dismiss" @click="report = undefined"><X :size="14"/></button></li>
+        <li><button :aria-label="words.dismiss" @click="report = undefined"><X :size="14" aria-hidden="true"/></button></li>
       </ul>
       <div class="controls view-tabs">
         <button v-for="view in dimensions" :key="view" :aria-pressed="dimension === view"
@@ -471,20 +480,24 @@ if (desktop) {
 
     <p v-if="loading" role="status">{{ t.read }}</p>
     <p v-if="error" role="alert">{{ t.errors[error] }}</p>
-    <p v-if="!loading && !error && !rows.length">{{ t.noData }}</p>
+    <div v-if="!loading && !error && !rows.length" class="empty-state">
+      <p role="status">{{ t.noData }}</p>
+      <button v-if="start || end || narrowed" class="ghost" @click="choosePeriod(0); clearFilters()">{{ ui.t.layout.resetRange }}</button>
+      <RouterLink v-else :to="{ name: 'settings', hash: '#background' }">{{ ui.t.desktop.background }}</RouterLink>
+    </div>
 
     <template v-if="page === 'analytics' && rows.length">
       <div class="metrics-head">
         <div class="total-tokens">
-          <small><Layers :size="16"/>{{ ui.t.layout.tokens }}</small>
+          <small>{{ ui.t.layout.tokens }}</small>
           <strong>{{ display(visibleTokens) }}</strong>
         </div>
-        <div :title="words.requestHelp"><small><Activity :size="16"/>{{ t.requests }}</small><strong>{{ display(requests) }}</strong></div>
+        <div :title="words.requestHelp"><small>{{ t.requests }}</small><strong>{{ display(requests) }}</strong></div>
         <div :title="words.cacheHelp">
-          <small><Database :size="16"/>{{ words.hitRate }}</small><strong>{{ percent(cache.rate) }}</strong>
+          <small>{{ words.hitRate }}</small><strong>{{ percent(cache.rate) }}</strong>
           <small class="sample-note">{{ words.coverage }} · {{ display(cache.samples) }} / {{ display(requests) }}</small>
         </div>
-        <div><small><ArrowUpRight :size="16"/>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
+        <div><small>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
       </div>
       <div class="breakdown-strip">
         <span v-for="part in tokenParts" :key="part" :data-kind="part">{{ t.tokens[part] }} <strong>{{ display(total(part)) }}</strong></span>
@@ -493,8 +506,8 @@ if (desktop) {
       <section v-if="dimension === 'Trend'" class="trend-panel">
         <TrendChart :rows="rows" :dates="timeline.keys" :query="chartQuery" :target="drill" :title="words.trend">
           <div v-if="timeline.older || timeline.newer" class="chart-pager">
-            <button :disabled="!timeline.older" :aria-label="words.older" @click="chartPage++"><ChevronLeft :size="15"/></button>
-            <button :disabled="!timeline.newer" :aria-label="words.newer" @click="chartPage--"><ChevronRight :size="15"/></button>
+            <button :disabled="!timeline.older" :aria-label="words.older" @click="chartPage++"><ChevronLeft :size="14" aria-hidden="true"/></button>
+            <button :disabled="!timeline.newer" :aria-label="words.newer" @click="chartPage--"><ChevronRight :size="14" aria-hidden="true"/></button>
           </div>
         </TrendChart>
         <div class="axis">
@@ -516,7 +529,7 @@ if (desktop) {
         <div class="axis"><small>{{ calendar[0].date }}</small><small>{{ calendar[calendar.length-1].date }}</small></div>
       </details>
     </template>
-    <div v-if="page === 'analytics' && query.dimension === 'Heatmap' && rows.length" class="scroll">
+    <div v-if="page === 'analytics' && query.dimension === 'Heatmap' && rows.length" class="scroll" role="region" :aria-label="t.heatmapLabel" tabindex="0">
       <table class="heatmap" :aria-label="t.heatmapLabel">
         <caption>{{ t.heatmapLabel }}</caption>
         <thead><tr><th scope="col">{{ t.hour }}</th><th v-for="hour in 24" :key="hour" scope="col">{{ hour - 1 }}</th></tr></thead>
@@ -552,14 +565,14 @@ if (desktop) {
             <button v-if="more" :disabled="loading" @click="read(offset + 50)">{{ ui.t.inventoryNext }}</button>
           </div>
       </div>
-      <div class="inspector">
+      <div class="inspector" :key="sessionId">
         <template v-if="page === 'sessions'">
-          <p v-if="rows.length && !session && !missing && !error" class="empty-state session-empty"><MessagesSquare :size="30"/>{{ ui.t.layout.choose }}</p>
+          <p v-if="rows.length && !session && !missing && !error" class="empty-state session-empty"><MessagesSquare :size="20" aria-hidden="true"/>{{ ui.t.layout.choose }}</p>
           <p v-if="missing">{{ t.noSession }}</p>
           <section v-if="session" :aria-label="t.sessionDetail">
             <div class="session-heading">
               <div>
-                <small><MessagesSquare :size="15"/>{{ t.sessionDetail }}</small>
+                <small><MessagesSquare :size="14" aria-hidden="true"/>{{ t.sessionDetail }}</small>
                 <h2>{{ uid(session.bucket) }}</h2>
               </div>
               <div class="session-total">
@@ -569,11 +582,12 @@ if (desktop) {
             </div>
             <div v-if="scopedSession && scopedSession.requests !== session.requests" class="scope-compare">
               <span>{{ words.scoped }} <strong>{{ display(summaryTokens(scopedSession)) }}</strong> Token · {{ t.requests }} {{ display(scopedSession.requests) }}</span>
-              <ArrowUpRight :size="14"/>
+              <ArrowUpRight :size="14" aria-hidden="true"/>
               <span>{{ words.full }} <strong>{{ display(visibleTokens) }}</strong> Token · {{ t.requests }} {{ display(session.requests) }}</span>
             </div>
             <small>{{ ui.t.layout.whole }}</small>
-            <div v-if="visibleTokens" class="composition">
+            <div class="metrics-switch"><MetricSwitch v-model="metricView"/></div>
+            <div v-if="visibleTokens && metricView !== 'performance'" class="composition">
               <div class="segments" aria-hidden="true">
                 <i v-for="key in tokenParts" :key="key" :data-kind="key" :style="{flexGrow: session[key] ?? 0}"/>
               </div>
@@ -581,7 +595,7 @@ if (desktop) {
                 <span v-for="key in tokenParts" :key="key" :data-kind="key">{{ t.tokens[key] }} <strong>{{ display(session[key]) }}</strong></span>
               </div>
             </div>
-            <dl>
+            <dl v-if="metricView !== 'performance'">
               <dt>{{ t.firstRecord }}</dt><dd>{{ time(session.start_ms) }}</dd>
               <dt>{{ t.lastRecord }}</dt><dd>{{ time(session.end_ms) }}</dd>
               <dt>{{ t.agent }}</dt><dd>{{ agentName(session.instance_id) }}</dd>
@@ -593,14 +607,16 @@ if (desktop) {
         </template>
         <UsageTable v-if="visibleRows.length" v-model="metricView" :ranking="ranking" @trend="modelTrend" :rows="visibleRows" :label="label" :drill="drill"
           :sessions="page === 'sessions'" :title="page === 'sessions' ? t.sessionDetail : t.dimensions[dimension]"/>
+        <SessionPerformance v-if="page === 'sessions' && metricView === 'performance' && sessionId && session"
+          :key="sessionId" :session-id="sessionId" :query="query" :refresh="state.usage"/>
       </div>
     </div>
+    <RecentPerformance v-if="page === 'sessions' && metricView === 'performance'"/>
     <QuotaControls v-if="page === 'analytics'" :agents="agents"/>
   </article>
 </template>
 
 <style scoped>
-.usage-heading { padding-inline:clamp(16px,3vw,32px) }
 .activity-calendar { padding:2px 0; border-top:1px solid var(--line) }
 .activity-calendar[open] { margin-bottom:18px }
 .days { display:grid; grid-auto-flow:column; grid-template:repeat(7,16px) / auto repeat(13,1fr); gap:4px; margin:10px 0 }
@@ -610,11 +626,10 @@ if (desktop) {
 .days a { background:color-mix(in srgb,var(--accent) var(--level),var(--surface)) }
 .days a:hover { outline:2px solid var(--ink) }
 .toolbar-button { display:inline-flex; align-items:center; gap:6px }
-.usage { max-width:1440px; padding:20px clamp(16px,3vw,32px); overflow-wrap:anywhere; container-type:inline-size; font-variant-numeric: tabular-nums; }
+.usage { max-width: 1560px; padding: 12px var(--gutter) 24px; overflow-wrap: anywhere; container-type: inline-size; font-variant-numeric: tabular-nums }
 .controls, .counters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-block: 12px; }
 .controls label { display:grid; gap:4px; font-size:var(--meta); color:var(--quiet); min-width:0 }
-input, button { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; }
-button[aria-pressed=true] { background: var(--active); color: var(--accent); }
+input { padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm) }
 .usage-import { padding:14px 16px; background:var(--panel); margin-bottom:14px; border:1px solid var(--line); border-radius:8px }
 .usage-import h2 { font-size:var(--body); margin:0; font-weight:600; color:var(--ink) }
 .usage-import p { margin:6px 0 12px; font-size:var(--meta) }
@@ -628,38 +643,48 @@ button[aria-pressed=true] { background: var(--active); color: var(--accent); }
 .confirmation button { margin: 8px 8px 0 0; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
-.heatmap { width: auto; margin-block: 12px; }
-.heatmap caption { text-align: start; margin-block-end: 8px; }
+.heatmap { width: 100%; margin-block: 12px; }
+.heatmap caption { text-align: start; font-size: var(--meta); margin-block-end: 8px; }
 .heatmap th, .heatmap td { padding: 2px; font-size: var(--small); text-align: center; }
-.heat { display: inline-grid; place-items: center; min-width: 25px; min-height: 24px; padding: 2px; }
+.heat { display: inline-grid; place-items: center; min-width: 28px; width: 100%; min-height: 28px; padding: 2px; border: 0; border-radius: var(--r-xs); }
+.heat[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: -2px }
+.heatmap th { color: var(--quiet); font-weight: 500 }
+.heatmap tbody th { position: sticky; left: 0; background: var(--surface); min-width: 48px }
 .empty-cell { color: var(--quiet); background: var(--panel); }
 .heat[data-level="1"] { background: var(--hover); }
 .heat[data-level="2"] { background: var(--active); }
 .heat[data-level="3"] { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
-.heat[data-level="4"] { background: color-mix(in srgb, var(--accent) 48%, var(--surface)); }
+.heat[data-level="4"] { background: color-mix(in srgb, var(--accent) 43%, var(--surface)); }
 
-#usage-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(176px,100%),1fr)); align-items:end; margin:8px 0 16px; min-width:0 }
-#usage-controls input, #usage-controls select { height:32px; width:100%; min-width:0; color:var(--ink) }
+#usage-controls { display:grid; grid-template-columns:repeat(2,minmax(194px,1.2fr)) repeat(3,minmax(0,1fr)); align-items:end; margin:8px 0 12px; min-width:0 }
+#usage-controls label { font-size:var(--small) }
+#usage-controls input, #usage-controls select { height:30px; width:100%; min-width:0; color:var(--ink); font-size:var(--meta); text-overflow:ellipsis }
 #usage-controls { scroll-margin:72px }
 .maintenance { position:relative }
 .maintenance summary { border:1px solid var(--line); padding:5px 10px; border-radius:6px }
-.maintenance div { position:absolute; top:calc(100% + 4px); right:0; width:220px; display:grid; gap:8px; padding:12px; border-radius:8px; background:var(--surface); border:1px solid var(--line) }
+.maintenance div { position:absolute; top:calc(100% + 4px); right:0; width:236px; display:grid; gap:4px; padding:6px; border-radius:var(--r-md); background:var(--elevated); border:1px solid var(--line); box-shadow:var(--shadow-popover) }
+.maintenance div button { text-align:left; padding:6px 10px; font-size:var(--meta); border-radius:var(--r-xs) }
+.maintenance div small { margin:4px 10px }
+.maintenance div button:enabled:hover, .maintenance summary:hover { background:var(--hover) }
 .periods, .periods small { display:flex; flex-wrap:wrap; align-items:center; gap:4px }
 .periods small { margin-left:8px }
 .periods > .clear-filters { background:var(--active); color:var(--accent); font-size:var(--small); margin-inline-start:6px }
-.periods > button { padding:5px 12px; font-size:var(--meta); font-weight:500 }
+.periods > button { padding:4px 10px; font-size:var(--meta); font-weight:500 }
 .periods > button[aria-pressed=true] { color:var(--accent); background:var(--active); font-weight:600 }
 .controls input:focus-visible,.controls select:focus-visible { outline:2px solid var(--accent) }
 .view-tabs > button[aria-pressed=true] { color:var(--accent); font-weight:600 }
-.periods > button,.view-tabs > button { border-color:transparent; color:var(--quiet) }
+.periods > button,.view-tabs > button { background:transparent; border-color:transparent; color:var(--quiet) }
+.periods > button:not(:disabled):hover,.view-tabs > button:not(:disabled):hover { color:var(--ink); background:var(--hover); border-color:transparent }
+.periods .filter-toggle { margin-left:8px; font-size:var(--small); border-color:var(--line); color:var(--ink) }
+.periods .filter-toggle[aria-expanded=true] { background:var(--panel) }
 .view-tabs { border-bottom:1px solid var(--line); gap:4px; padding:0; margin:0; border-top:none }
 .view-tabs > button { padding:8px 12px; border-radius:0; border-bottom:2px solid transparent }
 .view-tabs > button[aria-pressed=true] { color:var(--accent); background:transparent; border-bottom-color:var(--solid) }
-.metrics-head .total-tokens strong { color:var(--accent) }
-.metrics-head { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:16px; padding:18px 0 12px }
-.metrics-head > div + div { padding-left:clamp(12px,2.4cqi,24px); border-left:1px solid var(--line) }
-.metrics-head small { display:flex; align-items:center; gap:6px; font-size:var(--meta) }
-.metrics-head strong { display:block; margin-top:5px; line-height:1.35; font-size:clamp(18px,2.15cqi,24px); font-weight:650; letter-spacing:-.03em; overflow-wrap:anywhere }
+.metrics-head { display: grid; grid-template-columns: minmax(max-content, 1.4fr) minmax(max-content, .9fr) minmax(max-content, 1.1fr) minmax(max-content, 1fr); gap: 12px; padding: 14px 0 10px }
+.metrics-head > div { min-width:0 }
+.metrics-head small { display: flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
+.metrics-head strong { display: block; margin-top: 4px; line-height: 1.3; font-size: var(--kpi); font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; color: var(--ink) }
+.metrics-head .total-tokens strong { font-size: var(--hero); line-height: 1.18; font-weight: 650; letter-spacing: -.035em; color: var(--ink) }
 .origin { display:inline-flex; padding:6px; color:var(--quiet); border-radius:6px }
 .origin:hover { color:var(--accent); background:var(--hover) }
 .session-order,.grain { margin-left:auto }
@@ -667,27 +692,29 @@ table { border-collapse: collapse; width: 100%; }
 .usage .segmented button { min-height:25px; border-radius:6px; font-size:var(--small); padding:3px 10px; border-color:transparent }
 .usage .segmented button[aria-pressed=true] { color:var(--accent); background:var(--surface); border-color:var(--line) }
 .unknown-model { height:32px; color:var(--accent); background:var(--active) }
-.metrics-head .sample-note { margin-top:2px; font-size:var(--small) }
+.metrics-head .sample-note { contain:inline-size; margin-top:2px; font-size:var(--small) }
 .breakdown-strip { display:flex; align-items:center; gap:6px 20px; padding:0 0 16px; flex-wrap:wrap; font-size:var(--small); color:var(--quiet) }
 .breakdown-strip span::before { content:""; display:inline-block; height:7px; width:7px; margin-right:6px; border-radius:50%; background:var(--part) }
 .breakdown-strip strong { color:var(--ink); font-weight:500; margin-left:4px }
 .breakdown-strip small { margin-left:auto }
-.trend-panel { border-top:1px solid var(--line); padding:14px 0 }
+.usage :deep(.timeline) { height: clamp(140px, 18vh, 220px) }
+.trend-panel { border-top: 1px solid var(--line); padding: 12px 0 }
 .chart-pager { display:flex; gap:4px }
 .chart-pager button { padding:3px 6px; min-height:26px }
 .axis { display:flex; justify-content:space-between; align-items:baseline; gap:4px 16px; margin-top:12px; flex-wrap:wrap }
-.scope-label { display:block; background:var(--panel); padding:8px 12px; border-bottom:1px solid var(--line) }
+.scope-label { display:block; position:sticky; top:0; z-index:1; background:var(--panel); padding:8px 12px; border-bottom:1px solid var(--line) }
 .scope-compare { margin:10px 0; padding:8px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:var(--meta); background:var(--active); color:var(--accent); border-radius:7px }
 @container (max-width:635px) {
   .metrics-head { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .metrics-head > div:nth-child(odd) { padding-left:0; border-left:0 }
   .breakdown-strip small { margin-left:0 }
 }
+.empty-state > p { margin-bottom: 8px }
 .session-empty { display:grid; justify-items:center; gap:12px; padding-top:15% }
 .session-heading { display:flex; align-items:start; justify-content:space-between; gap:8px; flex-wrap:wrap }
 .session-heading h2 { color:var(--ink) }
 .session-heading small { display:flex; align-items:center; gap:6px; color:var(--quiet); margin-bottom:4px }
 .session-total strong { display:block; color:var(--accent); font-size:var(--kpi); line-height:1.1; font-weight:600 }
+.metrics-switch { margin-top:12px }
 .composition { margin:16px 0 }
 .segments { display:flex; height:8px; border-radius:4px; overflow:hidden }
 .segments i,.legend span::before { background:var(--part) }
@@ -695,19 +722,32 @@ table { border-collapse: collapse; width: 100%; }
 .legend span { display:flex; align-items:center; gap:5px }
 .legend span::before { content:""; width:7px; height:7px; border-radius:50% }
 .legend strong { color:var(--ink); font-weight:500 }
-.session-workspace { display:grid; grid-template-columns:minmax(224px, 41%) minmax(0,1fr); border-top:1px solid var(--line); height:clamp(320px,calc(100dvh - 244px),920px) }
+.usage.sessions { display:flex; flex-direction:column; height:calc(100% - var(--bar-height)); max-width:none; padding-bottom:0 }
+.sessions > * { flex:none }
+.sessions .periods { margin-bottom: 8px }
+.sessions #usage-controls { margin-top: 0 }
+.sessions .session-workspace {
+  display:grid;
+  grid-template-columns:clamp(224px, 36%, 440px) minmax(0,1fr);
+  border-top:1px solid var(--line);
+  flex:1;
+  min-height:268px;
+  margin-inline:calc(-1 * var(--gutter));
+}
 .session-pane,.session-workspace .inspector { min-width:0; overflow:auto }
-.session-pane { container-type:inline-size; border-right:1px solid var(--line) }
-.session-workspace .inspector { padding:16px 20px; overflow-wrap:anywhere }
+.session-pane { container-type:inline-size; border-right:1px solid var(--line); background:var(--panel); scroll-padding-top:40px }
+.session-workspace .inspector { padding:16px var(--gutter); overflow-wrap:anywhere; container-type:inline-size }
 .session-workspace h2 { margin:0; font-size:var(--title) }
-.session-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; position:relative; gap:4px 12px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line) }
-.session-list li:hover { background:var(--hover) }
-.session-list li:has([aria-pressed=true]) { background:var(--active); box-shadow:inset 3px 0 var(--solid) }
-.session-list li button { display:block; text-align:left; padding:0; border:none; background:none; min-height:0; font-weight:600 }
+.session-list { padding:4px 6px }
+.session-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; position:relative; gap:3px 10px; align-items:center; padding:8px; margin-bottom:2px; border-radius:var(--r-sm) }
+.session-list li:hover { background: var(--hover) }
+.session-list li:has([aria-pressed=true]) { background: var(--active) }
+.session-list li:has([aria-pressed=true]) button { color: var(--accent) }
+.session-list li button { display:block; color:var(--ink); min-width:0; text-align:left; padding:0; border:none; background:none; min-height:0; font-weight:600 }
 .session-list li button::after { position:absolute; content:""; inset:0 }
 .session-list li button,.session-list li span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .session-list li span { display:block; font-weight:400; grid-column:1/-1; font-size:var(--small); color:var(--quiet) }
-.session-list li .session-models { color:var(--ink); font-size:var(--small) }
+.session-list li .session-models { color:var(--quiet); font-size:var(--small) }
 .session-list li span::before { display:inline-block; margin-right:6px }
 .session-list li strong { font-weight:600; font-size:var(--meta); font-variant-numeric:tabular-nums }
 .session-list li strong small { color:var(--quiet); font-weight:400; font-size:var(--small) }
@@ -717,17 +757,15 @@ table { border-collapse: collapse; width: 100%; }
   .session-list li strong { grid-row:4; color:var(--accent) }
 }
 .session-pane .controls { padding:0 8px }
-.session-workspace dl { margin:12px 0 }
-@media(max-width:980px) {
-  .usage { padding:12px 16px }
+.session-workspace .inspector > section > dl { margin:12px 0; padding:12px 0; gap:6px 16px }
+@container (max-width: 840px) {
   #usage-controls { grid-template-columns:repeat(6,minmax(0,1fr)) }
   #usage-controls label { grid-column:span 2 }
   #usage-controls label:nth-child(-n+2) { grid-column:span 3 }
-  .session-workspace { height:clamp(268px,calc(100dvh - 300px),720px) }
-  .session-workspace .inspector { padding:12px }
 }
-@media(max-width:650px) {
-  .session-workspace { grid-template-columns:36% minmax(0,1fr); height:clamp(268px,calc(100dvh - 330px),720px) }
-  .session-workspace dl { grid-template-columns:1fr }
+@container (max-width: 440px) {
+  .session-workspace .inspector > section > dl { grid-template-columns:1fr; gap:2px }
+  .session-workspace .inspector dd { margin-bottom:6px }
+  .session-total { display:flex; align-items:baseline; gap:8px }
 }
 </style>

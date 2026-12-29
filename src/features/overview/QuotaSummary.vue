@@ -4,7 +4,7 @@ import type { QuotaSummary_Serialize } from '../../generated/bindings'
 import { clientOf, instanceLabel } from '../../shared/display'
 import { usePreferences } from '../../app/preferences'
 
-const props = defineProps<{ quotas: QuotaSummary_Serialize[] }>()
+const props = withDefaults(defineProps<{ quotas: QuotaSummary_Serialize[]; heading?: boolean }>(), { heading: true })
 const ui = usePreferences()
 const t = computed(() => ui.t.usageUi)
 const percent = computed(() => new Intl.NumberFormat(ui.locale, { style:'percent', maximumFractionDigits:1 }))
@@ -21,7 +21,7 @@ function period(ms: number) {
 </script>
 
 <template>
-  <div class="quota-heading">
+  <div v-if="heading" class="quota-heading">
     <h2>{{ t.quota }}</h2>
     <slot/>
   </div>
@@ -32,7 +32,7 @@ function period(ms: number) {
       class="quota-row" :data-client="clientOf(quota.instance_id)">
       <div class="identity">
         <strong class="agent-mark" :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
-        <span :class="{ expired: quota.status === 'Expired' }">{{ ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status }}</span>
+        <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' }">{{ ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status }}</span>
       </div>
       <template v-if="quota.state.snapshot">
         <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window">
@@ -70,12 +70,16 @@ function period(ms: number) {
 .quota-row + .quota-row { border-top:1px solid var(--line) }
 .identity { align-items:center; color:var(--quiet); font-size:var(--small) }
 .identity strong, .window-line b { color:var(--ink) }
-.identity .expired { color:var(--danger); font-weight:600 }
-.window { margin-top:9px }
-.window-line, .quota-times { font-size:var(--small); color:var(--quiet) }
-.window-line b { font-size:inherit; letter-spacing:0 }
-.meter { background:var(--hover); height:5px; margin-top:4px; border-radius:3px; overflow:hidden }
+.identity strong { min-width: 0; max-width: 100%; font-weight: 550 }
+.identity .quota-state { font-size: var(--small); font-weight: 500; color: var(--quiet) }
+.identity .quota-state.available { color: var(--accent) }
+.identity .expired { color: var(--warn); font-weight: 600 }
+.window { margin-top: 7px }
+.window-line, .quota-times { font-size: var(--small); color: var(--quiet) }
+.window-line b { font-size: inherit; letter-spacing: 0; font-weight: 600 }
+.meter { background: var(--hover); height: 4px; margin-top: 4px; border-radius: 2px; overflow: hidden }
 .meter i { display:block; height:100%; background:var(--agent-color,var(--solid)) }
+@media (forced-colors: active) { .meter i { forced-color-adjust: none; background: Highlight } }
 .quota-times { margin-top:4px }
 .quota-times summary { padding:4px 0; font:inherit }
 </style>

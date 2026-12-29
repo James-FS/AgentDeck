@@ -31,6 +31,8 @@ export const commands = {
 	getTrendModels: (query: UsageQuery_Deserialize, options?: InvokeOptions) => typedError<ModelBucket_Serialize[], UsageError>(__TAURI_INVOKE("get_trend_models", { query }, options)),
 	listSessions: (query: UsageQuery_Deserialize, offset: number, options?: InvokeOptions) => typedError<UsageGroup_Serialize[], UsageError>(__TAURI_INVOKE("list_sessions", { query, offset }, options)),
 	getSession: (sessionId: string, options?: InvokeOptions) => typedError<UsageGroup_Serialize | null, UsageError>(__TAURI_INVOKE("get_session", { sessionId }, options)),
+	listSessionPerformance: (sessionId: string, query: UsageQuery_Deserialize | null, offset: number, options?: InvokeOptions) => typedError<SessionPerformance_Serialize, UsageError>(__TAURI_INVOKE("list_session_performance", { sessionId, query, offset }, options)),
+	getRecentPerformance: (options?: InvokeOptions) => typedError<RecentPerformance_Serialize | null, UsageError>(__TAURI_INVOKE("get_recent_performance", undefined, options)),
 	clearUsageRange: (scope: ClearScope_Deserialize, options?: InvokeOptions) => typedError<null, UsageError>(__TAURI_INVOKE("clear_usage_range", { scope }, options)),
 	getQuota: (instanceId: string, accountId: string | null, options?: InvokeOptions) => typedError<QuotaState_Serialize, QuotaError>(__TAURI_INVOKE("get_quota", { instanceId, accountId }, options)),
 	setQuotaAuthorization: (instanceId: string, authorized: boolean, options?: InvokeOptions) => typedError<null, QuotaError>(__TAURI_INVOKE("set_quota_authorization", { instanceId, authorized }, options)),
@@ -87,6 +89,25 @@ export const commands = {
 	registerAgent: (client: Client, root: string, options?: InvokeOptions) => typedError<Agent[], Failure>(__TAURI_INVOKE("register_agent", { client, root }, options)),
 	registerProject: (root: string, options?: InvokeOptions) => typedError<Project, Failure>(__TAURI_INVOKE("register_project", { root }, options)),
 	listProjects: (options?: InvokeOptions) => typedError<Project[], Failure>(__TAURI_INVOKE("list_projects", undefined, options)),
+	listProjectDocuments: (projectId: string, options?: InvokeOptions) => typedError<ProjectDocument[], Failure>(__TAURI_INVOKE("list_project_documents", { projectId }, options)),
+	countProjectDocuments: (projectId: string, options?: InvokeOptions) => typedError<number, Failure>(__TAURI_INVOKE("count_project_documents", { projectId }, options)),
+	chooseProjectDocuments: (projectId: string, multiple: boolean, options?: InvokeOptions) => typedError<DocumentSelection | null, Failure>(__TAURI_INVOKE("choose_project_documents", { projectId, multiple }, options)),
+	confirmProjectDocuments: (projectId: string, token: string, properties: DocumentProperties[], options?: InvokeOptions) => typedError<string[], Failure>(__TAURI_INVOKE("confirm_project_documents", { projectId, token, properties }, options)),
+	relocateProjectDocument: (projectId: string, id: string, token: string, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("relocate_project_document", { projectId, id, token }, options)),
+	updateProjectDocument: (projectId: string, id: string, properties: DocumentProperties, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("update_project_document", { projectId, id, properties }, options)),
+	unbindProjectDocument: (projectId: string, id: string, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("unbind_project_document", { projectId, id }, options)),
+	readProjectDocument: (projectId: string, id: string, options?: InvokeOptions) => typedError<DocumentText_Serialize, Failure>(__TAURI_INVOKE("read_project_document", { projectId, id }, options)),
+	readDocumentRecovery: (projectId: string, id: string, backupId: string, options?: InvokeOptions) => typedError<string, Error_Serialize>(__TAURI_INVOKE("read_document_recovery", { projectId, id, backupId }, options)),
+	previewDocumentChange: (projectId: string, id: string, version: string, draft: string, application: TemplateApplication | null, options?: InvokeOptions) => typedError<DocumentChangePreview_Serialize, Error_Serialize>(__TAURI_INVOKE("preview_document_change", { projectId, id, version, draft, application }, options)),
+	saveProjectDocument: (projectId: string, id: string, version: string, draft: string, confirmation: string, application: TemplateApplication | null, options?: InvokeOptions) => typedError<string, Error_Serialize>(__TAURI_INVOKE("save_project_document", { projectId, id, version, draft, confirmation, application }, options)),
+	listInstructionTemplates: (options?: InvokeOptions) => typedError<InstructionTemplateSummary[], Failure>(__TAURI_INVOKE("list_instruction_templates", undefined, options)),
+	getInstructionTemplate: (id: string, options?: InvokeOptions) => typedError<InstructionTemplate, Failure>(__TAURI_INVOKE("get_instruction_template", { id }, options)),
+	saveInstructionTemplate: (existing: TemplateVersion | null, draft: InstructionTemplateDraft, options?: InvokeOptions) => typedError<InstructionTemplateSummary, Failure>(__TAURI_INVOKE("save_instruction_template", { existing, draft }, options)),
+	composeInstructionTemplates: (ids: string[], options?: InvokeOptions) => typedError<TemplateComposition, Failure>(__TAURI_INVOKE("compose_instruction_templates", { ids }, options)),
+	unlinkDocumentTemplates: (projectId: string, id: string, options?: InvokeOptions) => typedError<null, Failure>(__TAURI_INVOKE("unlink_document_templates", { projectId, id }, options)),
+	previewAgentProfile: (projectId: string, instanceId: string, requirements: ProfileRequirement[], template: ProfileTemplateRequirement | null, options?: InvokeOptions) => typedError<ConfigurationProfile_Serialize, Failure>(__TAURI_INVOKE("preview_agent_profile", { projectId, instanceId, requirements, template }, options)),
+	inspectInstructions: (query: InstructionQuery_Deserialize, options?: InvokeOptions) => typedError<InstructionScan_Serialize, Failure>(__TAURI_INVOKE("inspect_instructions", { query }, options)),
+	readInstruction: (query: InstructionQuery_Deserialize, id: string, options?: InvokeOptions) => typedError<DocumentText_Serialize, Failure>(__TAURI_INVOKE("read_instruction", { query, id }, options)),
 	listInventory: (query: Query_Deserialize, options?: InvokeOptions) => typedError<InventoryPage_Serialize, Failure>(__TAURI_INVOKE("list_inventory", { query }, options)),
 	getInventoryEntry: (bindingId: string, options?: InvokeOptions) => typedError<InventoryDetail_Serialize, Failure>(__TAURI_INVOKE("get_inventory_entry", { bindingId }, options)),
 	listResources: (filter: Filter_Deserialize, options?: InvokeOptions) => typedError<Page_Serialize, Failure>(__TAURI_INVOKE("list_resources", { filter }, options)),
@@ -268,6 +289,18 @@ export type Comparison = {
 
 export type ConfigState = "Enabled" | "Disabled" | "Unconfigured" | "Unknown";
 
+export type ConfigurationProfile = ConfigurationProfile_Serialize | ConfigurationProfile_Deserialize;
+
+export type ConfigurationProfile_Deserialize = {
+	resources: ProfileImpact[],
+	template?: ProfileImpact | null,
+};
+
+export type ConfigurationProfile_Serialize = {
+	resources: ProfileImpact[],
+	template: ProfileImpact | null,
+};
+
 export type ConflictMode = "Reject" | "BackupAndReplace";
 
 export type ContentAction = "Included" | "Add" | "IdConflict" | "NameConflict" | "DirectoryConflict";
@@ -378,6 +411,58 @@ export type DistributionRequest = {
 	instance_id: string,
 	scope: Scope,
 	conflict_mode: ConflictMode,
+};
+
+export type DocumentCategory = "Instructions" | "Design" | "Progress" | "Decisions" | "Acceptance" | "Handoff" | "Reference";
+
+export type DocumentChangePreview = DocumentChangePreview_Serialize | DocumentChangePreview_Deserialize;
+
+export type DocumentChangePreview_Deserialize = {
+	path: string,
+	projects: string[],
+	token: string,
+	diff: Preview_Deserialize,
+};
+
+export type DocumentChangePreview_Serialize = {
+	path: string,
+	projects: string[],
+	token: string,
+	diff: Preview_Serialize,
+};
+
+export type DocumentProperties = {
+	alias: string,
+	category: DocumentCategory,
+	pinned: boolean,
+	position: number,
+};
+
+export type DocumentSelection = {
+	token: string,
+	documents: SelectedDocument[],
+};
+
+export type DocumentStatus = "Available" | "Missing" | "PermissionDenied" | "Changed" | "OutsideScope" | "Unreadable";
+
+export type DocumentText = DocumentText_Serialize | DocumentText_Deserialize;
+
+export type DocumentText_Deserialize = {
+	path: string,
+	text: string,
+	version: string,
+	bytes: number,
+	editable: boolean,
+	template_tracking?: TemplateTracking | null,
+};
+
+export type DocumentText_Serialize = {
+	path: string,
+	text: string,
+	version: string,
+	bytes: number,
+	editable: boolean,
+	template_tracking: TemplateTracking | null,
 };
 
 export type Edit = ({ Raw: string }) & { Args?: never; Command?: never; Cwd?: never; Enabled?: never; Env?: never; Headers?: never; Transport?: never; Url?: never } | ({ Command: string }) & { Args?: never; Cwd?: never; Enabled?: never; Env?: never; Headers?: never; Raw?: never; Transport?: never; Url?: never } | ({ Args: string[] }) & { Command?: never; Cwd?: never; Enabled?: never; Env?: never; Headers?: never; Raw?: never; Transport?: never; Url?: never } | ({ Env: { [key in string]: string } }) & { Args?: never; Command?: never; Cwd?: never; Enabled?: never; Headers?: never; Raw?: never; Transport?: never; Url?: never } | ({ Cwd: string }) & { Args?: never; Command?: never; Enabled?: never; Env?: never; Headers?: never; Raw?: never; Transport?: never; Url?: never } | ({ Url: string }) & { Args?: never; Command?: never; Cwd?: never; Enabled?: never; Env?: never; Headers?: never; Raw?: never; Transport?: never } | ({ Headers: { [key in string]: string } }) & { Args?: never; Command?: never; Cwd?: never; Enabled?: never; Env?: never; Raw?: never; Transport?: never; Url?: never } | ({ Enabled: boolean }) & { Args?: never; Command?: never; Cwd?: never; Env?: never; Headers?: never; Raw?: never; Transport?: never; Url?: never } | ({ Transport: string }) & { Args?: never; Command?: never; Cwd?: never; Enabled?: never; Env?: never; Headers?: never; Raw?: never; Url?: never };
@@ -515,7 +600,104 @@ export type ImportPreview = {
 	local_snapshot: boolean,
 };
 
-export type IndexError = "PermissionDenied" | "InvalidRoot" | "InvalidConfig" | "Database" | "ReadFailed" | "NotFound" | "InvalidPage" | "StillLinked" | "StaleSkill" | "RestrictedPreview" | "InvalidSkillSearch" | "UnsupportedClient";
+export type IndexError = "PermissionDenied" | "InvalidRoot" | "InvalidConfig" | "Database" | "ReadFailed" | "NotFound" | "InvalidPage" | "StillLinked" | "StaleSkill" | "RestrictedPreview" | "InvalidSkillSearch" | "DocumentChanged" | "DocumentAlreadyBound" | "UnsupportedClient";
+
+export type InstructionCandidate = InstructionCandidate_Serialize | InstructionCandidate_Deserialize;
+
+export type InstructionCandidate_Deserialize = {
+	id?: string | null,
+	path: string,
+	scope: InstructionScope,
+	state: InstructionState,
+	bytes?: number | null,
+	included_bytes?: number | null,
+	duplicate_of?: string | null,
+};
+
+export type InstructionCandidate_Serialize = {
+	id: string | null,
+	path: string,
+	scope: InstructionScope,
+	state: InstructionState,
+	bytes: number | null,
+	included_bytes: number | null,
+	duplicate_of: string | null,
+};
+
+export type InstructionNote = "CodexRuntime" | "CodexConfigUnavailable" | "ProjectRootUnverified" | "HarnessUnverified" | "ClaudeRuntime" | "ClaudeRulesUnavailable";
+
+export type InstructionQuery = InstructionQuery_Serialize | InstructionQuery_Deserialize;
+
+export type InstructionQuery_Deserialize = {
+	instance_id: string,
+	project_id?: string | null,
+	directory: string,
+	target_file?: string | null,
+};
+
+export type InstructionQuery_Serialize = {
+	instance_id: string,
+	project_id: string | null,
+	directory: string,
+	target_file: string | null,
+};
+
+export type InstructionReference = {
+	source: string,
+	line: number,
+	target: string,
+	state: ReferenceState,
+};
+
+export type InstructionScan = InstructionScan_Serialize | InstructionScan_Deserialize;
+
+export type InstructionScan_Deserialize = {
+	client: Client,
+	directory?: string | null,
+	resolved_project_root?: string | null,
+	scanned_at_ms: number | null,
+	byte_limit?: number | null,
+	limit_source?: string | null,
+	notes: InstructionNote[],
+	candidates: InstructionCandidate_Deserialize[],
+	references: InstructionReference[],
+};
+
+export type InstructionScan_Serialize = {
+	client: Client,
+	directory: string | null,
+	resolved_project_root: string | null,
+	scanned_at_ms: number | null,
+	byte_limit: number | null,
+	limit_source: string | null,
+	notes: InstructionNote[],
+	candidates: InstructionCandidate_Serialize[],
+	references: InstructionReference[],
+};
+
+export type InstructionScope = "Global" | "Project" | "Directory";
+
+export type InstructionState = "Selected" | "Limited" | "OverLimit" | "Shadowed" | "Empty" | "Missing" | "PermissionDenied" | "OutsideScope" | "Unreadable" | "Uncertain" | "Unsupported" | "NotRegular" | "EmptyAtLimit" | "Conditional" | "ConditionMatch" | "ConditionMismatch";
+
+export type InstructionTemplate = {
+	summary: InstructionTemplateSummary,
+	body: string,
+};
+
+export type InstructionTemplateCategory = "General" | "Language" | "Project";
+
+export type InstructionTemplateDraft = {
+	title: string,
+	category: InstructionTemplateCategory,
+	body: string,
+};
+
+export type InstructionTemplateSummary = {
+	id: string,
+	title: string,
+	category: InstructionTemplateCategory,
+	version: string,
+};
 
 export type InventoryDetail = InventoryDetail_Serialize | InventoryDetail_Deserialize;
 
@@ -829,6 +1011,34 @@ export type Page_Serialize = {
 	next: number | null,
 };
 
+export type PerformanceEvidence = "GenerationInterval" | "RequestDuration" | "MissingOutput" | "InvalidTiming" | "HistoricalUnknown";
+
+export type PerformanceRecord = PerformanceRecord_Serialize | PerformanceRecord_Deserialize;
+
+export type PerformanceRecord_Deserialize = {
+	record_key: string,
+	occurred_at_ms: number | null,
+	model?: string | null,
+	output_tokens?: number | null,
+	effective_ms?: number | null,
+	ttft_ms?: number | null,
+	request_duration_ms?: number | null,
+	speed?: number | null,
+	evidence: PerformanceEvidence,
+};
+
+export type PerformanceRecord_Serialize = {
+	record_key: string,
+	occurred_at_ms: number | null,
+	model: string | null,
+	output_tokens: number | null,
+	effective_ms: number | null,
+	ttft_ms: number | null,
+	request_duration_ms: number | null,
+	speed: number | null,
+	evidence: PerformanceEvidence,
+};
+
 export type PluginCapabilities = {
 	client: Client,
 	catalog_entries: number,
@@ -864,11 +1074,40 @@ export type Preview_Serialize = {
 
 export type ProbeError = "UnsupportedVersion";
 
+export type ProfileImpact = {
+	binding_id: string,
+	name: string,
+	path: string,
+	global: boolean,
+	state: ProfileState,
+};
+
+export type ProfileRequirement = {
+	binding_id: string,
+	enabled: boolean,
+};
+
+export type ProfileState = "Satisfied" | "WouldChange" | "Conflict" | "Unsupported";
+
+export type ProfileTemplateRequirement = {
+	document_id: string,
+	template_ids: string[],
+};
+
 export type Project = {
 	id: string,
 	root: string,
 	name: string,
 	proof: ProjectProof,
+};
+
+export type ProjectDocument = {
+	id: string,
+	path: string,
+	external: boolean,
+	target: string,
+	properties: DocumentProperties,
+	status: DocumentStatus,
 };
 
 export type ProjectProof = "Registered" | "ClientRecord";
@@ -963,6 +1202,22 @@ export type QuotaWindow_Serialize = {
 	period_ms: number | null,
 };
 
+export type RecentPerformance = RecentPerformance_Serialize | RecentPerformance_Deserialize;
+
+export type RecentPerformance_Deserialize = {
+	instance_id: string,
+	session_key: string,
+	record: PerformanceRecord_Deserialize,
+};
+
+export type RecentPerformance_Serialize = {
+	instance_id: string,
+	session_key: string,
+	record: PerformanceRecord_Serialize,
+};
+
+export type ReferenceState = "MarkdownLink" | "NativeImport" | "OutsideScope" | "Missing" | "Cycle" | "DepthLimit" | "Unsupported" | "ConditionalImport";
+
 export type RefreshUsage = {
 	scanned_files: number,
 	inserted: number,
@@ -1038,6 +1293,26 @@ export type SearchHit = {
 	target_kind: TargetKind,
 	target_route: string,
 	target_id: string,
+};
+
+export type SelectedDocument = {
+	path: string,
+	external: boolean,
+	target: string,
+};
+
+export type SessionPerformance = SessionPerformance_Serialize | SessionPerformance_Deserialize;
+
+export type SessionPerformance_Deserialize = {
+	summary?: UsageGroup_Deserialize | null,
+	records: PerformanceRecord_Deserialize[],
+	next?: number | null,
+};
+
+export type SessionPerformance_Serialize = {
+	summary: UsageGroup_Serialize | null,
+	records: PerformanceRecord_Serialize[],
+	next: number | null,
 };
 
 export type SkillBodyExcerpt = {
@@ -1140,6 +1415,16 @@ export type Summary_Serialize = {
 
 export type TargetKind = "SkillResource" | "EntryBinding" | "Client" | "Project" | "LibraryItem" | "Distribution" | "System";
 
+export type TemplateApplication = {
+	parts: TemplateVersion[],
+	linked: boolean,
+};
+
+export type TemplateComposition = {
+	parts: TemplateVersion[],
+	text: string,
+};
+
 export type TemplateError = TemplateError_Serialize | TemplateError_Deserialize;
 
 export type TemplateError_Deserialize = ({ Library: LibraryError }) & { LossyConversionBlocked?: never; Write?: never } | ({ Write: Error_Deserialize }) & { Library?: never; LossyConversionBlocked?: never } | ({ LossyConversionBlocked: string[] }) & { Library?: never; Write?: never } | "StalePreview";
@@ -1174,7 +1459,19 @@ export type TemplatePreview_Serialize = {
 	required_headers: string[],
 };
 
+export type TemplateTracking = {
+	parts: TemplateVersion[],
+	state: TemplateTrackingState,
+};
+
+export type TemplateTrackingState = "Current" | "UpdateAvailable" | "TargetChanged" | "MergeRequired";
+
 export type TemplateTransport = "Stdio" | "Http" | "Sse";
+
+export type TemplateVersion = {
+	id: string,
+	version: string,
+};
 
 export type ToggleRequest = {
 	binding_id: string,

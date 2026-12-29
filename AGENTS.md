@@ -29,6 +29,7 @@
 
 首次接单先读本文件，再打开匹配的 SKILL.md。无需全量加载。
 
+- 客户端页面、交互、图表、主题或浮窗 → [agentdeck-ui-design](.agents/skills/agentdeck-ui-design/SKILL.md)。每次改动对照截图，覆盖 Windows 100%、125%、150%，区分 Edge、WebView2 进程缩放和系统实测。
 - 独立审查、回归验收 → [agentdeck-review](.agents/skills/agentdeck-review/SKILL.md)
 - 客户端写入、链接、导入或恢复 → [agentdeck-file-safety](.agents/skills/agentdeck-file-safety/SKILL.md)
 - 难复现故障、根因不明或性能回退 → [diagnosing-bugs](.agents/skills/diagnosing-bugs/SKILL.md)

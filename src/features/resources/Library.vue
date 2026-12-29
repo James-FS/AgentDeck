@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw } from 'lucide-vue-next'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
@@ -678,7 +679,7 @@ if (desktop) {
     <template #list>
       <header>
         <h1>{{ t.title }}</h1>
-        <button :disabled="busy || !!pending" @click="run(() => load())">{{ ui.t.inventoryRefresh }}</button>
+        <button class="ghost list-refresh" :disabled="busy || !!pending" @click="run(() => load())"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
       <fieldset class="filters" :disabled="busy || !!pending">
         <details><summary>{{ t.root }}</summary>
@@ -716,7 +717,7 @@ if (desktop) {
             <p v-if="dropError" role="alert">{{ t[dropError] }}</p>
           </form>
         </details>
-        <details v-if="snapshot && snapshot.folders?.length" open>
+        <details v-if="snapshot && snapshot.folders?.length">
           <summary>{{ ui.t.folders }} · {{ snapshot.folders.length }}</summary>
           <section v-for="folder in snapshot.folders" :key="folder.id" class="folder">
             <p>{{ folder.kind }} · {{ folder.path }}</p>
@@ -740,9 +741,9 @@ if (desktop) {
       </fieldset>
       <p v-if="busy" class="p-4" role="status">{{ t.loading }}</p>
       <p v-if="snapshot && !snapshot.items.length" class="empty-state">{{ t.empty }}</p>
-      <button v-for="value in snapshot?.items" :key="value.id" class="resource" :disabled="busy || !!pending"
+      <button v-for="value in snapshot?.items" :key="value.id" class="resource catalog-row" :disabled="busy || !!pending"
         :aria-pressed="selected === value.id" @click="select(value.id)">
-        <strong>{{ value.name }}</strong>
+        <strong :title="value.name">{{ value.name }}</strong>
         <span>{{ value.kind === 'Plugin' ? ui.t.inventoryKinds.Plugin
           : value.kind === 'Mcp' ? ui.t.inventoryKinds.Mcp : ui.t.inventoryKinds.Skill }}
           · {{ originLabel(value.origin) }}</span>
@@ -750,15 +751,16 @@ if (desktop) {
       </button>
     </template>
     <template #detail>
-      <header>{{ ui.t.detail }}</header>
-      <article>
-        <div class="library-actions" :aria-label="v.actions" role="group">
+      <header class="library-actions">
+        <div :aria-label="v.actions" role="group">
           <button v-if="panel !== 'source'" :disabled="busy || !!pending" @click="openPanel('source')">{{ v.back }}</button>
           <button :aria-pressed="panel === 'batch'" :disabled="busy || !!pending" @click="openPanel('batch')">{{ v.batch }}</button>
           <button :aria-pressed="panel === 'github' && !updateId" :disabled="busy || !!pending" @click="openGithub()">{{ v.github }}</button>
           <button :aria-pressed="panel === 'template' && !templateId" :disabled="busy || !!pending" @click="run(() => openTemplate())">{{ v.templateNew }}</button>
           <button :aria-pressed="panel === 'capabilities'" :disabled="busy || !!pending" @click="openPanel('capabilities')">{{ v.capabilities }}</button>
         </div>
+      </header>
+      <article>
         <p v-if="error" role="alert">{{ libraryError(ui.t, error) }}</p>
         <p v-if="missingTarget" role="alert">{{ ui.t.desktop.missingTarget }}</p>
         <p v-if="panelError" role="alert">{{ panelError }}</p>
@@ -785,20 +787,20 @@ if (desktop) {
               </select>
             </label>
             <p v-if="projectRoot">{{ ui.t.sharedProject }}<br>{{ projectRoot }}</p>
-            <button :disabled="!instance" @click="run(() => distribute({ itemId: item!.id, instanceId: instance, scope }, 'Reject'))">
+            <button class="primary" :disabled="!instance" @click="run(() => distribute({ itemId: item!.id, instanceId: instance, scope }, 'Reject'))">
               {{ t.distribute }}
             </button>
           </fieldset>
           <p v-else-if="item.kind === 'Plugin'">{{ t.distributePlugin }}</p>
           <h2>{{ t.distributions }}</h2>
-          <ul>
+          <ul class="distributions">
             <li v-for="distribution in distributions" :key="distribution.id"  :aria-current="distribution.id === props.distribution" :class="{ located: distribution.id === props.distribution }">
               <p>{{ distribution.entry_path }}</p>
               <p>{{ agents.find(a => a.id === distribution.instance_id)?.name ?? distribution.instance_id }} · {{ distribution.scope === 'User' ? ui.t.inventoryUserScope : ui.t.projects }}</p>
               <button :disabled="busy || !!pending" @click="run(() => requestRemoval(distribution.id, distribution.status))">{{ t.remove }}</button>
             </li>
           </ul>
-          <button :disabled="busy || !!pending" @click="pending = { kind: 'delete', id: item.id }">{{ t.delete }}</button>
+          <button class="destructive" :disabled="busy || !!pending" @click="pending = { kind: 'delete', id: item.id }">{{ t.delete }}</button>
         </template>
         <div v-if="pending" class="confirm">
           <p>{{ pendingText(pending) }}</p>
@@ -806,8 +808,7 @@ if (desktop) {
           <button :disabled="busy" @click="run(() => commit(pending!))">{{ pendingLabel(pending) }}</button>
           <button :disabled="busy" @click="pending = undefined">{{ ui.t.cancel }}</button>
         </div>
-        <h2>{{ t.health }}</h2>
-        <button :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
+        <button class="ghost" :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
         <p v-if="healthRows?.length === 0">{{ t.healthy }}</p>
         <ul v-else-if="healthRows">
           <li v-for="issue in healthRows" :key="issue.type + issue.id">
@@ -1042,24 +1043,42 @@ if (desktop) {
 </template>
 
 <style scoped>
-.located { outline:2px solid var(--accent); outline-offset:2px; }
-button:not(.resource) { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
-form, .detail-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-form p { flex-basis: 100%; }
-form label { display: grid; width: 100%; }
-.confirm { border-inline-start: 2px solid var(--accent); padding-inline-start: 8px; margin-block: 12px; }
-li { margin-block: 8px; }
-.folder { padding-block:8px; border-top:1px solid var(--line) }
-.filters details { overflow-wrap:anywhere; border-bottom:1px solid var(--line); padding-bottom:4px }
-.filters form { padding:4px 0 8px }
-.library-actions { padding-bottom:16px; border-bottom:1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 16px; }
-.library-actions button[aria-pressed=true] { background: var(--active); }
-.detail-fields input:not([type=checkbox]), .detail-fields textarea {
-  display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px;
+.located { background: var(--active); border-radius: var(--r-sm) }
+form, .detail-fields { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s-2); margin-block: var(--s-2) }
+form p, .detail-fields p { flex-basis: 100%; margin: 0; font-size: var(--small) }
+form label { display: grid; gap: 4px; width: 100%; font-size: var(--small); color: var(--quiet) }
+.confirm { border-inline-start: 2px solid var(--accent); background: var(--panel); padding: var(--s-2) var(--s-3); border-radius: 0 var(--r-sm) var(--r-sm) 0; margin-block: var(--s-3); display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center }
+.confirm p { flex-basis: 100%; margin: 0; font-size: var(--meta); color: var(--ink) }
+article > ul { list-style: none; padding: 0; margin: var(--s-2) 0 var(--s-4) }
+article > ul li { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px }
+article > ul li:last-child { border-bottom: 0 }
+article > ul li p { margin: 0; font-size: var(--small) }
+article > ul li p:first-child { font-family: Consolas, monospace; color: var(--ink) }
+article > ul li button { justify-self: start }
+.folder { padding-block: var(--s-2); border-top: 1px solid var(--line); display: grid; gap: 6px }
+.folder p { margin: 0; font: var(--small)/1.4 Consolas, monospace; overflow-wrap: anywhere }
+.filters details { overflow-wrap: anywhere; border-bottom: 1px solid var(--line); padding-bottom: 4px }
+.filters details:last-child { border-bottom: 0; padding-bottom: 0 }
+.filters form { padding: 4px 0 var(--s-2) }
+@container (max-width: 680px) {
+  .library-actions { position: static }
 }
-article { overflow-wrap:anywhere }
-.detail-fields, .detail-fields label, .detail-fields select, form input { min-width:0; max-width:100% }
-.detail-fields select { text-overflow:ellipsis }
-.detail-fields label:has(select) { display:grid; gap:4px }
-.detail-fields:has(textarea) label { flex-basis: 100%; }
+.library-actions > div { display: flex; flex-wrap: wrap; gap: 4px }
+.library-actions button { border-color: transparent; background: transparent; padding-inline: 8px }
+.library-actions button:hover { background: var(--hover) }
+@container (min-width: 460px) {
+  .distributions li { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-4) }
+  .distributions button { grid-column: 2; grid-row: 1 / 3; align-self: center }
+}
+.library-actions button[aria-pressed=true] { background: var(--active); border-color: var(--active-line); color: var(--accent) }
+.detail-fields { padding-block: var(--s-4); border-block: 1px solid var(--line); margin-block: var(--s-4) }
+.detail-fields input:not([type=checkbox]), .detail-fields textarea {
+  display: block; width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 5px 8px; background: var(--surface); color: var(--ink);
+}
+article { overflow-wrap: anywhere }
+.detail-fields, .detail-fields label, .detail-fields select, form input { min-width: 0; max-width: 100% }
+.detail-fields select { text-overflow: ellipsis; height: 30px }
+.detail-fields label:has(select) { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
+.detail-fields label:has(select):first-of-type { flex: 1; min-width: min(100%, 180px) }
+.detail-fields:has(textarea) label { flex-basis: 100% }
 </style>

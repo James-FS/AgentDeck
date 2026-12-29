@@ -6,14 +6,18 @@ import { savedText, usePreferences } from '../../app/preferences'
 import { operationError } from '../../app/translations'
 import { commands, type Error_Serialize, type JournalEntry, type Preview_Serialize } from '../../generated/bindings'
 import { Clock3, FileClock, FileDiff, History, RefreshCw, Search, X } from 'lucide-vue-next'
+import { shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 
-defineProps<{ page: 'history' }>()
+const { targetId } = defineProps<{ page: 'history'; targetId?: string }>()
 const ui = usePreferences()
 const desktop = isTauri()
 const pageSize = 50
 const state = useDesktop()
 const target = savedText('history.target')
+watch(() => targetId, value => {
+  if (value !== undefined) target.value = value
+}, { immediate: true })
 const availability = savedText('history.availability')
 const selectedId = savedText('history.selected')
 const availabilityOptions = ['Available', 'Missing', 'Corrupted', 'Expired'] as const
@@ -75,7 +79,7 @@ async function previewRestore(entry: JournalEntry) {
 }
 
 async function restore(entry: JournalEntry, plan: Preview_Serialize) {
-  if (plan.external_change && !acknowledge.value) return
+  if (plan.external_change && (documentChange(entry.action) || !acknowledge.value)) return
   const request = revision
   restoring.value = true
   preview.value = undefined
@@ -107,9 +111,12 @@ async function restore(entry: JournalEntry, plan: Preview_Serialize) {
 function managedChange(action: string) {
   return action === 'mcp_distribute' || action === 'mcp_unlink'
 }
+function documentChange(action: string) {
+  return action === 'save_document' || action === 'restore_document'
+}
 function actionLabel(action: string) {
   const labels = ui.t.historyActions
-  if (action === 'save' || action === 'toggle' || action === 'restore' || action === 'mcp' || action === 'mcp_distribute' || action === 'mcp_unlink') return labels[action]
+  if (action === 'save' || action === 'toggle' || action === 'restore' || action === 'mcp' || action === 'mcp_distribute' || action === 'mcp_unlink' || action === 'save_document' || action === 'restore_document') return labels[action]
   return action
 }
 
@@ -143,13 +150,13 @@ if (desktop) {
     <template #list>
       <header>
         <h1>{{ ui.t[page] }}</h1>
-        <button class="action" :disabled="restoring" @click="load(offset)"><RefreshCw :size="14"/>{{ ui.t.inventoryRefresh }}</button>
+        <button class="action ghost list-refresh" :disabled="restoring" @click="load(offset)"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
       <fieldset class="filters" :disabled="restoring">
-        <div class="heading-line target-search">
-          <Search :size="14"/>
+        <div class="target-search">
+          <Search :size="14" aria-hidden="true"/>
           <input v-model="target" :aria-label="ui.t.historyTarget" :placeholder="ui.t.historyTarget">
-          <button v-if="target" class="clear-search" :aria-label="ui.t.clear" @click="target = ''"><X :size="14"/></button>
+          <button v-if="target" class="clear-search" :aria-label="ui.t.clear" @click="target = ''"><X :size="14" aria-hidden="true"/></button>
         </div>
         <select v-model="availability" :aria-label="ui.t.desktop.availability">
           <option value="">{{ ui.t.layout.allBackups }}</option>
@@ -162,9 +169,9 @@ if (desktop) {
       <button v-for="entry in visible" :key="entry.id" class="resource operation"
         :disabled="restoring" :aria-pressed="selected?.id === entry.id" @click="select(entry)">
         <strong>{{ actionLabel(entry.action) }}</strong>
-        <span :title="entry.target">{{ entry.target }}</span>
-        <small :class="{ available:entry.availability === 'Available' }">{{ ui.t.backupStates[entry.availability] }}</small>
-        <time :datetime="entry.created">{{ entry.created }}</time>
+        <span :title="entry.target">{{ shortPath(entry.target) }}</span>
+        <small class="backup-badge" :data-state="entry.availability">{{ ui.t.backupStates[entry.availability] }}</small>
+        <time :datetime="entry.created" :title="entry.created">{{ entry.created.slice(0, 16).replace('T', ' ') }} UTC</time>
       </button>
       <div v-if="!loading && (offset || operations.length === pageSize)" class="flex gap-2 p-3">
         <button v-if="offset" class="action" :disabled="restoring" @click="load(offset - pageSize)">{{ ui.t.inventoryPrevious }}</button>
@@ -173,11 +180,11 @@ if (desktop) {
       </div>
     </template>
     <template #detail>
-      <header><FileClock :size="16"/>{{ ui.t.historyDetails }}</header>
+      <header><FileClock :size="16" aria-hidden="true"/>{{ ui.t.historyDetails }}</header>
       <p v-if="restored" class="p-4" role="status">{{ ui.t.historyRestored(restored) }}</p>
-      <p v-if="!selected && !loading && !listError" class="empty-state history-empty"><History :size="32"/>{{ operations.length ? ui.t.layout.noSelection : ui.t.layout.noHistory }}</p>
+      <p v-if="!selected && !loading && !listError" class="empty-state history-empty"><History :size="20" aria-hidden="true"/>{{ operations.length ? ui.t.layout.noSelection : ui.t.layout.noHistory }}</p>
       <article v-if="selected" class="resource-detail">
-        <time class="heading-line" :datetime="selected.created"><Clock3 :size="14"/>{{ selected.created }}</time>
+        <time class="heading-line" :datetime="selected.created"><Clock3 :size="14" aria-hidden="true"/>{{ selected.created }}</time>
         <h1>{{ actionLabel(selected.action) }}</h1>
         <dl>
           <dt>{{ ui.t.historyOperation }}</dt><dd><code>{{ selected.id }}</code></dd>
@@ -185,7 +192,7 @@ if (desktop) {
           <dt>{{ ui.t.historyBackup }}</dt><dd :class="{ available:selected.availability === 'Available' }">{{ ui.t.backupStates[selected.availability] }}</dd>
         </dl>
         <button class="primary" :disabled="selected.availability !== 'Available' || previewing || restoring"
-          @click="previewRestore(selected)"><FileDiff :size="15"/>{{ ui.t.historyPreview }}</button>
+          @click="previewRestore(selected)"><FileDiff :size="14" aria-hidden="true"/>{{ ui.t.historyPreview }}</button>
         <p v-if="selected.availability !== 'Available'">{{ ui.t.backupUnavailable[selected.availability] }}</p>
         <p v-if="previewing" role="status">{{ ui.t.historyLoading }}</p>
         <p v-if="detailError" role="alert">{{ operationError(ui.t, detailError) }}</p>
@@ -205,10 +212,10 @@ if (desktop) {
           </div>
           <p v-if="preview.redacted && preview.current_version === null">{{ ui.t.historyTokenNotice }}</p>
           <p>{{ ui.t.historyRestoreImpact }}</p>
-          <label v-if="preview.external_change && !managedChange(selected.action)" class="flex items-start gap-2">
+          <label v-if="preview.external_change && !managedChange(selected.action) && !documentChange(selected.action)" class="flex items-start gap-2">
             <input v-model="acknowledge" type="checkbox">{{ ui.t.historyAcknowledge }}
           </label>
-          <button v-if="!managedChange(selected.action)" class="destructive" :disabled="preview.external_change && !acknowledge"
+          <button v-if="!managedChange(selected.action)" class="destructive" :disabled="preview.external_change && (documentChange(selected.action) || !acknowledge)"
             @click="restore(selected, preview)">{{ ui.t.historyRestore }}</button>
         </section>
       </article>
@@ -217,16 +224,19 @@ if (desktop) {
 </template>
 
 <style scoped>
-.target-search { flex-wrap:nowrap; border:1px solid var(--line); padding:4px 8px; min-height:32px; border-radius:6px }
-.target-search:focus-within { border-color:var(--accent); outline:2px solid var(--active) }
-.filters input { flex:1 }
-.operation { height:auto; grid-template-rows:auto auto auto; gap:3px 8px; padding-block:10px }
-.operation span,.operation time { grid-column:1/-1 }
-.operation small { grid-row:1; max-width:none; font-weight:500; color:var(--quiet) }
-.operation .available,.available { color:var(--accent) }
+.filters input { flex: 1 }
+.operation { height: auto; grid-template-rows: auto auto auto; gap: 2px 8px; padding-block: 7px }
+.operation span, .operation time { grid-column: 1 / -1 }
+.operation span { font-family: Consolas, monospace; font-size: var(--small) }
+.operation small { grid-row: 1; max-width: none; font-weight: 500; color: var(--quiet) }
+.backup-badge { line-height: 1.55; font-size: var(--small) }
+.backup-badge[data-state="Expired"] { color: var(--warn) }
+.backup-badge[data-state="Missing"], .backup-badge[data-state="Corrupted"] { color: var(--danger) }
+.available { color: var(--accent) }
 time { font-size:var(--small); color:var(--quiet); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .history-empty { display:grid; justify-items:center; gap:14px; padding-top:16vh }
-article time { margin-bottom:10px }
+article time { margin-bottom:6px }
+.resource-detail dl { margin-block: var(--s-4) }
 article p,article label { margin-block:12px }
 .warning { border-inline-start:3px solid var(--danger); padding-inline-start:10px; font-weight:600 }
 h3 { margin:12px 0 4px; font-size:var(--meta); font-weight:500 }

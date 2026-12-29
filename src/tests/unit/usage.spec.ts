@@ -28,7 +28,11 @@ async function open(page: 'analytics' | 'sessions', desktop = true) {
   localStorage.setItem('ui.language', 'en')
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ name: 'analytics', path: '/analytics', component: Usage }, { name: 'sessions', path: '/sessions', component: Usage }],
+    routes: [
+      { name: 'analytics', path: '/analytics', component: Usage },
+      { name: 'sessions', path: '/sessions', component: Usage },
+      { name: 'settings', path: '/settings', component: { template: '<section id="background" />' } },
+    ],
   })
   await router.push({ name: page })
   const view = mount(Usage, { props: { page }, global: { plugins: [createPinia(), router] } })
@@ -40,6 +44,21 @@ async function open(page: 'analytics' | 'sessions', desktop = true) {
   }
   return { view, buttons, click, router }
 }
+
+it('offers collection settings for an empty index and resets an empty filtered range', async () => {
+  mockIPC(command => {
+    if (['list_agents', 'list_projects', 'get_usage_summary'].includes(command)) return []
+    throw Error(command)
+  })
+  const { view, click } = await open('analytics')
+  expect(view.get('.empty-state a').attributes('href')).toBe('/settings#background')
+  await click('Today')
+  expect(view.get<HTMLInputElement>('input[type=datetime-local]').element.value).not.toBe('')
+  await click('Clear filters and show all time')
+  expect(view.get<HTMLInputElement>('input[type=datetime-local]').element.value).toBe('')
+  expect(view.get('.empty-state a').attributes('href')).toBe('/settings#background')
+  view.unmount()
+})
 
 it('shows desktop guidance without querying IPC in the browser', async () => {
   const calls = vi.fn()

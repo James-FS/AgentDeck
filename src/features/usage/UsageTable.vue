@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from 'lucide-vue-next'
 import type { UsageGroup_Serialize as Group } from '../../generated/bindings'
+import MetricSwitch from './MetricSwitch.vue'
 import UsageRanking from './UsageRanking.vue'
 import { usePreferences } from '../../app/preferences'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
@@ -62,20 +63,16 @@ function change(value: typeof mode.value) {
   sort.value = undefined
 }
 const sortable = computed(() => [
-  { key:'requests', label:t.value.requests },
+  { key:'requests', label:mode.value === 'performance' ? ui.t.performance.records : t.value.requests },
   { key:'total', label:ui.t.layout.tokens },
   ...(mode.value === 'cache' ? [{key:'hitRate' as const,label:words.value.hitRate}] : []),
 ] as const satisfies readonly {key:SortKey;label:string}[])
 </script>
 
 <template>
-  <div class="heading-line metrics-switch">
-    <h2 v-if="!sessions">{{ ranking ? title : words.details }}</h2>
-    <div class="segmented">
-      <button :aria-pressed="mode === 'tokens'" @click="change('tokens')">{{ ui.t.layout.tokenView }}</button>
-      <button :aria-pressed="mode === 'cache'" @click="change('cache')">{{ words.cache }}</button>
-      <button :aria-pressed="mode === 'performance'" @click="change('performance')">{{ ui.t.layout.performance }}</button>
-    </div>
+  <div v-if="!sessions" class="heading-line metrics-switch">
+    <h2>{{ ranking ? title : words.details }}</h2>
+    <MetricSwitch :model-value="mode" @update:model-value="change"/>
   </div>
   <small class="metric-note">{{ mode === 'tokens' ? t.reasoningNote : mode === 'cache' ? words.cacheHelp : words.speedHelp }}</small>
   <div v-if="mode === 'cache' && !sessions" class="cache-overview">
@@ -93,7 +90,7 @@ const sortable = computed(() => [
           <th v-for="col in sortable" :key="col.key" scope="col" :aria-sort="order(col.key)">
             <template v-if="sessions">{{ col.label }}</template>
             <button v-else :aria-label="words.changeSort + ' · ' + col.label" @click="toggle(col.key)">
-              {{ col.label }}<component :is="sort !== col.key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="12"/>
+              {{ col.label }}<component :is="sort !== col.key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
             </button>
           </th>
           <th v-if="!sessions && mode === 'tokens'" scope="col">{{ words.share }}</th>
@@ -106,17 +103,18 @@ const sortable = computed(() => [
           <th v-for="key in speeds" :key="key" class="perf" scope="col" :aria-sort="order(key)">
             <template v-if="sessions">{{ t.perf[key] }}</template>
             <button v-else :aria-label="words.changeSort + ' · ' + t.perf[key]" @click="toggle(key)">
-              {{ t.perf[key] }}<component :is="sort !== key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="12"/>
+              {{ t.perf[key] }}<component :is="sort !== key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
             </button>
           </th>
-          <th class="perf" scope="col">{{ t.unavailableSpeed }}</th>
+          <th class="perf" scope="col">{{ ui.t.performance.unavailable }}</th>
+          <th class="perf" scope="col">{{ ui.t.performance.coverage }}</th>
           <th v-if="!sessions" scope="col">{{ ui.t.sessions }}</th>
         </tr>
       </thead>
       <tbody>
         <tr v-for="item in items" :key="item.row.bucket ?? ''">
           <th scope="row" :title="label(item.row)">{{ label(item.row) }}</th>
-          <td :data-name="t.requests">{{ display(item.row.requests) }}</td>
+          <td :data-name="mode === 'performance' ? ui.t.performance.records : t.requests">{{ display(item.row.requests) }}</td>
           <td :data-name="ui.t.layout.tokens" :title="item.row.complete_tokens < item.row.requests ? words.partial : undefined">
             <strong>{{ display(item.total) }}</strong>
           </td>
@@ -135,7 +133,11 @@ const sortable = computed(() => [
             <span><span :data-metric="key">{{ display(item.row[key]) }}</span>
               <small>{{ display(item.row[samples[key]]) }} {{ words.samples }}</small></span>
           </td>
-          <td class="perf" :data-name="t.unavailableSpeed">{{ display(item.row.unavailable) }}</td>
+          <td class="perf" :data-name="ui.t.performance.unavailable">{{ display(item.row.unavailable) }}</td>
+          <td class="perf" :data-name="ui.t.performance.coverage">
+            {{ item.row.requests ? percent(ratio(item.row.measured_samples, item.row.requests)) : t.unavailable }}
+            <small v-if="item.row.requests">{{ display(item.row.measured_samples) }} / {{ display(item.row.requests) }}</small>
+          </td>
           <td v-if="!sessions"><RouterLink v-drill="'detail'" :to="drill(item.row)">{{ t.openSessions }}<ChevronRight :size="13" aria-hidden="true"/></RouterLink></td>
         </tr>
       </tbody>
@@ -150,16 +152,21 @@ const sortable = computed(() => [
 .cache-overview { display:flex; flex-wrap:wrap; gap:6px 24px; padding-block:6px 14px; color:var(--quiet); font-size:var(--meta) }
 .cache-overview strong { margin-left:6px; color:var(--ink); font-weight:600 }
 .cache-overview span:first-child strong { color:var(--accent) }
-.scroll { overflow:auto }
-.metrics { width:100%; border-collapse:collapse; font-size:var(--meta); font-variant-numeric:tabular-nums }
-.metrics :is(td,th) { text-align:right; padding:10px 8px; border-bottom:1px solid var(--line) }
-.metrics th:first-child { text-align:left }
-.metrics thead th { min-width:68px; background:var(--panel); color:var(--quiet); font-size:var(--small); font-weight:500; line-height:1.4; overflow-wrap:normal }
-.metrics thead button { min-height:24px; font:inherit; padding:0; color:inherit; border:none; text-align:right; justify-content:flex-end; gap:4px }
+.scroll { overflow:auto; max-height: clamp(260px, 54vh, 680px); scroll-padding-top: 56px }
+.scroll:has(.session) { max-height: none; overflow: visible }
+.metrics:not(.session) tr > th:first-child { position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 var(--line) }
+.metrics:not(.session) thead tr > th:first-child { z-index: 2; background: var(--panel) }
+.metrics:not(.session) tbody tr:is(:hover,:focus-within) th:first-child { background: var(--panel) }
+.metrics { width:100%; border-collapse:separate; border-spacing:0; font-size:var(--meta); font-variant-numeric:tabular-nums }
+.metrics :is(td, th) { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line) }
+.metrics th:first-child { text-align: left }
+.metrics thead th { position: sticky; top: 0; z-index: 1; min-width: 68px; background: var(--panel); color: var(--quiet); font-size: var(--small); font-weight: 500; line-height: 1.4; overflow-wrap: normal }
+.metrics thead button { min-height: 24px; font: inherit; padding: 0; color: inherit; border: none; background: transparent; text-align: right; justify-content: flex-end; gap: 4px }
 .metrics thead .perf { min-width:116px }
 .metrics thead .perf:last-of-type { min-width:86px }
 .metrics thead th:nth-child(3) { min-width:98px }
 .metrics thead button { text-wrap:balance }
+.metrics thead button:hover { color:var(--ink) }
 .metrics thead th[aria-sort] { color:var(--accent) }
 .metrics tbody th { min-width:144px; max-width:240px; overflow-wrap:anywhere; font-weight:500 }
 .metrics tbody tr:is(:hover,:focus-within) { background:var(--panel) }
@@ -169,9 +176,10 @@ const sortable = computed(() => [
 .metrics td i { display:block; height:3px; margin:3px 0 0 auto; background:var(--solid); border-radius:3px }
 .metrics small { display:block }
 .metrics:not(.performance) .perf,.metrics:not(.tokens) .token { display:none }
-.session :is(tbody,tr) { display:block }
+.session, .session :is(tbody,tr) { display:block; position:relative }
 .session thead,.session tbody th { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-.session td { display:flex; justify-content:space-between; gap:12px; white-space:normal }
+.session td { display:flex; align-items:baseline; padding:6px 4px; justify-content:space-between; gap:12px; white-space:normal }
+.session td > span { min-width:0 }
 .session td::before { content:attr(data-name); text-align:left; color:var(--quiet) }
 @media(max-width:960px) {
   .metrics :is(td,th) { padding:8px 6px }

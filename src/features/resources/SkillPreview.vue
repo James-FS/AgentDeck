@@ -50,11 +50,11 @@ function blocks(text:string) {
 
 <template>
   <details class="preview" @toggle="open">
-    <summary>{{ ui.t.previewBody }}</summary>
+    <summary><h2>{{ ui.t.previewBody }}</h2></summary>
     <p v-if="loading" role="status">{{ ui.t.desktop.loading }}</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else-if="data">
-      <div class="body" tabindex="0">
+      <div class="body" tabindex="0" role="region" :aria-label="ui.t.previewBody">
         <component v-for="(block,i) in blocks(data.text)" :key="i" :is="block.tag">{{ block.text }}</component>
       </div>
       <details v-if="data.entries.length">
@@ -66,12 +66,28 @@ function blocks(text:string) {
 </template>
 
 <style scoped>
-.preview { border-block:1px solid var(--line); padding-block:6px }
-.preview summary { color:var(--ink) }
-.preview[open] > summary { color:var(--accent) }
-.body { overflow:auto; max-height:44vh; line-height:1.7; margin:8px 0; padding:12px 16px; background:var(--panel); border-radius:6px }
-.body pre { white-space:pre-wrap; padding:10px; border-radius:6px; background:var(--hover); font-size:var(--meta) }
-.body h3 { margin:12px 0 6px; font-size:var(--title) }
-.body p { white-space:pre-wrap; margin:4px 0 }
-code { display:block }
+.preview { border-bottom: 1px solid var(--line); padding-block: var(--s-2) }
+.preview h2 { display: inline; margin: 0; font: inherit; color: inherit }
+.preview summary { color: var(--ink); font-weight: 550 }
+.preview[open] > summary { color: var(--accent) }
+.body {
+  overflow: auto;
+  max-height: 44vh;
+  line-height: 1.65;
+  margin: var(--s-2) 0;
+  padding: var(--s-3) var(--s-4);
+  border-left: 2px solid var(--line);
+  font-size: var(--meta);
+}
+.body pre {
+  white-space: pre-wrap;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  font: var(--small)/1.55 Consolas, monospace;
+}
+.body h3 { margin: var(--s-3) 0 4px; font-size: var(--body); font-weight: 600; color: var(--ink) }
+.body h3:first-child { margin-top: 0 }
+.body p { white-space: pre-wrap; margin: 4px 0; color: var(--ink) }
+code { display: block; font: var(--small)/1.6 Consolas, monospace; color: var(--quiet) }
 </style>
