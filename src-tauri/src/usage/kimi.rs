@@ -138,11 +138,12 @@ fn import_wire(
         source_key: SOURCE,
         instance_id: SOURCE,
     };
-    scan_file(db, source, &mut file, false, |file, _, size| {
+    scan_file(db, source, &mut file, false, false, |file, _, size| {
         // The final fork boundary is only known after reading the complete stream.
         file.rewind()?;
         let records = read_wire(file.take(size), key(session)?, key(agent)?, state)?;
         Ok(ReadBatch {
+            turns: Vec::new(),
             end: size,
             records,
             quota: None,

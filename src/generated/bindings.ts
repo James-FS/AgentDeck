@@ -33,6 +33,8 @@ export const commands = {
 	getSession: (sessionId: string, options?: InvokeOptions) => typedError<UsageGroup_Serialize | null, UsageError>(__TAURI_INVOKE("get_session", { sessionId }, options)),
 	listSessionPerformance: (sessionId: string, query: UsageQuery_Deserialize | null, offset: number, options?: InvokeOptions) => typedError<SessionPerformance_Serialize, UsageError>(__TAURI_INVOKE("list_session_performance", { sessionId, query, offset }, options)),
 	getRecentPerformance: (options?: InvokeOptions) => typedError<RecentPerformance_Serialize | null, UsageError>(__TAURI_INVOKE("get_recent_performance", undefined, options)),
+	getLiveMonitor: (options?: InvokeOptions) => typedError<LiveMonitor_Serialize, UsageError>(__TAURI_INVOKE("get_live_monitor", undefined, options)),
+	showMonitor: (options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("show_monitor", undefined, options)),
 	clearUsageRange: (scope: ClearScope_Deserialize, options?: InvokeOptions) => typedError<null, UsageError>(__TAURI_INVOKE("clear_usage_range", { scope }, options)),
 	getQuota: (instanceId: string, accountId: string | null, options?: InvokeOptions) => typedError<QuotaState_Serialize, QuotaError>(__TAURI_INVOKE("get_quota", { instanceId, accountId }, options)),
 	setQuotaAuthorization: (instanceId: string, authorized: boolean, options?: InvokeOptions) => typedError<null, QuotaError>(__TAURI_INVOKE("set_quota_authorization", { instanceId, authorized }, options)),
@@ -166,6 +168,11 @@ export const tauriEvents = {
 };
 
 /* Types */
+export type Activity = {
+	phase: Phase,
+	at: number | null,
+};
+
 export type Agent = {
 	client: Client,
 	id: string,
@@ -787,6 +794,74 @@ export type LinkConflict = "IdenticalCopy" | "DifferentCopy" | "UnrelatedOrOther
 
 export type LinkResult = ({ Linked: string }) & { AlreadyLinked?: never } | ({ AlreadyLinked: string }) & { Linked?: never };
 
+export type LiveMonitor = LiveMonitor_Serialize | LiveMonitor_Deserialize;
+
+export type LiveMonitor_Deserialize = {
+	sessions: LiveSession_Deserialize[],
+	latest?: LiveTurn_Deserialize | null,
+	today?: number | null,
+};
+
+export type LiveMonitor_Serialize = {
+	sessions: LiveSession_Serialize[],
+	latest: LiveTurn_Serialize | null,
+	today: number | null,
+};
+
+export type LivePoint = LivePoint_Serialize | LivePoint_Deserialize;
+
+export type LivePoint_Deserialize = {
+	at: number | null,
+	tokens?: number | null,
+	output?: number | null,
+};
+
+export type LivePoint_Serialize = {
+	at: number | null,
+	tokens: number | null,
+	output: number | null,
+};
+
+export type LiveSession = LiveSession_Serialize | LiveSession_Deserialize;
+
+export type LiveSession_Deserialize = {
+	instance: string,
+	session: string,
+	project?: string | null,
+	model?: string | null,
+	points: LivePoint_Deserialize[],
+	activity?: Activity | null,
+};
+
+export type LiveSession_Serialize = {
+	instance: string,
+	session: string,
+	project: string | null,
+	model: string | null,
+	points: LivePoint_Serialize[],
+	activity: Activity | null,
+};
+
+export type LiveTurn = LiveTurn_Serialize | LiveTurn_Deserialize;
+
+export type LiveTurn_Deserialize = {
+	instance: string,
+	model?: string | null,
+	last_record: number | null,
+	first_ms?: number | null,
+	duration_ms: number | null,
+	tps: number | null,
+};
+
+export type LiveTurn_Serialize = {
+	instance: string,
+	model: string | null,
+	last_record: number | null,
+	first_ms: number | null,
+	duration_ms: number | null,
+	tps: number | null,
+};
+
 export type LocalImport = LocalImport_Serialize | LocalImport_Deserialize;
 
 export type LocalImport_Deserialize = {
@@ -1038,6 +1113,8 @@ export type PerformanceRecord_Serialize = {
 	speed: number | null,
 	evidence: PerformanceEvidence,
 };
+
+export type Phase = "Started" | "Completed" | "Aborted";
 
 export type PluginCapabilities = {
 	client: Client,
@@ -1538,6 +1615,11 @@ export type UsageGroup_Deserialize = {
 	cache_hits?: number | null,
 	cache_input?: number | null,
 	complete_tokens: number,
+	turn_samples: number,
+	turn_ttft_samples: number,
+	avg_turn_ms?: number | null,
+	avg_turn_ttft_ms?: number | null,
+	turn_tps?: number | null,
 };
 
 export type UsageGroup_Serialize = {
@@ -1567,6 +1649,11 @@ export type UsageGroup_Serialize = {
 	cache_hits: number | null,
 	cache_input: number | null,
 	complete_tokens: number,
+	turn_samples: number,
+	turn_ttft_samples: number,
+	avg_turn_ms: number | null,
+	avg_turn_ttft_ms: number | null,
+	turn_tps: number | null,
 };
 
 export type UsageQuery = UsageQuery_Serialize | UsageQuery_Deserialize;

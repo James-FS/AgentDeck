@@ -106,6 +106,7 @@ struct Activity {
     language: tray::Language,
     scan: Option<i64>,
     usage: Option<i64>,
+    live: usage::live::ActivityMap,
 }
 struct Desktop {
     dir: PathBuf,
@@ -167,6 +168,7 @@ impl Activity {
             return Err(e);
         }
         self.paused = paused;
+        self.live.clear();
         Ok(())
     }
 }
@@ -240,8 +242,19 @@ pub fn collect(
         [],
         |r| r.get(0),
     )?;
-    let report = usage::collect::refresh(&mut db, full)?;
-    app.state::<Desktop>().activity.lock().unwrap().usage = Some(now());
+    let mut report = usage::collect::refresh(&mut db, full)?;
+    {
+        let desktop = app.state::<Desktop>();
+        let mut a = desktop.activity.lock().unwrap();
+        let at = now();
+        a.usage = Some(at);
+        for (key, event) in std::mem::take(&mut report.activity) {
+            if event.at <= at && a.live.get(&key).is_none_or(|prior| prior.at <= event.at) {
+                a.live.insert(key, event);
+            }
+        }
+        a.live.retain(|_, event| event.at > at - usage::live::HOUR);
+    }
     let mut stmt=db.prepare("SELECT source_key,min(occurred_at_ms),max(occurred_at_ms)+1 FROM usage_records WHERE rowid>? GROUP BY source_key")?;
     for row in stmt.query_map([before], |r| {
         Ok(UsageUpdated {
@@ -348,6 +361,39 @@ pub fn refresh(
     }
     progress("done", 100, true, result.err());
     result
+}
+pub fn live_monitor(app: &AppHandle) -> Result<usage::live::LiveMonitor, usage::UsageError> {
+    let db = commands::open_index(app).map_err(|_| usage::UsageError::Database)?;
+    let events = app.state::<Desktop>().activity.lock().unwrap().live.clone();
+    usage::live::snapshot(&db, now(), events)
+}
+pub fn show_monitor(app: &AppHandle) -> Result<(), DesktopError> {
+    if let Some(window) = app.get_webview_window("monitor") {
+        if !isolated() {
+            window.show()?;
+            window.unminimize()?;
+            window.set_focus()?;
+        }
+        return Ok(());
+    }
+    let mut config = app.config().app.windows[0].clone();
+    config.label = "monitor".into();
+    config.title = "AgentDeck · Live".into();
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .visible(!isolated())
+        .focused(!isolated())
+        .inner_size(320., 216.)
+        .resizable(false)
+        .maximizable(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true);
+    if let Some(dir) = std::env::var_os("AGENTDECK_P0_WEBVIEW") {
+        builder = builder.data_directory(dir.into());
+    }
+    builder.build().map_err(|_| DesktopError::Window)?;
+    Ok(())
 }
 pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), DesktopError> {
     tray::open(app, route).map_err(|_| DesktopError::Window)

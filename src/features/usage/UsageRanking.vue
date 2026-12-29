@@ -10,6 +10,7 @@ import { percent, ranked, ratio, useInsightView, vDrill } from './insights'
 
 const props = defineProps<{
   rows: Group[]
+  turns:boolean
   mode: 'tokens' | 'cache' | 'performance'
   dimension: 'Model' | 'Agent' | 'Project'
   label: (row: Group) => string
@@ -19,8 +20,8 @@ defineEmits<{trend:[row:Group]}>()
 const ui = usePreferences()
 const words = computed(() => ui.t.insights)
 const { estimated } = storeToRefs(useInsightView())
-const speed = computed(() => estimated.value ? 'estimated_tps' : 'measured_tps')
-const samples = computed(() => estimated.value ? 'estimated_samples' : 'measured_samples')
+const speed = computed(() => props.turns ? 'turn_tps' : estimated.value ? 'estimated_tps' : 'measured_tps')
+const samples = computed(() => props.turns ? 'turn_samples' : estimated.value ? 'estimated_samples' : 'measured_samples')
 const title = computed(() => props.mode === 'tokens' ? words.value.share
   : props.mode === 'cache' ? words.value.hitRate : ui.t.usageUi.perf[speed.value])
 const entries = computed(() => {
@@ -36,7 +37,7 @@ const entries = computed(() => {
   return items.map(({row,value,count}) => ({
     row, width:max ? value! / max : 0,
     primary:cache ? percent(value) : value!.toLocaleString(ui.locale,{maximumFractionDigits:1}) + ' ' + words.value.speedUnit,
-    secondary:cache ? count + ' / ' + row.requests : count + ' ' + words.value.samples,
+    secondary:cache ? count + ' / ' + row.requests : count + ' ' + (props.turns ? ui.t.performance.turnUnit : words.value.samples),
   }))
 })
 </script>
@@ -45,7 +46,7 @@ const entries = computed(() => {
   <section class="ranking" :aria-label="title">
     <div class="heading-line">
       <h2>{{ title }}<small v-if="entries.length > 5"> · {{ words.topFive }}</small></h2>
-      <div v-if="mode === 'performance'" class="segmented">
+      <div v-if="mode === 'performance' && !turns" class="segmented">
         <button :aria-pressed="!estimated" @click="estimated = false">{{ words.measured }}</button>
         <button :aria-pressed="estimated" @click="estimated = true">{{ words.estimated }}</button>
       </div>

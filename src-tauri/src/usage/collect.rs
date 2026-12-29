@@ -20,6 +20,8 @@ pub struct RefreshUsage {
     pub unsafe_entries: u32,
     pub ambiguous_files: u32,
     pub quota_updates: u32,
+    #[serde(skip)]
+    pub activity: live::ActivityMap,
 }
 
 struct Candidate<'a> {
@@ -147,10 +149,11 @@ pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {
         if let Some(artifact) = candidate.artifact {
             // Use the physical cursor to skip unchanged files. On change, decode
             // the complete stream: a compressed offset is not a JSON line offset.
-            let result = scan_file(db, source, &mut file, full, |file, _, size| {
+            let result = scan_file(db, source, &mut file, full, false, |file, _, size| {
                 file.rewind()?;
                 let records = artifact.read(file.take(size))?;
                 Ok(ReadBatch {
+                    turns: Vec::new(),
                     end: size,
                     records,
                     quota: None,
@@ -181,21 +184,36 @@ pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {
             continue;
         }
         file.rewind()?;
-        let result = scan_mode(db, source, &mut file, full, |file, pos| {
+        // Replay only the timing metadata before the old cursor. Historical
+        // token deltas, baselines and exclusions must not be replayed on upgrade.
+        let backfill = agent.client == resources::Client::Codex
+            && db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM usage_cursors WHERE file_id=? AND turns_indexed=0)",
+                [&physical_id],
+                |r| r.get::<_, bool>(0),
+            )?;
+        let result = scan_mode(db, source, &mut file, full, backfill, |file, pos| {
             let mut rollout = if agent.client == resources::Client::Codex {
                 adapter::Rollout::load(file, pos)?
             } else {
                 adapter::Rollout::default()
             };
             let skipped = &mut report.skipped_lines;
+            let activity = &mut report.activity;
             Ok(move |offset, line: &[u8]| {
-                let parsed = adapter::parse(
+                let mut parsed = adapter::parse(
                     agent.client,
                     line,
                     &format!("local:{physical_id}:{offset}"),
                     &mut rollout,
                 );
-                if parsed.0.is_none() && parsed.1.is_none() {
+                if let Some((session, event)) = parsed.activity.take() {
+                    let key = (agent.id.clone(), session);
+                    if activity.get(&key).is_none_or(|prior| prior.at <= event.at) {
+                        activity.insert(key, event);
+                    }
+                } else if parsed.record.is_none() && parsed.quota.is_none() && parsed.turn.is_none()
+                {
                     *skipped += 1;
                 }
                 Ok(parsed)

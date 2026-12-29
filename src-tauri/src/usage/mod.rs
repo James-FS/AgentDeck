@@ -3,9 +3,11 @@
 pub mod collect;
 mod gemini;
 mod kimi;
+pub mod live;
 pub mod manual;
 mod opencode;
 mod query;
+pub(crate) mod turns;
 pub use query::*;
 #[cfg(test)]
 mod tests;
@@ -168,6 +170,13 @@ pub mod ingest {
         f.read_exact(&mut buf)?;
         Ok(Sha256::digest(buf).to_vec())
     }
+    #[derive(Default)]
+    pub struct DecodedLine {
+        pub record: Option<SourceRecord>,
+        pub quota: Option<crate::quota::Snapshot>,
+        pub turn: Option<super::turns::Event>,
+        pub activity: Option<(String, live::Activity)>,
+    }
     pub struct ScanResult {
         pub inserted: usize,
         pub quota_changed: bool,
@@ -180,8 +189,13 @@ pub mod ingest {
         file: &mut File,
         mut decode: impl FnMut(u64, &[u8]) -> UsageResult<Option<SourceRecord>>,
     ) -> UsageResult<usize> {
-        scan_mode(db, source, file, false, |_, _| {
-            Ok(move |offset, line: &[u8]| Ok((decode(offset, line)?, None)))
+        scan_mode(db, source, file, false, false, |_, _| {
+            Ok(move |offset, line: &[u8]| {
+                Ok(DecodedLine {
+                    record: decode(offset, line)?,
+                    ..Default::default()
+                })
+            })
         })
         .map(|result| result.inserted)
     }
@@ -190,16 +204,22 @@ pub mod ingest {
         source: Source,
         file: &mut File,
         full: bool,
+        backfill: bool,
         init: impl FnOnce(&mut File, u64) -> UsageResult<F>,
     ) -> UsageResult<ScanResult>
     where
-        F: FnMut(u64, &[u8]) -> UsageResult<(Option<SourceRecord>, Option<crate::quota::Snapshot>)>,
+        F: FnMut(u64, &[u8]) -> UsageResult<DecodedLine>,
     {
-        scan_file(db, source, file, full, |file, mut pos, size| {
+        scan_file(db, source, file, full, backfill, |file, mut pos, size| {
+            let cursor = pos;
+            if backfill {
+                pos = 0;
+            }
             let mut decode = init(file, pos)?;
             file.seek(SeekFrom::Start(pos))?;
             let mut lines = BufReader::new((&mut *file).take(size - pos));
             let mut records = Vec::new();
+            let mut turns = Vec::new();
             let mut quota: Option<crate::quota::Snapshot> = None;
             let mut buf = Vec::new();
             loop {
@@ -208,7 +228,17 @@ pub mod ingest {
                 if buf.last() != Some(&b'\n') {
                     break;
                 }
-                let (record, snapshot) = decode(pos, &buf)?;
+                let DecodedLine {
+                    record,
+                    quota: snapshot,
+                    turn,
+                    activity: _,
+                } = decode(pos, &buf)?;
+                turns.extend(turn);
+                if pos < cursor {
+                    pos += buf.len() as u64;
+                    continue;
+                }
                 records.extend(record);
                 if let Some(snapshot) = snapshot
                     && quota
@@ -221,6 +251,7 @@ pub mod ingest {
             }
             Ok(ReadBatch {
                 end: pos,
+                turns,
                 records,
                 quota,
             })
@@ -229,6 +260,7 @@ pub mod ingest {
 
     pub(super) struct ReadBatch {
         pub end: u64,
+        pub turns: Vec<super::turns::Event>,
         pub records: Vec<SourceRecord>,
         pub quota: Option<crate::quota::Snapshot>,
     }
@@ -238,6 +270,7 @@ pub mod ingest {
         source: Source,
         file: &mut File,
         full: bool,
+        backfill: bool,
         read: impl FnOnce(&mut File, u64, u64) -> UsageResult<ReadBatch>,
     ) -> UsageResult<ScanResult> {
         let id = physical(file)?;
@@ -258,7 +291,7 @@ pub mod ingest {
         if restart {
             generation += 1;
         }
-        if !full && !restart && revision > 0 && last == size && mtime == time {
+        if !backfill && !full && !restart && revision > 0 && last == size && mtime == time {
             return Ok(ScanResult {
                 inserted: 0,
                 quota_changed: false,
@@ -267,6 +300,7 @@ pub mod ingest {
         let ReadBatch {
             end,
             records,
+            turns,
             quota,
         } = read(file, pos, size)?;
         if file.metadata()?.modified()? != m.modified()? {
@@ -286,6 +320,7 @@ pub mod ingest {
                 restart: restart || full,
             },
             records,
+            turns,
             quota.as_ref(),
         )
     }
@@ -297,7 +332,7 @@ pub mod ingest {
         c: CursorUpdate,
         records: Vec<SourceRecord>,
     ) -> UsageResult<usize> {
-        Ok(commit_scan(db, s, c, records, None)?.inserted)
+        Ok(commit_scan(db, s, c, records, Vec::new(), None)?.inserted)
     }
 
     fn commit_scan(
@@ -305,6 +340,7 @@ pub mod ingest {
         s: Source,
         c: CursorUpdate,
         records: Vec<SourceRecord>,
+        turns: Vec<super::turns::Event>,
         quota: Option<&crate::quota::Snapshot>,
     ) -> UsageResult<ScanResult> {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -323,7 +359,7 @@ pub mod ingest {
             "INSERT INTO usage_sources VALUES(?,?) ON CONFLICT DO NOTHING",
             params![key, s.instance_id],
         )?;
-        if tx.execute("INSERT INTO usage_cursors VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(file_id) DO UPDATE SET byte_offset=excluded.byte_offset,last_size=excluded.last_size,last_mtime=excluded.last_mtime,generation=excluded.generation,checkpoint=excluded.checkpoint,revision=excluded.revision WHERE revision=?",
+        if tx.execute("INSERT INTO usage_cursors VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(file_id) DO UPDATE SET turns_indexed=1,byte_offset=excluded.byte_offset,last_size=excluded.last_size,last_mtime=excluded.last_mtime,generation=excluded.generation,checkpoint=excluded.checkpoint,revision=excluded.revision WHERE revision=?",
 params![c.file_id,key,c.byte_offset,c.last_size,c.last_mtime,c.generation,c.checkpoint,c.revision+1,c.revision])?==0{return Err(UsageError::StaleCursor)}
         if c.restart {
             tx.execute("DELETE FROM usage_baselines WHERE file_id=?", [&c.file_id])?;
@@ -450,7 +486,7 @@ params![c.file_id,key,c.byte_offset,c.last_size,c.last_mtime,c.generation,c.chec
                 (Some(_), None, Some(n)) if n > 0 => (Some(n), "Estimated"),
                 _ => (None, "Unavailable"),
             };
-            let inserted=tx.execute("INSERT INTO usage_records SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17 WHERE NOT EXISTS(SELECT 1 FROM usage_exclusions e WHERE ?4>=start_ms AND ?4<end_ms AND (e.source_key IS NULL OR e.source_key=?1) AND (e.session_id IS NULL OR e.session_id=?3)) ON CONFLICT(source_key,record_key) DO NOTHING",
+            let inserted=tx.execute("INSERT INTO usage_records(source_key,record_key,session_id,occurred_at_ms,model,project_id,account_id,semantics,input_uncached,output_total,cache_read,cache_write,reasoning,request_duration_ms,ttft_ms,effective_ms,speed_quality) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17 WHERE NOT EXISTS(SELECT 1 FROM usage_exclusions e WHERE ?4>=start_ms AND ?4<end_ms AND (e.source_key IS NULL OR e.source_key=?1) AND (e.session_id IS NULL OR e.session_id=?3)) ON CONFLICT(source_key,record_key) DO NOTHING",
 params![key,r.record_key,r.session_id,r.occurred_at_ms,r.model,project,r.account_id,format!("{:?}",r.semantics),t.input_uncached,t.output_total,t.cache_read,t.cache_write,t.reasoning,r.request_duration_ms,r.ttft_ms,ms,quality])?;
             count += inserted;
             if inserted == 0 && c.restart && (project.is_some() || r.model.is_some()) {
@@ -459,6 +495,7 @@ params![key,r.record_key,r.session_id,r.occurred_at_ms,r.model,project,r.account
                     params![project,r.model,key,r.record_key,r.occurred_at_ms])?;
             }
         }
+        super::turns::store(&tx, key, turns)?;
         let quota_changed = if let Some(snapshot) = quota {
             crate::quota::store_local(&tx, s.instance_id, snapshot)
                 .map_err(|_| UsageError::Database)?

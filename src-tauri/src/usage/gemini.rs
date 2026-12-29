@@ -141,9 +141,11 @@ fn scan_dir(db: &mut Connection, path: &Path, report: &mut RefreshUsage) -> Usag
             },
             &mut file,
             false,
+            false,
             |file, _, size| {
                 file.rewind()?;
                 Ok(ReadBatch {
+                    turns: Vec::new(),
                     end: size,
                     records: parse(file.take(size))?,
                     quota: None,

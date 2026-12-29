@@ -360,7 +360,7 @@ fn migration_v6() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("db");
     let db = storage::open(&path).unwrap();
-    db.execute_batch("INSERT INTO library_root VALUES(1,'keep');DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; PRAGMA user_version=6;CREATE TABLE quota_snapshots(x)").unwrap();
+    db.execute_batch("INSERT INTO library_root VALUES(1,'keep');DROP TABLE usage_turns; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; PRAGMA user_version=6;CREATE TABLE quota_snapshots(x)").unwrap();
     drop(db);
     assert!(storage::open(&path).is_err());
     let db = Connection::open(&path).unwrap();
@@ -378,7 +378,7 @@ fn migration_v6() {
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
                 .unwrap(),
-            11
+            12
         );
     }
 }

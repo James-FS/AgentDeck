@@ -363,22 +363,26 @@ pub(crate) mod usage {
         }
     }
     pub use super::codex::usage::Rollout;
-    pub fn parse(
-        client: Client,
-        line: &[u8],
-        local: &str,
-        rollout: &mut Rollout,
-    ) -> (Option<SourceRecord>, Option<crate::quota::Snapshot>) {
+    pub fn parse(client: Client, line: &[u8], local: &str, rollout: &mut Rollout) -> DecodedLine {
         let Ok(v) = serde_json::from_slice::<V>(line) else {
-            return (None, None);
+            return DecodedLine::default();
         };
-        match client {
-            Client::Codex => (
-                super::codex::usage::parse(&v, local, rollout),
-                super::codex::usage::quota(&v),
-            ),
-            Client::ClaudeCode => (super::claude::usage::parse(&v, local), None),
-            Client::DeepSeekHarness => (super::harness::usage::parse(&v, local), None),
+        let record = match client {
+            Client::Codex => {
+                let record = super::codex::usage::parse(&v, local, rollout);
+                return DecodedLine {
+                    activity: super::codex::usage::activity(&v, rollout),
+                    turn: super::codex::usage::turn_event(&v, rollout, record.as_ref()),
+                    record,
+                    quota: super::codex::usage::quota(&v),
+                };
+            }
+            Client::ClaudeCode => super::claude::usage::parse(&v, local),
+            Client::DeepSeekHarness => super::harness::usage::parse(&v, local),
+        };
+        DecodedLine {
+            record,
+            ..Default::default()
         }
     }
     pub fn id(v: &V) -> Option<&str> {

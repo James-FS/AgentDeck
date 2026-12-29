@@ -14,6 +14,10 @@ const loading = ref(false)
 const offset = ref(0)
 let revision = 0
 const number = computed(() => new Intl.NumberFormat(ui.locale, { maximumFractionDigits: 2 }))
+const missingTiming = computed(() => {
+  const summary = result.value?.summary
+  return summary && summary.unavailable === summary.requests && !summary.ttft_samples && !summary.duration_samples
+})
 const percentage = computed(() => new Intl.NumberFormat(ui.locale, { style: 'percent', maximumFractionDigits: 1 }))
 const show = (value: number | null) => value === null ? '—' : number.value.format(value)
 const seconds = (value: number | null) => value === null ? '—' : number.value.format(value / 1000)
@@ -51,7 +55,15 @@ watch([() => sessionId, () => query, () => refresh, full], () => void load(0), {
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else-if="result && !result.summary" class="empty-state">{{ ui.t.insights.noSample }}</p>
     <template v-else-if="result?.summary">
-      <dl class="record-metrics">
+      <small v-if="result.summary.turn_samples">{{ t.turnHint }}</small>
+      <dl v-if="result.summary.turn_samples" class="record-metrics">
+        <div><dt>{{ t.turnCount }}</dt><dd>{{ result.summary.turn_samples }}</dd></div>
+        <div><dt>{{ ui.t.usageUi.perf.avg_turn_ttft_ms }}</dt><dd>{{ show(result.summary.avg_turn_ttft_ms) }} <small>· {{ result.summary.turn_ttft_samples }} {{ t.turnUnit }}</small></dd></div>
+        <div><dt>{{ ui.t.usageUi.perf.avg_turn_ms }}</dt><dd>{{ seconds(result.summary.avg_turn_ms) }}</dd></div>
+        <div><dt>{{ ui.t.usageUi.perf.turn_tps }}</dt><dd>{{ show(result.summary.turn_tps) }}</dd></div>
+      </dl>
+      <small v-if="missingTiming">{{ t.noRequest }}</small>
+      <dl v-else class="record-metrics">
         <div><dt>{{ t.coverage }}</dt><dd>{{ percentage.format(result.summary.measured_samples / result.summary.requests) }} · {{ result.summary.measured_samples }} / {{ result.summary.requests }}</dd></div>
         <div><dt>{{ ui.t.usageUi.perf.measured_tps }}</dt><dd>{{ show(result.summary.measured_tps) }} <small>{{ ui.t.insights.speedUnit }}</small></dd></div>
         <div><dt>{{ ui.t.usageUi.perf.estimated_tps }}</dt><dd>{{ show(result.summary.estimated_tps) }} <small>{{ ui.t.insights.speedUnit }}</small></dd></div>
@@ -61,14 +73,21 @@ watch([() => sessionId, () => query, () => refresh, full], () => void load(0), {
         <table>
           <thead><tr>
             <th scope="col">{{ t.recordTime }}</th><th scope="col">{{ ui.t.insights.models }}</th>
-            <th scope="col">{{ ui.t.usageUi.tokens.output_total }}</th><th scope="col">{{ t.interval }}</th>
-            <th scope="col">{{ ui.t.usageUi.perf.avg_ttft_ms }}</th><th scope="col">{{ ui.t.usageUi.perf.avg_request_ms }}</th>
-            <th scope="col">{{ ui.t.insights.speedUnit }}</th><th scope="col">{{ t.evidence }}</th>
+            <th scope="col">{{ ui.t.usageUi.tokens.output_total }}</th>
+            <template v-if="!missingTiming">
+              <th scope="col">{{ t.interval }}</th>
+              <th scope="col">{{ ui.t.usageUi.perf.avg_ttft_ms }}</th><th scope="col">{{ ui.t.usageUi.perf.avg_request_ms }}</th>
+              <th scope="col">{{ ui.t.insights.speedUnit }}</th>
+            </template>
+            <th scope="col">{{ t.evidence }}</th>
           </tr></thead>
           <tbody><tr v-for="row in result.records" :key="row.record_key">
             <th scope="row">{{ row.occurred_at_ms === null ? '—' : localTime(row.occurred_at_ms, ui.locale) }}</th>
-            <td>{{ row.model ?? ui.t.insights.unknown }}</td><td>{{ show(row.output_tokens) }}</td><td>{{ seconds(row.effective_ms) }}</td>
-            <td>{{ show(row.ttft_ms) }}</td><td>{{ show(row.request_duration_ms) }}</td><td>{{ show(row.speed) }}</td>
+            <td>{{ row.model ?? ui.t.insights.unknown }}</td><td>{{ show(row.output_tokens) }}</td>
+            <template v-if="!missingTiming">
+              <td>{{ seconds(row.effective_ms) }}</td>
+              <td>{{ show(row.ttft_ms) }}</td><td>{{ show(row.request_duration_ms) }}</td><td>{{ show(row.speed) }}</td>
+            </template>
             <td>{{ t.qualities[row.evidence] }}</td>
           </tr></tbody>
         </table>

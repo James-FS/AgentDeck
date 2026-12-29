@@ -45,6 +45,13 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             case 'list_projects': return [project]
             case 'count_project_documents': return 2
             case 'read_mcp_config_meta': return { format:'Json', token:'sample' }
+            case 'get_live_monitor': {
+              const at = Date.now()-1000
+              return { today:8800, latest:{ instance:instance.id, model:'test', last_record:at, first_ms:425, duration_ms:10000, tps:32 },
+                sessions:[{ instance:instance.id, project:'Atlas', session:'session-01', model:'test', activity:{phase:'Completed',at},
+                  points:[{at,tokens:2200,output:180}] }] }
+            }
+            case 'show_monitor': return
             case 'get_tray_summary':
             case 'get_overview_summary': return {
               trend, today, local_day: today.bucket, resources: { skills: 2, plugins: 1, mcp: 1, managed: 1, abnormal: 0 },
@@ -674,4 +681,23 @@ test('reduced transparency disables glass blur without changing the preference',
   await expect(header).toHaveCSS('backdrop-filter', 'none')
   await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('#glass-description span')).toBeVisible()
+})
+
+test('live monitor changes time and metric, supports keyboard inspection and opens the matching session', async ({page}) => {
+  await desktop(page,'en','dark')
+  await page.goto('/#/monitor')
+  await expect(page.locator('.readings')).toContainText('425 ms')
+  await expect(page.locator('.caption strong')).toContainText('2,200')
+  await page.getByRole('button',{name:'Output',exact:true}).click()
+  await page.getByRole('button',{name:'15 min',exact:true}).click()
+  await expect(page.locator('.caption strong')).toContainText('180')
+  const chart = page.getByRole('slider')
+  await chart.focus()
+  await chart.press('Home')
+  await chart.press('ArrowRight')
+  await expect(chart).toHaveAttribute('aria-valuenow','1')
+  await page.locator('.recent a').click()
+  await expect(page.locator('.session-heading')).toContainText('session-01')
+  await page.locator('a.origin').click()
+  await expect(page.locator('.readings')).toBeVisible()
 })

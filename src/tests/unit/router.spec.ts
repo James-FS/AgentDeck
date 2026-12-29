@@ -36,10 +36,10 @@ describe('router', () => {
     expect(router.currentRoute.value.name).toBe('settings')
   })
 
-  it('访问已知路由会记录 ui.page；10 个页面名都可解析', async () => {
+  it('访问已知路由会记录 ui.page；12 个页面名都可解析', async () => {
     const router = await loadRouter()
     const names = ['overview', 'skills', 'plugins', 'mcp', 'clients', 'projects',
-      'analytics', 'sessions', 'history', 'settings']
+      'instructions', 'analytics', 'monitor', 'sessions', 'history', 'settings']
     for (const name of names) {
       await router.push({ name })
       expect(router.currentRoute.value.name).toBe(name)

@@ -77,6 +77,11 @@ pub struct UsageGroup {
     #[specta(type=Option<f64>)]
     pub cache_input: Option<i64>,
     pub complete_tokens: u32,
+    pub turn_samples: u32,
+    pub turn_ttft_samples: u32,
+    pub avg_turn_ms: Option<f64>,
+    pub avg_turn_ttft_ms: Option<f64>,
+    pub turn_tps: Option<f64>,
 }
 // The breakdown is fetched only when the model stack is visible. Its
 // filters, calendar boundaries and token arithmetic match the main query.
@@ -166,7 +171,7 @@ pub fn groups(
     // counter is only optional for clients with an inclusive prompt counter.
     let sql = format!(
         "WITH scoped AS (
-            SELECT *, CASE
+            SELECT *, {bucket} AS grp, CASE
                 WHEN semantics IN ('ClaudeUncachedSplit','HarnessSplit','KimiSplit','OpenCodeSplit')
                     THEN input_uncached + cache_read + cache_write
                 WHEN semantics IN ('CodexDeltaOrSnapshot','CodexThread') THEN input_uncached + cache_read + coalesce(cache_write,0)
@@ -175,8 +180,18 @@ pub fn groups(
             END AS full_input
             {FILTERED}
               AND (?10 IS NULL OR json_array(source_key,session_id) = ?10)
+        ), complete_turns AS (
+            SELECT grp, t.duration_ms, t.first_ms, sum(s.output_total) AS output
+            FROM scoped s JOIN usage_turns t USING(source_key,session_id,turn_id)
+            GROUP BY grp, t.source_key, t.session_id, t.turn_id
+            HAVING count(*)=t.records
+        ), timing AS (
+            SELECT grp AS label, count(*) AS samples, count(first_ms) AS ttfts,
+                   avg(duration_ms) AS elapsed, avg(first_ms) AS first_token,
+                   1000.0*sum(output)/sum(duration_ms) AS throughput
+            FROM complete_turns GROUP BY grp
         )
-        SELECT {bucket}, json_group_array(DISTINCT model), min(occurred_at_ms), max(occurred_at_ms),
+        SELECT grp, json_group_array(DISTINCT model), min(occurred_at_ms), max(occurred_at_ms),
             CASE WHEN count(DISTINCT instance_id)=1 THEN min(instance_id) END,
             CASE WHEN count(DISTINCT account_id)=1 AND count(account_id)=count(*) THEN min(account_id) END,
             CASE WHEN count(DISTINCT project_id)=1 AND count(project_id)=count(*) THEN min(project_id) END, count(*),
@@ -186,8 +201,9 @@ pub fn groups(
             sum(speed_quality='Unavailable'), avg(ttft_ms), avg(request_duration_ms),
             sum(speed_quality='Measured'), sum(speed_quality='Estimated'), count(ttft_ms), count(request_duration_ms),
             count(*) FILTER(WHERE full_input>0), sum(cache_read) FILTER(WHERE full_input>0),
-            sum(full_input) FILTER(WHERE full_input>0), count(*) FILTER(WHERE full_input IS NOT NULL AND output_total IS NOT NULL)
-        FROM scoped GROUP BY 1 ORDER BY {order} LIMIT ?11 OFFSET ?12"
+            sum(full_input) FILTER(WHERE full_input>0), count(*) FILTER(WHERE full_input IS NOT NULL AND output_total IS NOT NULL),
+            coalesce(samples,0), coalesce(ttfts,0), elapsed, first_token, throughput
+        FROM scoped LEFT JOIN timing ON timing.label IS scoped.grp GROUP BY 1 ORDER BY {order} LIMIT ?11 OFFSET ?12"
     );
     let mut stmt = db.prepare(&sql)?;
     let mut rows = stmt.query(params![
@@ -235,11 +251,16 @@ pub fn groups(
             cache_hits: r.get(23)?,
             cache_input: r.get(24)?,
             complete_tokens: r.get(25)?,
+            turn_samples: r.get(26)?,
+            turn_ttft_samples: r.get(27)?,
+            avg_turn_ms: r.get(28)?,
+            avg_turn_ttft_ms: r.get(29)?,
+            turn_tps: r.get(30)?,
         })
     }
     Ok(out)
 }
-fn whole_session() -> UsageQuery {
+pub(super) fn whole_session() -> UsageQuery {
     UsageQuery {
         start_ms: i64::MIN,
         end_ms: i64::MAX,
@@ -400,6 +421,13 @@ pub fn clear(db: &mut Connection, s: ClearScope) -> UsageResult<u32> {
     let tx = db.transaction()?;
     let p = params![s.start_ms, s.end_ms, s.source_key, s.session_id];
     tx.execute("INSERT INTO usage_exclusions VALUES(?,?,?,?)", p)?;
+    tx.execute(
+        "DELETE FROM usage_turns WHERE (source_key,session_id,turn_id) IN
+        (SELECT source_key,session_id,turn_id FROM usage_records WHERE turn_id IS NOT NULL
+         AND occurred_at_ms>=?1 AND occurred_at_ms<?2 AND (?3 IS NULL OR source_key=?3)
+         AND (?4 IS NULL OR session_id=?4))",
+        p,
+    )?;
     let n=tx.execute("DELETE FROM usage_records WHERE occurred_at_ms>=?1 AND occurred_at_ms<?2 AND (?3 IS NULL OR source_key=?3) AND (?4 IS NULL OR session_id=?4)",p)?;
     tx.commit()?;
     Ok(n as u32)

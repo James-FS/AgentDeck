@@ -377,7 +377,7 @@ fn v1_snapshot_is_read_before_explicit_reindex_and_preferences_follow_the_file()
         .unwrap();
     db.execute_batch("COMMIT").unwrap();
     preference(&db, &legacy_id, true, true).unwrap();
-    db.execute_batch("DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries")
+    db.execute_batch("DROP TABLE usage_turns; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries")
         .unwrap();
     drop(db);
     let mut db = crate::storage::open(&path).unwrap();
@@ -685,7 +685,7 @@ fn registration_preserves_client_identity_on_ambiguous_roots() {
     let version: i32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let canonical = root.canonicalize().unwrap();
     let root_text = canonical.to_str().unwrap();
     let mut ids = HashSet::new();

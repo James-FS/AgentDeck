@@ -740,3 +740,159 @@ fn codex_zero_then_cache_split_keeps_original_counter_identity() {
     let after = summary(&db).pop().unwrap();
     assert_eq!((after.requests, after.cache_input), (3, Some(105)));
 }
+
+#[test]
+fn codex_turn_history_backfills_once_and_keeps_request_evidence_separate() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("index.db");
+    let mut db = crate::storage::open(&path).unwrap();
+    let file = add(&db, tmp.path(), Client::Codex);
+    let meta = json!({"type":"session_meta","payload":{"id":"thread"}});
+    let response = |n, turn: &str, total, model: &str| {
+        json!({"type":"token_usage_record","timestamp":n*100,
+        "payload":{"thread_id":"thread","turn_id":turn,"response_id":format!("r{n}"),"model":model,
+        "usage":{"output_tokens":10},"turn_token_usage":{"output_tokens":total},"thread_token_usage":{"output_tokens":n*10}}})
+    };
+    let done = |turn: &str, duration, first| {
+        json!({"type":"event_msg","payload":{"type":"task_complete",
+        "turn_id":turn,"duration_ms":duration,"time_to_first_token_ms":first,"last_agent_message":"DO_NOT_INDEX_ME"}})
+    };
+    fs::write(
+        &file,
+        format!(
+            "{meta}\n{}\n{}\n{}\n{}\n",
+            response(1, "a", 10, "m1"),
+            response(2, "a", 20, "m2"),
+            done("a", 2000, 150),
+            response(3, "b", 10, "m1")
+        ),
+    )
+    .unwrap();
+    assert_eq!(refresh(&mut db, false).unwrap().inserted, 3);
+    db.execute_batch("DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output;
+        ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed;
+        PRAGMA user_version=11;").unwrap();
+    drop(db);
+    let mut db = crate::storage::open(&path).unwrap();
+    assert_eq!(summary(&db)[0].turn_samples, 0);
+    let before = state(&file);
+    assert_eq!(refresh(&mut db, false).unwrap().inserted, 0);
+    assert_eq!(before, state(&file));
+    let row = &summary(&db)[0];
+    assert_eq!(
+        (row.requests, row.output_total, row.unavailable),
+        (3, Some(30), 3)
+    );
+    assert_eq!(
+        (row.avg_ttft_ms, row.measured_tps, row.estimated_tps),
+        (None, None, None)
+    );
+    assert_eq!(
+        (
+            row.turn_samples,
+            row.avg_turn_ms,
+            row.avg_turn_ttft_ms,
+            row.turn_tps
+        ),
+        (1, Some(2000.), Some(150.), Some(10.))
+    );
+    let mut scope = super::super::query::whole_session();
+    scope.dimension = UsageDimension::Model;
+    assert!(
+        groups(&db, scope, None, None)
+            .unwrap()
+            .iter()
+            .all(|r| r.turn_samples == 0)
+    );
+    let mut out = fs::OpenOptions::new().append(true).open(&file).unwrap();
+    writeln!(
+        out,
+        "{}\n{}\n{}",
+        done("b", 4000, 5000),
+        done("b", 4000, 5000),
+        done("c", 0, 0)
+    )
+    .unwrap();
+    drop(out);
+    for full in [false, false, true] {
+        assert_eq!(refresh(&mut db, full).unwrap().inserted, 0);
+        let row = &summary(&db)[0];
+        assert_eq!(
+            (
+                row.turn_samples,
+                row.turn_ttft_samples,
+                row.avg_turn_ms,
+                row.avg_turn_ttft_ms,
+                row.turn_tps
+            ),
+            (2, 1, Some(3000.), Some(150.), Some(5.))
+        );
+        assert_eq!((row.requests, row.output_total), (3, Some(30)));
+    }
+    let mut scope = super::super::query::whole_session();
+    scope.end_ms = 200;
+    let scoped = session_performance(
+        &db,
+        json!([Client::Codex.name(), "thread"]).to_string(),
+        Some(scope),
+        0,
+    )
+    .unwrap();
+    assert_eq!(scoped.summary.unwrap().turn_samples, 0);
+    clear(
+        &mut db,
+        ClearScope {
+            start_ms: 200,
+            end_ms: 201,
+            source_key: None,
+            session_id: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(refresh(&mut db, true).unwrap().inserted, 0);
+    let row = &summary(&db)[0];
+    assert_eq!(
+        (
+            row.requests,
+            row.output_total,
+            row.turn_samples,
+            row.turn_tps
+        ),
+        (2, Some(20), 1, Some(2.5))
+    );
+    drop(db);
+    assert!(!String::from_utf8_lossy(&fs::read(path).unwrap()).contains("DO_NOT_INDEX_ME"));
+}
+
+#[test]
+fn live_events_follow_codex_activity_before_usage_and_after_abort() {
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut db = crate::storage::open(&tmp.path().join("test.db")).unwrap();
+    let file = add(&db, tmp.path(), Client::Codex);
+    let meta = json!({"type":"session_meta","payload":{"id":"demo"}});
+    let event = |kind: &str, n| json!({"timestamp":n,"type":"event_msg","payload":{"type":kind,"turn_id":"t"}});
+    fs::write(&file, format!("{meta}\n{}\n", event("task_started", 200))).unwrap();
+    let report = refresh(&mut db, false).unwrap();
+    assert_eq!(report.inserted, 0);
+    assert_eq!(
+        report.activity.values().next().unwrap().phase,
+        live::Phase::Started
+    );
+    assert!(
+        serde_json::to_value(&report)
+            .unwrap()
+            .get("activity")
+            .is_none()
+    );
+    let mut out = fs::OpenOptions::new().append(true).open(&file).unwrap();
+    writeln!(out, "{}", event("turn_aborted", 350)).unwrap();
+    drop(out);
+    let report = refresh(&mut db, false).unwrap();
+    assert_eq!(
+        report.activity.values().next().unwrap().phase,
+        live::Phase::Aborted
+    );
+    assert!(refresh(&mut db, false).unwrap().activity.is_empty());
+}

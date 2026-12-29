@@ -63,6 +63,8 @@ pub fn bindings() -> Builder<tauri::Wry> {
             get_session,
             list_session_performance,
             get_recent_performance,
+            get_live_monitor,
+            show_monitor,
             clear_usage_range,
             get_quota,
             set_quota_authorization,
@@ -980,6 +982,16 @@ async fn list_session_performance(
     usage::session_performance(&db, session_id, query, offset)
 }
 #[tauri::command]
+async fn get_live_monitor(app: tauri::AppHandle) -> Result<usage::live::LiveMonitor, UsageError> {
+    desktop::live_monitor(&app)
+}
+
+#[tauri::command]
+async fn show_monitor(app: tauri::AppHandle) -> Result<(), DesktopError> {
+    desktop::show_monitor(&app)
+}
+
+#[tauri::command]
 async fn get_recent_performance(
     app: tauri::AppHandle,
 ) -> Result<Option<usage::RecentPerformance>, UsageError> {
@@ -1149,6 +1161,7 @@ async fn open_main_window(
                 | "clients"
                 | "projects"
                 | "analytics"
+                | "monitor"
                 | "sessions"
                 | "history"
                 | "settings"

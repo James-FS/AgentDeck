@@ -77,6 +77,7 @@ watch(() => route.query, () => {
   const slot = queryValue('slot')
   weekdayHour.value = slot && /^[0-6]-(?:[01][0-9]|2[0-3])$/.test(slot) ? slot : ''
   if (queryValue('sort') === 'tokens') order.value = 'tokens'
+  if (queryValue('sort') === 'recent') order.value = 'recent'
 }, { immediate: true })
 const agents = ref<Agent[]>([])
 const projects = ref<Project[]>([])
@@ -85,7 +86,7 @@ const rows = ref<Group[]>([])
 const session = ref<Group>()
 const sessionId = ref('')
 const heatCell = savedText(key + '.heatCell')
-let restoreSession = localStorage.getItem(key + '.session')
+let restoreSession = queryValue('session') ?? localStorage.getItem(key + '.session')
 let restoreHeatCell = heatCell.value
 const missing = ref(false)
 const report = ref<RefreshUsage>()
@@ -276,9 +277,10 @@ async function read(pageOffset = 0, keepSelection = false): Promise<void> {
       modelOptions.value = [...new Set(result.data.flatMap(row => row.models))].sort()
     }
     if (page === 'sessions' && preferredSession) {
-      const match = rows.value.find(row => row.bucket === preferredSession) ?? rows.value[0]
+      const match = rows.value.find(row => row.bucket === preferredSession)
+      const target = match?.bucket ?? (origin.value === 'monitor' ? preferredSession : rows.value[0]?.bucket)
       localStorage.removeItem(key + '.session')
-      if (match?.bucket) void openSession(match.bucket)
+      if (target) void openSession(target)
     }
     if (preferredHeatCell && dimension.value === 'Heatmap') {
       heatCell.value = rows.value.find(row => row.bucket === preferredHeatCell)?.bucket ?? rows.value[0]?.bucket ?? ''
@@ -435,7 +437,8 @@ if (desktop) {
 
 <template>
   <header class="usage-heading" data-tauri-drag-region="deep">
-    <RouterLink v-if="origin === 'analytics' || origin === 'overview'" :to="previousView" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <RouterLink v-if="origin === 'monitor'" :to="{name:'monitor'}" class="origin" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
+    <RouterLink v-else-if="origin === 'analytics' || origin === 'overview'" :to="previousView" class="origin" @click="viewState.returning = true" :aria-label="words.previous" :title="words.previous"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <RouterLink v-else-if="origin === 'projects' && workspace" :to="{name:'projects', query:{ workspace, tab:workspaceTab }}" class="origin" :aria-label="ui.t.documents.workspace" :title="ui.t.documents.workspace"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
     <h1>{{ ui.t[page] }}</h1>
     <template v-if="desktop && page === 'analytics'">
@@ -692,7 +695,7 @@ if (desktop) {
             </dl>
           </section>
         </template>
-        <UsageTable v-if="visibleRows.length" v-model="metricView" :ranking="ranking" @trend="modelTrend" :rows="visibleRows" :label="label" :drill="drill"
+        <UsageTable v-if="visibleRows.length && (page === 'analytics' || metricView !== 'performance')" v-model="metricView" :ranking="ranking" @trend="modelTrend" :rows="visibleRows" :label="label" :drill="drill"
           :selected="page === 'analytics' && dimension === 'Trend' ? selectedBucket : undefined" @back-to-trend="jumpTo(trendPanel!)"
           :sessions="page === 'sessions'" :title="page === 'sessions' ? t.sessionDetail : t.dimensions[dimension]"/>
         <SessionPerformance v-if="page === 'sessions' && metricView === 'performance' && sessionId && session"

@@ -18,6 +18,7 @@ const metrics: UsageGroup_Serialize = {
   start_ms: timestamp, end_ms: timestamp + 1000, requests: 2, input_uncached: null, output_total: 17,
   cache_read: 0, cache_write: null, reasoning: 6, measured_tps: 10, estimated_tps: null, unavailable: 1,
   avg_ttft_ms: 100, avg_request_ms: null, measured_samples: 1, estimated_samples: 0,
+  turn_samples:0, turn_ttft_samples:0, avg_turn_ttft_ms:null, avg_turn_ms:null, turn_tps:null,
   ttft_samples: 1, duration_samples: 0, cache_samples: 0, cache_input: null, cache_hits: null, complete_tokens: 0,
 }
 const agents = [{ id: 'fixture-agent', name: 'Fixture agent', client: 'Codex', root: '/fixture', discovery: 'Manual', capabilities: [] }]
@@ -457,5 +458,26 @@ it('requests only one bounded model breakdown and discards it after the chart mo
   expect(view.findAll('[data-series]')).toHaveLength(0)
   expect(view.get('.timeline .zero').text()).toBe('—')
   expect(calls.mock.calls.filter(([command])=>command==='get_trend_models')).toHaveLength(1)
+  view.unmount()
+})
+
+it('keeps complete turns distinct from request timing and preserves session links without request samples', async () => {
+  mockIPC(command => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return [{ ...metrics, turn_samples:2, turn_ttft_samples:1,
+      avg_turn_ms:12500, avg_turn_ttft_ms:210, turn_tps:8, measured_samples:0, measured_tps:null, ttft_samples:0,
+      avg_ttft_ms:null, unavailable:2 }]
+    throw Error(command)
+  })
+  const {view, click} = await open('analytics')
+  await click('Performance')
+  expect(view.get('[data-metric="avg_turn_ms"]').text()).toBe('12.5')
+  expect(view.get('[data-metric="avg_turn_ttft_ms"]').text()).toBe('210')
+  expect(view.get('[data-metric="turn_tps"]').text()).toBe('8')
+  await click('Requests')
+  expect(view.get('.timing-line').text()).toContain('No per-request timing')
+  expect(view.get('.metrics tbody a').attributes('href')).toContain('sessions')
+  await click('Task turns')
+  expect(view.get('.metrics').classes()).toContain('turns')
   view.unmount()
 })

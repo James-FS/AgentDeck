@@ -168,6 +168,59 @@ pub fn parse(v: &V, local: &str, rollout: &mut Rollout) -> Option<SourceRecord> 
     Some(record)
 }
 
+pub fn activity(v: &V, rollout: &Rollout) -> Option<(String, crate::usage::live::Activity)> {
+    use crate::usage::live::{Activity, Phase};
+    if v["type"] != "event_msg" {
+        return None;
+    }
+    let phase = match v["payload"]["type"].as_str()? {
+        "task_started" => Phase::Started,
+        "task_complete" => Phase::Completed,
+        "turn_aborted" => Phase::Aborted,
+        _ => return None,
+    };
+    Some((
+        rollout.session.clone()?,
+        Activity {
+            phase,
+            at: time(&v["timestamp"])?,
+        },
+    ))
+}
+
+pub fn turn_event(
+    v: &V,
+    rollout: &Rollout,
+    record: Option<&SourceRecord>,
+) -> Option<crate::usage::turns::Event> {
+    use crate::usage::turns::Event;
+    let p = &v["payload"];
+    let session = rollout.session.as_deref()?;
+    let turn = id(&p["turn_id"])?;
+    match v["type"].as_str()? {
+        "token_usage_record" if id(&p["thread_id"]) == Some(session) => {
+            let record = record?;
+            id(&p["response_id"])?;
+            Some(Event::Response {
+                record: record.record_key.clone(),
+                timestamp: record.occurred_at_ms,
+                turn: turn.into(),
+                cumulative: count(&p["turn_token_usage"]["output_tokens"])?,
+            })
+        }
+        "event_msg" if p["type"] == "task_complete" => {
+            let duration = count(&p["duration_ms"]).filter(|ms| *ms > 0)?;
+            Some(Event::Complete {
+                session: session.into(),
+                turn: turn.into(),
+                duration,
+                first: count(&p["time_to_first_token_ms"]).filter(|ms| *ms <= duration),
+            })
+        }
+        _ => None,
+    }
+}
+
 pub fn quota(v: &V) -> Option<crate::quota::Snapshot> {
     use crate::quota::{QuotaSource, QuotaWindow, Snapshot};
     let p = &v["payload"];

@@ -183,6 +183,7 @@ pub fn import(db: &mut Connection, root: &Path) -> UsageResult<RefreshUsage> {
         },
         &mut file,
         false,
+        false,
         |file, _, size| {
             let path = root.join("opencode.db");
             let src = snapshot(&path)?;
@@ -191,6 +192,7 @@ pub fn import(db: &mut Connection, root: &Path) -> UsageResult<RefreshUsage> {
             }
             let records = records(&src, &mut report).map_err(|_| UsageError::UnsupportedLayout)?;
             Ok(ReadBatch {
+                turns: Vec::new(),
                 end: size,
                 records,
                 quota: None,

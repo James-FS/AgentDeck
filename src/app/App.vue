@@ -11,13 +11,15 @@ import { commands, events, type Failure } from '../generated/bindings'
 import { savedText, usePreferences } from './preferences'
 import { useDesktop } from './desktop'
 import GlobalSearch from './GlobalSearch.vue'
+import MonitorWidget from '../features/usage/MonitorWidget.vue'
 import Popover from '../features/overview/Popover.vue'
 
 const ui = usePreferences()
 const desktop = useDesktop()
 const router = useRouter()
 const current = isTauri() ? getCurrentWindow() : null
-const popover = current?.label === 'popover'
+const widget = current?.label === 'monitor'
+const popover = current?.label === 'popover' || widget
 const searching = ref(false)
 const content = ref<HTMLElement>()
 const searchButton = ref<HTMLButtonElement>()
@@ -157,7 +159,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Popover v-if="popover" />
+  <MonitorWidget v-if="widget" :event-error="eventError" />
+  <Popover v-else-if="popover" />
   <div v-else class="shell" :class="{ compact: rail === 'compact', windowed: current }">
     <button class="skip-main" @click="content!.focus()">{{ ui.t.layout.skip }}</button>
     <nav :aria-label="ui.t.layout.navigation">

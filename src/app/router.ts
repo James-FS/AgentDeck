@@ -11,7 +11,7 @@ import Settings from '../features/settings/Settings.vue'
 
 const pages = {
   overview: Overview, skills: isTauri() ? Skills : () => import('../features/resources/BrowserSkills.vue'), plugins: Resources, mcp: Resources,
-  clients: Agents, projects: Agents, analytics: Usage, sessions: Usage,
+  clients: Agents, projects: Agents, analytics: Usage, monitor: () => import('../features/usage/Monitor.vue'), sessions: Usage,
   history: History, settings: Settings,
   instructions: () => import('../features/resources/InstructionsPage.vue'),
 }

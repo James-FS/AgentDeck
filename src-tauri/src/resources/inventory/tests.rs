@@ -492,7 +492,7 @@ fn v2_upgrade_preserves_skill_binding_and_preferences() {
     let old = list(&db, Query::default()).unwrap().items.remove(0);
     super::super::preference(&db, &old.resource_id, true, true).unwrap();
     db.execute_batch(
-        "DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries; PRAGMA user_version=2;",
+        "DROP TABLE usage_turns; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; DROP TABLE local_entries; PRAGMA user_version=2;",
     )
     .unwrap();
     drop(db);
@@ -500,7 +500,7 @@ fn v2_upgrade_preserves_skill_binding_and_preferences() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        11
+        12
     );
     let current = detail(&db, &old.binding_id).unwrap().entry;
     assert_eq!(current.resource_id, old.resource_id);
@@ -603,7 +603,7 @@ fn registration_survives_v3_upgrade_reopen_and_requires_explicit_action() {
     let root = tmp.path().join("project");
     fs::create_dir_all(root.join(".git")).unwrap();
     let db = crate::storage::open(&path).unwrap();
-    db.execute_batch("DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; PRAGMA user_version=3; INSERT INTO preferences VALUES('existing',1,1)").unwrap();
+    db.execute_batch("DROP TABLE usage_turns; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; DROP VIEW usage_sessions; DROP TABLE usage_records; DROP TABLE usage_baselines; DROP TABLE usage_cursors; DROP TABLE usage_sources; DROP TABLE usage_exclusions; DROP TABLE quota_authorizations; DROP TABLE quota_snapshots; DROP TABLE distributions; DROP TABLE library_items; DROP TABLE library_root; DROP TABLE backups; DROP TABLE operations; DROP TABLE registered_projects; PRAGMA user_version=3; INSERT INTO preferences VALUES('existing',1,1)").unwrap();
     drop(db);
     let db = crate::storage::open(&path).unwrap();
     assert!(projects(&db).unwrap().is_empty());

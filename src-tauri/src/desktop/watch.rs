@@ -4,7 +4,7 @@ use notify::{RecursiveMode, Watcher};
 use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 enum Signal {
@@ -146,8 +146,17 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
     let mut current = Sources::default();
     let mut batch = Batch::default();
     let mut inactive = true;
+    let mut pending_since = None;
     loop {
-        match next(&rx, batch.pending()) {
+        // Bound the debounce under continuous writes, even when notifications
+        // arrive faster than the quiet period.
+        let ready = batch.usage
+            && pending_since.is_some_and(|t: Instant| t.elapsed() >= Duration::from_secs(1));
+        match if ready {
+            None
+        } else {
+            next(&rx, batch.pending())
+        } {
             Some(Signal::Stop) => break,
             Some(Signal::Configure) => {
                 let paused = d.activity.lock().unwrap().paused;
@@ -188,6 +197,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                     d.activity.lock().unwrap().error = error
                 }
                 if paused {
+                    pending_since = None;
                     batch = Batch::default()
                 } else if inactive {
                     batch.resources = true;
@@ -218,6 +228,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                 }
             }
             None => {
+                pending_since = None;
                 let b = std::mem::take(&mut batch);
                 if d.activity.lock().unwrap().paused {
                     continue;
@@ -226,6 +237,9 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                     eprintln!("automatic refresh: {e:?}");
                 }
             }
+        }
+        if batch.usage {
+            pending_since.get_or_insert_with(Instant::now);
         }
     }
 }
