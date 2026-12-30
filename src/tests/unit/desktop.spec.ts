@@ -135,9 +135,14 @@ it('shows capabilities for discovered instances and reloads projects after regis
   let projects: unknown[] = []
   const calls = vi.fn((command, args) => {
     if (command === 'get_desktop_state') return state
-    if (command === 'get_overview_summary') return summary
+    if (command === 'get_overview_quotas') return summary.quotas
     if (command === 'set_tray_language') return null
     if (command === 'list_agents') return clients
+    if (command === 'list_sessions') {
+      expect(args.query).toMatchObject({ project_id:project.root, dimension:'Session', order_by_tokens:false, start_ms:-8_640_000_000_000_000, end_ms:8_640_000_000_000_000 })
+      return [{ bucket:JSON.stringify(['codex-1','recent-session']), models:['example-model'], instance_id:'codex-1', end_ms:1767000000000,
+        input_uncached:100, output_total:30, cache_read:20, cache_write:null }]
+    }
     if (command === 'list_projects') return projects
     if (command === 'count_project_documents') {
       expect(args.projectId).toBe(project.id)
@@ -156,8 +161,9 @@ it('shows capabilities for discovered instances and reloads projects after regis
   })
   mockIPC(calls, { shouldMockEvents: true })
   const { view, router } = await open('clients')
-  expect(view.text()).toContain('Read user Skills')
-  expect(view.text()).toContain('Read Skill controls')
+  expect(view.get('.entity-path').attributes('open')).toBeUndefined()
+  expect(view.get('.entity-path').text()).toContain('Read user Skills')
+  expect(view.get('.entity:nth-of-type(2) .entity-path').text()).toContain('Read Skill controls')
   await router.push('/projects')
   await flushPromises()
   await view.get('form input').setValue(project.root)
@@ -165,6 +171,7 @@ it('shows capabilities for discovered instances and reloads projects after regis
   await flushPromises()
   expect(calls.mock.calls.filter(([command]) => command === 'list_projects')).toHaveLength(2)
   expect(view.text()).toContain(project.name)
+  expect(calls.mock.calls.filter(([command]) => command === 'list_sessions')).toHaveLength(0)
   const link = view.get('.project-name')
   expect(link.attributes('href')).toContain('workspace=p1')
   await link.trigger('click')
@@ -172,6 +179,10 @@ it('shows capabilities for discovered instances and reloads projects after regis
   expect(view.get('#project-documents small').text()).toBe('3')
   expect(view.get('#project-skills small').text()).toBe('2+')
   expect(view.get('#project-mcp small').text()).toBe('0')
+  expect(calls.mock.calls.filter(([command]) => command === 'list_sessions')).toHaveLength(1)
+  const recent = router.resolve(view.get('.recent-session').attributes('href')!).query
+  expect(recent).toMatchObject({ project:project.root, session:JSON.stringify(['codex-1','recent-session']), workspace:project.id, start:'', end:'', sort:'recent' })
+  expect(view.get('.recent-session').text()).toContain('150 Token')
   expect(view.get('a[href*="tab=skills"]').attributes('href')).toContain('workspace=p1')
   expect(view.get('a[href*="tab=mcp"]').attributes('href')).toContain('workspace=p1')
 })
@@ -808,4 +819,48 @@ it('puts measured quota first, keeps exact UTC detail and never draws an unknown
   expect(row.get('details').text()).toContain('2023-11-14T22:13:20.000Z')
   expect(row.get('time').attributes('datetime')).toBe('2023-11-14T22:30:00.000Z')
   view.unmount()
+})
+
+
+it('client quota snapshots react to scoped events without reading the full overview, and unregister confirms the exact instance', async () => {
+  const client = { id:'codex-1', client:'Codex', name:'Work Codex', root:'/fixture/work', discovery:'Manual', capabilities:['ReadUserSkills'] }
+  let used = .76
+  const calls = vi.fn(command => {
+    if (command === 'get_desktop_state') return state
+    if (command === 'set_tray_language') return null
+    if (command === 'list_agents') return [client]
+    if (command === 'get_overview_quotas') return [{
+      instance_id:client.id, account_id:'work', status:'Available',
+      state:{ authorized:false, status:'Available', snapshot:{ source:'Local', fetched_at_ms:Date.now(), expires_at_ms:null,
+        windows:[{ period_ms:18000000, used_ratio:used, reset_at_ms:null },{ period_ms:604800000, used_ratio:.42, reset_at_ms:null }] } },
+    }]
+    throw Error(command)
+  })
+  mockIPC(calls, { shouldMockEvents:true })
+  const { view } = await open('clients')
+  expect(view.get('.quota-block').text()).toContain('76%')
+  used = .23
+  await emit('quota-updated', { instance_id:client.id, status:'Available', snapshot_at:Date.now() })
+  await flushPromises()
+  expect(view.get('.quota-block').text()).toContain('23%')
+  expect(view.get('.quota-block').text()).not.toContain('76%')
+  used = .32
+  await emit('usage-updated', { source:client.id, records_changed:false, quota_changed:true, range_start:null, range_end:null })
+  await flushPromises()
+  expect(view.get('.quota-block').text()).toContain('32%')
+  expect(calls.mock.calls.some(([command]) => command === 'get_overview_summary')).toBe(false)
+  expect(view.get('.quota-block').text()).toContain('42%')
+  expect(view.get('.quota-block').text()).toContain('work')
+  const actions = view.get('.client-actions')
+  expect(actions.findAll('a').map(link => link.attributes('href'))).toEqual([
+    expect.stringContaining('agent=codex-1'), expect.stringContaining('agent=codex-1'),
+  ])
+  await actions.get('.project-menu button').trigger('click')
+  await flushPromises()
+  expect(view.get('.remove code').text()).toBe(client.root)
+  expect(document.activeElement).toBe(view.get('.remove .cancel').element)
+  await view.get('.remove .cancel').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(actions.get('.project-menu summary').element)
+  expect(calls.mock.calls.some(([command]) => command === 'unregister')).toBe(false)
 })

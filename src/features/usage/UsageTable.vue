@@ -15,7 +15,6 @@ const props = defineProps<{
   label: (row: Group) => string
   drill: (row: Group) => RouteLocationRaw
   title: string
-  sessions: boolean
   selected?: string
   ranking?: 'Model' | 'Agent' | 'Project'
   hideSwitch?: boolean
@@ -28,7 +27,7 @@ const perf = computed(() => ui.t.performance)
 const mode = defineModel<'tokens' | 'cache' | 'performance'>({ required: true })
 const viewState = useInsightView()
 const { estimated } = storeToRefs(viewState)
-const requestView = ref(false)
+const { performanceRequests:requestView } = storeToRefs(viewState)
 const hasTurns = computed(() => props.rows.some(r => r.turn_samples > 0))
 const turns = computed(() => mode.value === 'performance' && hasTurns.value && !requestView.value)
 const noTiming = computed(() => mode.value === 'performance' && !turns.value &&
@@ -55,7 +54,7 @@ const allSortKeys = new Set<string>([
 ])
 
 const defaultSortKey = computed<SortKey | undefined>(() => {
-  if (props.sessions || !props.ranking) return undefined
+  if (!props.ranking) return undefined
   if (mode.value === 'tokens') return 'total'
   if (mode.value === 'cache') return 'hitRate'
   if (turns.value) return 'turn_tps'
@@ -96,7 +95,7 @@ const items = computed(() => {
     hitRate: ratio(row.cache_hits, row.cache_input),
   }))
   const key = activeSort.value
-  if (!key || props.sessions) return props.selected ? entries.reverse() : entries
+  if (!key) return props.selected ? entries.reverse() : entries
   const value = (item: typeof entries[number]) => key === 'total' || key === 'hitRate' ? item[key] : item.row[key]
   return entries.sort((a, b) => {
     const x = value(a), y = value(b)
@@ -202,7 +201,7 @@ const sortable = computed(() => [
 </script>
 
 <template>
-  <CollapsibleRoot v-if="!sessions && (!hideSwitch || mode !== 'tokens' || selected)" class="heading-line metrics-switch">
+  <CollapsibleRoot v-if="!hideSwitch || mode !== 'tokens' || selected" class="heading-line metrics-switch">
     <h2 v-if="!hideSwitch || !ranking">{{ ranking ? title : words.details }}</h2>
     <small v-if="!hideSwitch && mode === 'tokens'" class="inline-note">{{ note }}</small>
     <template v-else-if="mode !== 'tokens'">
@@ -214,7 +213,6 @@ const sortable = computed(() => [
     </button>
     <MetricSwitch v-if="!hideSwitch" :model-value="mode" @update:model-value="change"/>
   </CollapsibleRoot>
-  <small v-else-if="sessions" class="metric-note">{{ note }}</small>
 
   <div v-if="mode === 'performance' && (hasTurns || noTiming || ranking)" class="timing-line">
     <div v-if="hasTurns" class="segmented" role="group" :aria-label="perf.basis">
@@ -225,7 +223,7 @@ const sortable = computed(() => [
       <button :aria-pressed="!estimated" @click="estimated = false; toggle('measured_tps')">{{ words.measured }}</button>
       <button :aria-pressed="estimated" @click="estimated = true; toggle('estimated_tps')">{{ words.estimated }}</button>
     </div>
-    <small v-if="turns && !sessions">{{ perf.turnHint }}</small>
+    <small v-if="turns">{{ perf.turnHint }}</small>
     <small v-else-if="noTiming">{{ perf.noRequest }}</small>
   </div>
 
@@ -451,19 +449,18 @@ const sortable = computed(() => [
     </table>
   </div>
 
-  <!-- Trend / Heatmap / Single-session table -->
-  <div v-else ref="scroller" class="scroll" :tabindex="sessions ? undefined : 0" :aria-label="sessions ? undefined : title" :role="sessions ? undefined : 'region'">
-    <table class="metrics" :class="[mode, { session: sessions, turns, emptyTiming: noTiming }]" :aria-label="title">
+  <!-- Trend / Heatmap table -->
+  <div v-else ref="scroller" class="scroll" tabindex="0" :aria-label="title" role="region">
+    <table class="metrics" :class="[mode, { turns, emptyTiming: noTiming }]" :aria-label="title">
       <thead>
         <tr>
           <th scope="col">{{ t.bucket }}</th>
           <th v-for="col in sortable" :key="col.key" scope="col" :aria-sort="order(col.key)">
-            <template v-if="sessions">{{ col.label }}</template>
-            <button v-else :aria-label="words.changeSort + ' · ' + col.label" @click="toggle(col.key)">
+            <button :aria-label="words.changeSort + ' · ' + col.label" @click="toggle(col.key)">
               {{ col.label }}<component :is="activeSort !== col.key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
             </button>
           </th>
-          <th v-if="!sessions && mode === 'tokens'" scope="col">{{ words.share }}</th>
+          <th v-if="mode === 'tokens'" scope="col">{{ words.share }}</th>
           <th v-for="key in tokenKeys" :key="key" class="token" scope="col">{{ t.tokens[key] }}</th>
           <template v-if="mode === 'cache'">
             <th scope="col">{{ words.hits }}</th>
@@ -471,14 +468,13 @@ const sortable = computed(() => [
             <th scope="col">{{ words.coverage }}</th>
           </template>
           <th v-for="key in speeds" :key="key" class="perf" scope="col" :aria-sort="order(key)">
-            <template v-if="sessions">{{ t.perf[key] }}</template>
-            <button v-else :aria-label="words.changeSort + ' · ' + t.perf[key]" @click="toggle(key)">
+            <button :aria-label="words.changeSort + ' · ' + t.perf[key]" @click="toggle(key)">
               {{ t.perf[key] }}<component :is="activeSort !== key ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
             </button>
           </th>
           <th v-if="!turns" class="perf" scope="col">{{ ui.t.performance.unavailable }}</th>
           <th v-if="!turns" class="perf" scope="col">{{ ui.t.performance.coverage }}</th>
-          <th v-if="!sessions" scope="col">{{ ui.t.sessions }}</th>
+          <th scope="col">{{ ui.t.sessions }}</th>
         </tr>
       </thead>
       <tbody>
@@ -490,7 +486,7 @@ const sortable = computed(() => [
           </td>
           <td v-if="turns" :data-name="perf.turnCount">{{ display(item.row.turn_samples) }}</td>
           <td v-if="mode === 'cache'" :data-name="words.hitRate">{{ percent(item.hitRate) }}</td>
-          <td v-if="!sessions && mode === 'tokens'">
+          <td v-if="mode === 'tokens'">
             {{ percent(ratio(item.total, total)) }}
             <i v-if="total && item.total !== null" :style="{ width: 100 * item.total / total + '%' }"/>
           </td>
@@ -510,7 +506,7 @@ const sortable = computed(() => [
             {{ item.row.requests ? percent(ratio(item.row.measured_samples, item.row.requests)) : t.unavailable }}
             <small v-if="item.row.requests">{{ display(item.row.measured_samples) }} / {{ display(item.row.requests) }}</small>
           </td>
-          <td v-if="!sessions"><RouterLink v-drill="'detail'" :to="drill(item.row)">{{ t.openSessions }}<ChevronRight :size="13" aria-hidden="true"/></RouterLink></td>
+          <td><RouterLink v-drill="'detail'" :to="drill(item.row)">{{ t.openSessions }}<ChevronRight :size="13" aria-hidden="true"/></RouterLink></td>
         </tr>
       </tbody>
     </table>
@@ -524,15 +520,13 @@ const sortable = computed(() => [
 .metric-info, .back-to-trend { min-height:26px; padding:3px 6px; font-size:var(--small); color:var(--quiet); border-color:transparent; background:transparent }
 .metric-help { order:1; flex-basis:100%; line-height:1.6 }
 @media (min-height:761px) { .back-to-trend { display:none } }
-.metric-note { display:block; margin:6px 0 10px; line-height:1.6 }
 .timing-line { display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin:0 0 8px; font-size:var(--meta) }
 .timing-line small, .missing { color:var(--quiet); font-size:var(--small) }
 .scroll { overflow:auto; max-height: clamp(260px, 56vh, 680px); scroll-padding-top: 56px }
-.scroll:has(.session) { max-height: none; overflow: visible }
-.metrics:not(.session) tr > th:first-child { position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 var(--line) }
-.metrics:not(.session) thead tr > th:first-child { z-index: 2; background: var(--panel) }
-.metrics:not(.session) tbody tr.summary-row:is(:hover,:focus-within) th:first-child,
-.metrics:not(.session) tbody tr:not(.detail-row):is(:hover,:focus-within) th:first-child { background: var(--panel) }
+.metrics tr > th:first-child { position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 var(--line) }
+.metrics thead tr > th:first-child { z-index: 2; background: var(--panel) }
+.metrics tbody tr.summary-row:is(:hover,:focus-within) th:first-child,
+.metrics tbody tr:not(.detail-row):is(:hover,:focus-within) th:first-child { background: var(--panel) }
 .metrics { width:100%; border-collapse:separate; border-spacing:0; font-size:var(--meta); font-variant-numeric:tabular-nums }
 .metrics :is(td, th) { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line) }
 .metrics th:first-child { text-align: left }
@@ -549,8 +543,8 @@ const sortable = computed(() => [
 .metrics tbody tr:not(.detail-row):is(:hover,:focus-within) { background:var(--panel) }
 .metrics tbody tr.expanded,
 .metrics tbody tr.expanded th:first-child { background:var(--panel) }
-.metrics:not(.session) tbody tr[aria-current=true],
-.metrics:not(.session) tbody tr[aria-current=true] th:first-child { background:color-mix(in srgb,var(--active) 60%,var(--surface)) }
+.metrics tbody tr[aria-current=true],
+.metrics tbody tr[aria-current=true] th:first-child { background:color-mix(in srgb,var(--active) 60%,var(--surface)) }
 .metrics tbody tr[aria-current=true] th:first-child { color:var(--accent); font-weight:600 }
 .metrics a { display:inline-flex; align-items:center; gap:3px; white-space:nowrap }
 .metrics td { white-space:nowrap }
@@ -565,7 +559,7 @@ const sortable = computed(() => [
 .group-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .share-meter { display:flex; align-items:center; gap:10px; justify-content:flex-end }
 .share-track { flex:1; min-width:56px; max-width:220px; height:5px; background:var(--track); border-radius:var(--r-bar); overflow:hidden }
-.share-track i { display:block; height:100%; margin:0; background:var(--plot); border-radius:inherit }
+.metrics .share-track i { display:block; height:100%; margin:0; background:var(--plot); border-radius:inherit }
 .share-pct { min-width:46px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink) }
 
 /* Expanded progressive disclosure strip */
@@ -580,11 +574,6 @@ const sortable = computed(() => [
 .expanded-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
 
 .metrics.emptyTiming .perf,.metrics:not(.performance) .perf,.metrics:not(.tokens) .token { display:none }
-.session, .session :is(tbody,tr) { display:block; position:relative }
-.session thead,.session tbody th { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-.session td { display:flex; align-items:baseline; padding:6px 4px; justify-content:space-between; gap:12px; white-space:normal }
-.session td > span { min-width:0 }
-.session td::before { content:attr(data-name); text-align:left; color:var(--quiet) }
 @media(max-width:960px) {
   .metrics :is(td,th) { padding:8px 6px }
   .expanded-panel { padding-left:14px }

@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   preserveOrder?: boolean
   offlineKeys?: ReadonlySet<string>
   emptyText?: string
+  compact?: boolean
 }>(), { heading: true, preserveOrder: false })
 const emit = defineEmits<{ details:[] }>()
 const ui = usePreferences()
@@ -53,12 +54,15 @@ function period(ms: number) {
   <p v-else-if="!preserveOrder && quotas.every(q => !q.state.snapshot && q.status === 'Unavailable')">{{ t.quotaNoSnapshot }}</p>
   <template v-else>
     <section v-for="quota in ordered" :key="entryKey(quota)"
-      class="quota-row" :class="{ stale: quota.status === 'Expired', offline: isOffline(quota) }">
+      class="quota-row" :class="{ compact, stale: quota.status === 'Expired', offline: isOffline(quota) }">
       <component :is="interactive ? 'button' : 'div'" class="identity" @click="interactive && emit('details')">
-        <strong :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
+        <strong v-if="!compact" :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
+        <strong v-else-if="quota.account_id" :title="quota.account_id">{{ quota.account_id }}</strong>
+        <small v-else-if="quota.state.snapshot?.source === 'Local'">{{ t.unverifiedSource }}</small>
         <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' && !isOffline(quota) }">{{ statusLabel(quota) }}</span>
       </component>
       <template v-if="quota.state.snapshot">
+        <div class="quota-windows">
         <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window"
           :class="{ high: quota.status === 'Available' && window.used_ratio !== null && window.used_ratio >= .9 }">
           <div class="window-line">
@@ -73,8 +77,9 @@ function period(ms: number) {
             <i :style="{ width: Math.min(100, Math.max(0, window.used_ratio * 100)) + '%' }"/>
           </div>
         </div>
+        </div>
         <details class="quota-times">
-          <summary>{{ quota.state.snapshot.source === 'Local' ? t.unverifiedSource + ' · ' : '' }}{{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaSourceDetails }}</summary>
+          <summary>{{ quota.state.snapshot.source === 'Local' && (!compact || quota.account_id) ? t.unverifiedSource + ' · ' : '' }}{{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaSourceDetails }}</summary>
           <div v-if="quota.state.snapshot.source === 'Local'">{{ t.localQuotaScope }}</div>
           <div v-else>{{ t.quotaSources.Official }}</div>
           <div>{{ t.quotaSnapshot }} · {{ quota.state.snapshot.fetched_at_ms === null ? ui.t.desktop.unknown : utcTime(quota.state.snapshot.fetched_at_ms) }}</div>
@@ -116,5 +121,14 @@ button.identity:hover strong { color:var(--accent); text-decoration:underline }
 .quota-times summary { padding:4px 0; font:inherit }
 .quota-empty { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding-block:6px; font-size:var(--small); color:var(--quiet) }
 .quota-empty p { margin:0 }
+.compact .identity { justify-content: space-between; min-height: 18px }
+.compact .identity .quota-state:only-child { margin-inline-start: auto }
+.compact .quota-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr)); gap: var(--s-2) var(--s-3) }
+.compact .window { margin-top: var(--s-2) }
+.compact .window-line { gap: 2px 8px }
+.compact .window-line time { white-space: nowrap }
+.compact .quota-times { margin-top: var(--s-1) }
+.compact .quota-times summary { padding-block: 2px }
+.compact.stale:not(:has(.quota-times[open])) .quota-windows { display: none }
 .quota-missing { margin:4px 0 0; font-size:var(--small); color:var(--quiet) }
 </style>
