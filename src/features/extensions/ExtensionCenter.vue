@@ -31,7 +31,8 @@ watch(() => [route.query.entry, desktop.state?.extensions.map(e=>e.id).join('|')
 
 <template>
   <article class="extension-center">
-    <header><h1>{{ ui.t.extensionCenter }}</h1><p>{{ text.hint }}</p></header>
+    <header data-tauri-drag-region="deep"><h1>{{ ui.t.extensionCenter }}</h1></header>
+    <p>{{ text.hint }}</p>
     <p v-if="!native">{{ ui.t.desktop.desktopOnly }}</p>
     <p v-else-if="desktop.stateError" role="alert">{{ ui.t.desktop.errors.Event }}</p>
     <p v-else-if="!desktop.state" role="status">{{ ui.t.desktop.loading }}</p>
@@ -47,7 +48,8 @@ watch(() => [route.query.entry, desktop.state?.extensions.map(e=>e.id).join('|')
 
 <style scoped>
 .extension-center { display:grid; align-content:start; gap:calc(2 * var(--space)); max-width:100%; padding:var(--gutter); container-type:inline-size }
-header p { color:var(--quiet); margin:4px 0 0 }
+header { padding:0; padding-inline-end:var(--caption-width,0px) }
+.extension-center > p { margin:0 }
 .extension-filters { display:flex; gap:4px }
 .extension-filters button { padding:4px 10px; border:1px solid var(--line); color:var(--quiet); background:transparent; cursor:pointer; border-radius:4px }
 .extension-filters [aria-pressed="true"] { color:var(--ink); background:var(--active); font-weight:600 }

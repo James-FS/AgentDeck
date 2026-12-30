@@ -230,6 +230,19 @@ test('repeating an extension lookup returns to the permission controls', async (
   await expect(page.getByRole('heading',{name:'扩展中心',exact:true})).toBeVisible()
 })
 
+for(const locale of ['zh','en'] as const){
+  test('compact extension center caption, permissions and screenshot: '+locale,async({page},info)=>{
+    await desktop(page,locale,locale==='en'?'dark':'light');await page.setViewportSize({width:640,height:600})
+    await page.goto('/#/extensionCenter');const center=page.locator('.extension-center')
+    await expect(center.getByRole('group',{name:locale==='zh'?'时钟':'Clock',exact:true}).getByRole('button')).toBeInViewport({ratio:1})
+    const [title,controls]=await Promise.all([center.locator('h1').boundingBox(),page.locator('.window-actions').boundingBox()])
+    expect(title!.x+title!.width<=controls!.x || title!.y>=controls!.y+controls!.height).toBe(true)
+    expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    const image=info.outputPath('extension-center-'+locale+'.png')
+    await page.screenshot({path:image});await info.attach('extension-center-'+locale,{path:image,contentType:'image/png'})
+  })
+}
+
 test('extension-center link and search both respect a cancelled draft navigation', async ({page}) => {
   await desktop(page,'en','dark')
   await page.setViewportSize({width:800,height:600})

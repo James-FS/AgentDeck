@@ -20,11 +20,42 @@ export function parseV2ex(body) {
   return items
 }
 
+// The cache contains only the displayed metadata, never raw responses or author/body objects.
+function dto(key,i) {
+  if (!i || i.source!==key || typeof i.id!=='string' || !i.id || i.id.length>256 || !text(i.title,300) ||
+      !Number.isSafeInteger(i.rank) || i.rank<1 || typeof i.url!=='string' || i.url.length>2048)throw Error('shape')
+  let url;try{url=new URL(i.url)}catch{throw Error('shape')}
+  if(url.protocol!=='https:' || url.username || url.password || url.port)throw Error('shape')
+  return {source:key,id:i.id,rank:i.rank,title:text(i.title,300),url:url.href,
+    ...(text(i.summary,700)?{summary:text(i.summary,700)}:{}),
+    ...(Number.isSafeInteger(i.replies) && i.replies>=0?{replies:i.replies}:{})}
+}
+const validOrder=keys=>Array.isArray(keys) && keys.length===SOURCES.length &&
+  new Set(keys).size===keys.length && keys.every(k=>SOURCES.includes(k))
 const empty = () => ({version:1, boards:{}, saved:[], read:[], order:[...SOURCES], hidden:[]})
+function restore(input) {
+  if(input.version!==1)throw Error('version')
+  if(!input.boards || typeof input.boards!=='object' || !validOrder(input.order) ||
+      !Array.isArray(input.hidden) || input.hidden.some(k=>!SOURCES.includes(k)) ||
+      !Array.isArray(input.saved) || input.saved.length>2000 || !Array.isArray(input.read) || input.read.length>2000)throw Error('shape')
+  const data=empty();data.order=[...input.order];data.hidden=[...new Set(input.hidden)]
+  const copy=(key,item)=>({...dto(key,item),change:item.change==='new' || Number.isSafeInteger(item.change)?item.change:null})
+  for(const [key,board] of Object.entries(input.boards)){
+    if(!SOURCES.includes(key) || !Number.isSafeInteger(board?.at) || !Array.isArray(board.items) || board.items.length>1000)throw Error('shape')
+    data.boards[key]={at:board.at,items:board.items.map(i=>copy(key,i))}
+  }
+  const saved=new Set()
+  for(const i of input.saved){
+    if(!SOURCES.includes(i?.source))throw Error('shape')
+    const item=copy(i.source,i),k=token(item.source,item.id)
+    if(!saved.has(k)){saved.add(k);data.saved.push(item)}
+  }
+  if(input.read.some(k=>typeof k!=='string' || k.length>300 || !SOURCES.some(s=>k.startsWith(s+':'))))throw Error('shape')
+  data.read=[...new Set(input.read)];return data
+}
 /** Screen-owned lifecycle. The transport is injected; this module grants no network or storage access. */
 export function createBoards({readSource, clock=Date.now, previous}) {
-  let data = previous ? structuredClone(previous) : empty()
-  if (data.version !== 1) throw Error('version')
+  let data = previous ? restore(previous) : empty()
   let enabled=false, visible=false, count=0
   const pending=new Map(), queue=[], errors=new Map()
   const allowed=key=>enabled && visible && SOURCES.includes(key) && !data.hidden.includes(key)
@@ -42,10 +73,10 @@ export function createBoards({readSource, clock=Date.now, previous}) {
         try {
           const items=await readSource(key,task.controller.signal)
           if (pending.get(key)!==task || !allowed(key)) return
-          if (!Array.isArray(items) || items.length>1000 || items.some(i=>i.source!==key || !i.id || !Number.isSafeInteger(i.rank) || i.rank<1)) throw Error('shape')
+          if (!Array.isArray(items) || items.length>1000) throw Error('shape')
           const old=data.boards[key], ranks=new Map(old?.items.map(i=>[i.id,i.rank]))
           const unique=new Set()
-          const ranked=items.filter(i=>!unique.has(i.id) && unique.add(i.id)).map(i=>({...i,
+          const ranked=items.map(i=>dto(key,i)).filter(i=>!unique.has(i.id) && unique.add(i.id)).map(i=>({...i,
             change:!old?null:ranks.has(i.id)?ranks.get(i.id)-i.rank:'new'}))
           data.boards[key]={at:clock(),items:ranked}
           errors.delete(key); task.done('ok')
@@ -59,12 +90,12 @@ export function createBoards({readSource, clock=Date.now, previous}) {
       })()
     }
   }
-  const lookup=(source,id)=>data.boards[source]?.items.find(i=>i.id===id) || data.saved.find(i=>i.source===source && i.id===id)
+  const lookup=(source,id)=>(SOURCES.includes(source)?data.boards[source]?.items.find(i=>i.id===id):undefined) || data.saved.find(i=>i.source===source && i.id===id)
   return {
     setActive(on,shown) { enabled=Boolean(on);visible=Boolean(shown);if(!enabled || !visible)stop() },
     setHidden(key,hidden) { if(!SOURCES.includes(key))throw Error('source')
       if(hidden){data.hidden=[...new Set([...data.hidden,key])];stop(key)}else data.hidden=data.hidden.filter(k=>k!==key) },
-    reorder(keys) {if(keys.length!==SOURCES.length || new Set(keys).size!==keys.length || keys.some(k=>!SOURCES.includes(k)))throw Error('order');data.order=[...keys]},
+    reorder(keys) {if(!validOrder(keys))throw Error('order');data.order=[...keys]},
     refresh(key,force=false) {
       if(!allowed(key))return Promise.resolve('inactive')
       if(pending.has(key))return pending.get(key).promise

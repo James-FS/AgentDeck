@@ -5,6 +5,8 @@ import concurrent.futures
 import datetime
 import json
 import re
+import pathlib
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -60,7 +62,17 @@ def shape(kind, data):
         rows = json.loads(data)
         if not isinstance(rows, list):
             raise ValueError("missing-list")
-        return {"rows": len(rows), "valid": sum(bool(i.get("title") and i.get("id")) for i in rows)}
+        # Feed the real parser in memory, never put upstream content in argv, logs or our repository.
+        checked = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import {parseV2ex} from './model.mjs'; import {readFileSync} from 'node:fs';"
+             "try { console.log(parseV2ex(readFileSync(0,'utf8')).length) } catch { process.exitCode=1 }"],
+            cwd=pathlib.Path(__file__).resolve().parents[1], input=data, text=True,
+            capture_output=True, timeout=5, check=False)
+        if checked.returncode or not checked.stdout.strip().isdigit():
+            raise ValueError("plugin-parser-rejected")
+        return {"rows": len(rows), "valid": sum(bool(i.get("title") and i.get("id")) for i in rows),
+                "pluginRows": int(checked.stdout.strip())}
     if kind == "github":
         return {"repositoryRows": len(re.findall(r'<article\b[^>]*class="[^"]*\bBox-row\b', data, re.I))}
     return {"dayLabel": "日榜" in data, "weekLabel": "周榜" in data,

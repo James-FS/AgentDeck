@@ -47,3 +47,19 @@ test('saved item survives movement off board and local restore; mark read only a
   assert.deepEqual(c.snapshot().read,['v2ex:A']);c.remove('v2ex','A');assert.deepEqual(c.snapshot().saved,[])
   c.reorder([...SOURCES].reverse());assert.equal(c.snapshot().order.at(-1),SOURCES[0]);assert.throws(()=>c.reorder(['v2ex']))
 })
+
+test('keep only declared metadata across persistence; malformed versions and source shapes fail closed',async()=>{
+  const m=createBoards({readSource:()=>[{...add('v2ex','1'),author:'unused',body:'unused',headers:{extra:'discard'}}]})
+  m.setActive(true,true);await m.refresh('v2ex')
+  const prev=m.snapshot();assert.ok(!('body' in prev.boards.v2ex.items[0]))
+  prev.boards.v2ex.items[0].author='extra';assert.ok(!('author' in createBoards({previous:prev}).snapshot().boards.v2ex.items[0]))
+  assert.throws(()=>createBoards({previous:{...prev,version:2}}),/version/)
+  assert.throws(()=>createBoards({previous:{...prev,order:['v2ex']}}),/shape/)
+  assert.throws(()=>createBoards({previous:{...prev,boards:{other:{at:10,items:[]}}}}),/shape/)
+  assert.equal(m.save('unknown','1'),false)
+})
+test('a failed board cannot contaminate a different source; tied ranks preserve upstream order',async()=>{
+  const m=createBoards({readSource:key=>key==='v2ex'?[add(key,'1',2),add(key,'2',2)]:Promise.reject(Error('offline'))})
+  m.setActive(true,true);assert.deepEqual(await Promise.all([m.refresh('v2ex'),m.refresh('baidu')]),['ok','offline'])
+  assert.deepEqual(m.snapshot().boards.v2ex.items.map(i=>i.id),['1','2']);assert.equal(m.snapshot().boards.baidu,undefined)
+})

@@ -8,7 +8,7 @@
 |微博 · 热搜|[候选入口](https://weibo.com/ajax/side/hotSearch)、[robots](https://weibo.com/robots.txt)、[官方开放平台要求](https://open.weibo.com/cli/quickstart)|robots 200，未请求榜单。官方开发者服务需认证、授权和额度，不将用户登录态当作依赖。|
 |百度 · 实时热搜|[实时榜](https://top.baidu.com/board?tab=realtime)、[官方口径](https://top.baidu.com/board?page=rule&tab=realtime)|robots 404；榜页 503 text/plain，停止。未证实实测可解析；不以搜索页或聚合站替代。|
 |哔哩哔哩 · 热门视频|[候选接口](https://api.bilibili.com/x/web-interface/popular)、[robots](https://api.bilibili.com/robots.txt)、[开放平台文档](https://openhome.bilibili.com/doc)|robots 200 并禁止该请求，未请求热门榜。开放平台列出经授权的服务，未验证匿名热门视频榜接口。|
-|V2EX · 热门主题|[官方接口](https://www.v2ex.com/api/topics/hot.json)、[API 条款及入口](https://www.v2ex.com/p/7v9TEc53)|robots 200；JSON 200，77,894 字节、10/10 项有 ID 和标题。不复制正文、作者或评论；以正整数主题 ID 构造原站链接，回复数独立计数。匿名项目样板，仍需宿主安全和用途复核。|
+|V2EX · 热门主题|[官方接口](https://www.v2ex.com/api/topics/hot.json)、[API 条款及入口](https://www.v2ex.com/p/7v9TEc53)|robots 200；JSON 200，77,894 字节、10/10 项有 ID 和标题。不复制正文、作者或评论；以正整数主题 ID 构造原站链接，回复数独立计数。00:21 将该官方响应通过 stdin 交给本仓库 JS 样板，10 条均解析成功，只输出计数、不落盘原文。仍需宿主安全和用途复核。|
 |IT之家 · 日榜|[移动版官方榜单](https://m.ithome.com/rankm/)、[robots](https://m.ithome.com/robots.txt)|00:15：robots 200，HTML 200，76,079 字节；有独立的日/周榜及热评，多榜共 48 次文章链接匹配（不是日榜 48 条）。[滚动新闻](https://www.ithome.com/list/)另测 HTML 200，仅时间线，已排除。日榜单独分区的稳定解析待实测。|
 |GitHub Trending · 日榜|[日榜](https://github.com/trending)、[robots](https://github.com/robots.txt)、[使用政策](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies)|robots 200；HTML 200，606,374 字节，16 个仓库行。今日增长与总星数分列，缺项不得编造；独立 parser 和用途复核待做。|
 
