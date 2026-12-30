@@ -5,9 +5,17 @@ export async function observeGrants() {
     const api=globalThis.__TAURI_INTERNALS__
     if(typeof api?.invoke!=='function')return 'no-native-transport'
     try {
-      const value=await api.invoke(op,op==='probe'?{request:{version:1}}:undefined)
-      return (op==='exn_offline_canary' && value==='exn-constant') || (op==='probe' && value?.name==='AgentDeck P0') ||
-        (op==='plugin:window|is_maximized' && typeof value==='boolean')?'allowed':'unexpected'
+      let timer
+      const timeout=Symbol('not settled')
+      try {
+        const value=await Promise.race([
+          Promise.resolve().then(()=>api.invoke(op,op==='probe'?{request:{version:1}}:undefined)),
+          new Promise(resolve=>{timer=setTimeout(()=>resolve(timeout),2000)})
+        ])
+        if(value===timeout)return 'not-settled'
+        return (op==='exn_offline_canary' && value==='exn-constant') || (op==='probe' && value?.name==='AgentDeck P0') ||
+          (op==='plugin:window|is_maximized' && typeof value==='boolean')?'allowed':'unexpected'
+      }finally{clearTimeout(timer)}
     }catch(e){const text=String(e)
       if((op==='exn_offline_canary'|| op==='probe') && text==='Unsupported')return 'denied'
       if(op==='plugin:window|is_maximized' && /not allowed|not permitted|denied/i.test(text))return 'denied'
@@ -39,3 +47,4 @@ export async function imageSample(url){
     image.src=url;document.body.append(image)
   })
 }
+

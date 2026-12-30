@@ -174,9 +174,20 @@ async function native(scale) {
       const checks=cycle.checks
       for(const [key,scope] of [['wrapper',panel],['frame',frame],['worker',worker]]){
         cycle.phase=key+'-application-and-core-grants'
-        const values=await scope.evaluate(observeGrants);checks[key]=values
+        let timer
+        // Bound the host's CDP evaluation in addition to each promise inside the view.
+        // A view that exposes a transport but never settles is NOT a rejection.
+        const values=await Promise.race([
+          scope.evaluate(observeGrants).catch(()=>['evaluation-error']),
+          new Promise(resolve=>{timer=setTimeout(()=>resolve(['evaluation-timed-out']),7500)})
+        ]).finally(()=>clearTimeout(timer))
+        checks[key]=values
+        console.log('EXN authorization:',key,JSON.stringify(values))
         if(key==='wrapper')expect(values).toEqual(['denied','denied','denied'])
-        else expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true)
+        else {
+          expect(values).toHaveLength(3)
+          expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true)
+        }
         cycle.phase=key+'-empty-observer'
         const verdict=await scope.evaluate(sample,observed.target(key))
         cycle[key+'Fetch']=verdict;expect(verdict).toBe('blocked-or-failed');expect(observed.counts[key]).toBe(0)
