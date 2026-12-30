@@ -450,7 +450,8 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let silent = std::env::args().any(|v| v == "--silent");
     let invoke = api.invoke_handler();
     #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
-    let fixture = tauri::generate_handler![crate::extensions::panel_fixture::exn_fixture];
+    let fixture: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool =
+        tauri::generate_handler![crate::extensions::panel_fixture::exn_fixture];
     let app = tauri::Builder::default()
         .manage(commands::DocumentSelectionState::default())
         .invoke_handler(move |call| {
