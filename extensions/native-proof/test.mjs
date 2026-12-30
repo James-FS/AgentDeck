@@ -1,6 +1,6 @@
 // Two distinct modes: ordinary browser checks only the offline frame contract.
 // Native mode launches the isolated proof binary on Windows, never an installed app.
-import {spawn} from 'node:child_process'
+import {startProcess} from './start-process.mjs'
 import {once} from 'node:events'
 import {observeGrants,observer,sample} from './checks.mjs'
 import {createServer} from 'node:net'
@@ -71,17 +71,28 @@ async function native(scale) {
   if(relative(work,exe).startsWith('..'))throw Error('Refusing unisolated executable')
   const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const {port}=probe.address()
   await new Promise(r=>probe.close(r));const endpoint='http://127.0.0.1:'+port
-  const proc=spawn(exe,[],{windowsHide:true,stdio:['ignore','ignore','inherit'],env:{
+  // A spawn event is one-shot. Start the observer first; subscribe synchronously
+  // after launching the child, before the first await. Otherwise it can hang forever.
+  const observed=await observer()
+  let proc,started
+  try{({proc,started}=startProcess(exe,[],{windowsHide:true,stdio:['ignore','ignore','inherit'],env:{
     ...process.env,AGENTDECK_EXN_VISIBLE:'1',AGENTDECK_TEST_ROOT:data,AGENTDECK_P0_WEBVIEW:profile,CODEX_HOME:join(dir,'codex'),
     CLAUDE_CONFIG_DIR:join(dir,'claude'),DSH_HOME:join(dir,'harness'),WEBVIEW2_USER_DATA_FOLDER:profile,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--disable-background-networking --remote-debugging-port='+port+' --force-device-scale-factor='+scale
-  }})
-  let browser
-  const observed=await observer()
-  try{
-    await once(proc,'spawn')
-    const stage={scale,phase:'loopback-vite',processExited:false,cdpVersionReachable:false,targetCount:0,matchingTargets:0,kinds:[]}
-    results.samples.push(stage)
+  }}))}catch(error){await observed.close();throw error}
+  const stage={scale,phase:'spawn',processExited:false,cdpVersionReachable:false,targetCount:0,matchingTargets:0,kinds:[]}
+  results.samples.push(stage)
+  let browser,deadline,last=''
+  const checkpoint=()=>{
+    const phase=stage.phase+':'+(results.samples.at(-1)?.phase??'')
+    if(last===phase)return
+    last=phase
+    console.log('EXN native:',scale,phase)
+  }
+  const timer=setInterval(checkpoint,2000)
+  async function exercise(){
+    await started
+    stage.phase='loopback-vite'
     expect((await fetch(url.origin+'/index.html',{signal:AbortSignal.timeout(3000)})).status).toBe(200)
     const metadata=async path=>{
       if(proc.exitCode!==null){stage.processExited=true;throw Error('isolated app exited: '+proc.exitCode)}
@@ -103,6 +114,7 @@ async function native(scale) {
     stage.phase='native-tests'
     browser=await chromium.connectOverCDP(endpoint)
     const context=browser.contexts()[0],main=context.pages().find(p=>p.url().startsWith(url.origin))
+    context.setDefaultTimeout(10000)
     await main.locator('main').waitFor()
     const call=(cmd,args)=>main.evaluate(([cmd,args])=>window.__TAURI_INTERNALS__.invoke(cmd,args),[cmd,args])
     const state=()=>call('get_desktop_state')
@@ -162,7 +174,17 @@ async function native(scale) {
     }
     await control('ClosePopover');await expect.poll(async()=>Boolean(await findPopover())).toBe(false)
     await call('manage_extension',{id:pet.id,action:'Disable'});stage.phase='finished';stage.observer=observed.counts
-  }finally{await observed.close();if(browser) await browser.close().catch(()=>{});if(proc.exitCode===null){proc.kill();await Promise.race([once(proc,'exit'),new Promise(r=>setTimeout(r,2000))])}}
+  }
+  try{
+    await Promise.race([exercise(),new Promise((_,reject)=>{deadline=setTimeout(()=>{stage.timedOut=true;reject(Error('Native proof timed out at '+stage.phase))},135000)})])
+  }finally{
+    clearTimeout(deadline);clearInterval(timer);checkpoint()
+    // Never let cleanup suppress partial synthetic evidence. Kill only our spawned app.
+    await writeFile(join(output,'result.json'),JSON.stringify(results,null,2))
+    if(proc.pid && proc.exitCode===null && !proc.killed){const end=once(proc,'exit').catch(()=>{});proc.kill();await Promise.race([end,new Promise(r=>setTimeout(r,2000))])}
+    if(browser)await Promise.race([browser.close().catch(()=>{}),new Promise(r=>setTimeout(r,2500))])
+    await observed.close()
+  }
 }
 try{
   if(browserOnly){const b=await chromium.launch({executablePath:process.env.EXN_CHROMIUM || undefined});try{
