@@ -1,3 +1,4 @@
+import ExtensionCenter from '../../features/extensions/ExtensionCenter.vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -73,6 +74,7 @@ async function open(page = 'overview') {
     routes: [
       {path:'/overview', name:'overview', component:Overview},
       {path:'/settings', name:'settings', component:Settings},
+      {path:'/extensionCenter',name:'extensionCenter',component:ExtensionCenter},
       {path:'/clients', name:'clients', component:Agents, props:{page:'clients'}},
       {path:'/projects', name:'projects', component:Agents, props:{page:'projects'}},
       ...['skills', 'mcp', 'plugins', 'instructions', 'analytics', 'monitor', 'sessions', 'history'].map(name => ({path:'/' + name, name, component:empty})),
@@ -315,7 +317,7 @@ it('requires an explicit grant and keeps overlay visibility separate from enabli
     await flushPromises()
   }
   await search()
-  expect(router.currentRoute.value.fullPath).toBe('/settings#extensions')
+  expect(router.currentRoute.value.fullPath).toBe('/extensionCenter?entry=sample.clock')
   expect(actions).toEqual([])
   expect(view.get('#extensions').text()).not.toContain("today's token count")
   await click('Enable and show')

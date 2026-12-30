@@ -71,15 +71,12 @@ async function choose(hit: typeof options.value[number]) {
         if (!await run(hit,'Show')) return
         emit('close')
       } else {
-        await router.push({ name:'settings', hash:'#extensions' })
+        await router.push({ name:'extensionCenter', query:{entry:hit.id} })
         emit('close')
         await nextTick()
-        if (router.currentRoute.value.name !== 'settings') return
-        // Repeating the same command doesn't change the hash. Move focus
-        // after closing the dialog, once the previous focus has been restored.
-        const section = document.getElementById('extensions')!
-        section.focus({ preventScroll:true })
-        section.scrollIntoView({ block:'start' })
+        if (router.currentRoute.value.name !== 'extensionCenter') return
+        // Explicitly repeat the focus action even when Vue Router deduplicates the route.
+        window.dispatchEvent(new CustomEvent('focus-extension-entry', {detail:hit.id}))
       }
     } else if ('name' in hit) {
       await router.push({ name: hit.name })

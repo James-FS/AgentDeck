@@ -13,6 +13,7 @@ const pages = {
   overview: Overview, skills: isTauri() ? Skills : () => import('../features/resources/BrowserSkills.vue'), plugins: Resources, mcp: Resources,
   clients: Agents, projects: Agents, analytics: Usage, monitor: () => import('../features/usage/Monitor.vue'), sessions: Usage,
   history: History, settings: Settings,
+  extensionCenter: () => import('../features/extensions/ExtensionCenter.vue'),
   instructions: () => import('../features/resources/InstructionsPage.vue'),
 }
 

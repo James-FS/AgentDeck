@@ -9,7 +9,6 @@ import { useDesktop } from '../../app/desktop'
 import { commands, type Agent, type QuotaSummary_Serialize } from '../../generated/bindings'
 
 import { Activity, ArrowUpRight, Database, Folder, Gauge, Languages, Monitor, Moon, Package, Palette, Puzzle, RefreshCw, Sun } from 'lucide-vue-next'
-import LocalExtensions from '../extensions/LocalExtensions.vue'
 import { useExtensions } from '../extensions/useExtensions'
 import AppUpdate from './AppUpdate.vue'
 import DataPackages from './DataPackages.vue'
@@ -183,7 +182,10 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 
       </section>
       <template v-if="native">
-        <LocalExtensions />
+        <section id="extensions" class="setting" tabindex="-1">
+          <h2>{{ extensionLabels.label }}</h2>
+          <RouterLink :to="{name:'extensionCenter'}">{{ ui.t.extensionCenter }}</RouterLink>
+        </section>
         <section id="paths" tabindex="-1" class="setting">
           <h2>{{ t.paths }}</h2>
           <code class="data-path" v-if="state">{{ state.app_data_dir }}</code>

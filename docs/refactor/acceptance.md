@@ -8,6 +8,8 @@
 
 ## EXN 扩展中心与资讯
 
+2026-12-31 · #9 阶段验证（非产品签收）：隔离 Chromium 跑通离线文本面板与 Worker；前端 build、155 项单测、87 项全量浏览器回归及额外的取消离页保护测试通过，UI token 零发现。资讯纯函数 5 项离线测试通过。首次 Windows 原生专用 CI 在编译处失败，不能作为原生隔离证据；带 Wry 类型修复后须复跑。原生 WebView2、安全否定证据、桌面成品新闻链路、DPI/P7/Q1 不据此签收。[七源联网核验](exn-source-evidence.md)单列，不等同宿主联网授权。
+
 2026-12-30 · Windows / PowerShell，main / 55b9a2a。本次仅交付[方案](extension-center-news-plan.md)与[交接](handoff-extension-center-news.md)。已核对 Git 现场、现有扩展契约、导航、网络边界及回归入口。git diff --check 通过，Git 提示后续会按工作树设置转换 CRLF。PowerShell 已核对新增文档的本地链接、六张任务卡编号和行尾空白。
 
 未运行工程构建、自动化测试、真实来源连通、Windows 原生面板隔离、三档缩放或独审。上一轮可交互示意仅用模拟数据，不能作为产品验收结果。EXN-01 至 EXN-06 待下一会话逐项记录，P7 状态不变。
