@@ -4,7 +4,7 @@ import { usePreferences } from '../../app/preferences'
 import { Puzzle } from 'lucide-vue-next'
 import { useExtensions } from './useExtensions'
 
-const props = defineProps<{enabledOnly: boolean}>()
+const props = defineProps<{enabledOnly: boolean; otherVisible?: boolean}>()
 const ui=usePreferences()
 const words=computed(()=>ui.locale === 'zh' ? {builtIn:'内置',empty:'没有已启用的扩展。',none:'没有可用的内置扩展。'} : {builtIn:'Built-in',empty:'No extensions enabled.',none:'No built-in extensions available.'})
 const { labels, entries, pending, failure, run } = useExtensions()
@@ -13,7 +13,7 @@ const visible=computed(()=>entries.value.filter(entry=>!props.enabledOnly || ent
 
 <template>
   <section id="extensions" :aria-label="labels.label">
-    <p v-if="!visible.length" role="status">{{ enabledOnly ? words.empty : words.none }}</p>
+    <p v-if="!visible.length && !otherVisible" role="status">{{ enabledOnly ? words.empty : words.none }}</p>
     <div v-for="entry in visible" :key="entry.id" :id="'extension-'+entry.id" class="local-extension" tabindex="-1" :aria-label="entry.displayName" role="group">
       <img v-if="entry.icon" :src="'data:image/png;base64,' + entry.icon" width="56" height="56" alt="">
       <Puzzle v-else :size="28" aria-hidden="true" />

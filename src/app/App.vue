@@ -3,8 +3,9 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ChevronUp, CircleAlert, LoaderCircle, Pause, Search, PanelLeft } from 'lucide-vue-next'
+import { ChevronUp, CircleAlert, LoaderCircle, Pause, Search, PanelLeft, Puzzle } from 'lucide-vue-next'
 import WindowActions from './WindowActions.vue'
+import { usePanelCatalog } from '../features/extensions/panelCatalog'
 import { groups } from './navigation'
 import { localTime } from '../shared/display'
 import { installGlassLens } from '../shared/glassLens'
@@ -14,6 +15,7 @@ import { useDesktop } from './desktop'
 import GlobalSearch from './GlobalSearch.vue'
 import Popover from '../features/overview/Popover.vue'
 
+const panels=usePanelCatalog()
 const ui = usePreferences()
 const desktop = useDesktop()
 const router = useRouter()
@@ -187,6 +189,11 @@ onUnmounted(() => {
           :title="ui.t[key]" :aria-label="ui.t[key]">
           <component :is="icon" :size="16" aria-hidden="true"/><span>{{ ui.t[key] }}</span>
         </RouterLink>
+        <template v-if="group.label==='extensionGroup'">
+          <RouterLink v-for="panel in panels.pinned.value" :key="panel.id" :to="{name:'extensionPanel',query:{panel:panel.id}}" :title="panel.title[ui.locale]" :aria-label="panel.title[ui.locale]"
+            custom v-slot="{href,navigate}"><a :href="href" :title="panel.title[ui.locale]" :aria-label="panel.title[ui.locale]" :class="{'router-link-active':$route.name==='extensionPanel'&&$route.query.panel===panel.id}"
+              :aria-current="$route.name==='extensionPanel'&&$route.query.panel===panel.id?'page':undefined" @click="navigate"><Puzzle :size="16" aria-hidden="true"/><span>{{panel.title[ui.locale]}}</span></a></RouterLink>
+        </template>
       </section>
     </nav>
     <main ref="content" tabindex="-1" :key="$route.path"><RouterView/></main>
