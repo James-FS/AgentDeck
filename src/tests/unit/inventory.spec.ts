@@ -5,11 +5,13 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Resources from '../../features/resources/Resources.vue'
 import Inventory from '../../features/resources/Inventory.vue'
 import type { Definition, Entry_Serialize, Project, Query_Deserialize } from '../../generated/bindings'
+import { chooseSelectOption, findSelectTrigger, getSelectOptions } from './selectHelper'
 
 afterEach(() => {
   clearMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  document.body.innerHTML = ''
 })
 
 function mountPage(page: 'plugins' | 'mcp', locale = 'en', desktop = true) {
@@ -106,7 +108,7 @@ it('queries installed plugins and catalog separately, searches on the backend, a
   await view.findAll('button').find(button => button.text() === 'Previous')!.trigger('click')
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({ kind: 'Plugin', offset: 0 }) })
-  await view.get('select[aria-label="Plugin list type"]').setValue('Catalog')
+  await chooseSelectOption(view, 'Plugin list type', 'Marketplace catalog')
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({ kind: 'Catalog', offset: 0 }) })
   expect(view.findAll('button.resource')).toHaveLength(1)
@@ -149,11 +151,11 @@ it('uses registered project IDs and only displays ownership returned by MCP deta
   mockIPC(calls)
   const view = mountPage('mcp', 'zh')
   await flushPromises()
-  expect(view.find('select[aria-label="插件列表类型"]').exists()).toBe(false)
+  expect(findSelectTrigger(view, '插件列表类型').exists()).toBe(false)
   expect(view.get('article').text()).toContain('配置状态未知')
   expect(view.get('article').text()).toContain('所属插件未知')
   expect(view.get('article').text()).toContain('fixture repo · /fixtures/repo')
-  await view.get('select[aria-label="范围"]').setValue(project.id)
+  await chooseSelectOption(view, '范围', 'fixture repo · /fixtures/repo')
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('list_inventory', {
     query: expect.objectContaining({ kind: 'Mcp', scope: { Project: project.id } }),
@@ -170,7 +172,7 @@ it('uses registered project IDs and only displays ownership returned by MCP deta
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('register_project', { root: '/fixtures/new' })
   expect(root.element.value).toBe('')
-  expect(view.get('select[aria-label="范围"]').text()).toContain('new fixture · /fixtures/new')
+  expect(await getSelectOptions(view, '范围')).toContain('new fixture · /fixtures/new')
   await view.get('button.action').trigger('click')
   await flushPromises()
   expect(calls.mock.calls.filter(([name]) => name === 'refresh_skills')).toHaveLength(1)
@@ -214,7 +216,6 @@ it('keeps newly registered projects when the initial project list returns last',
 
   const view = mountPage('mcp')
   await flushPromises()
-  const scopes = view.get('select[aria-label="Scope"]')
   expect(listProjects).toHaveBeenCalledTimes(1)
   await view.get('input[aria-label="Project root"]').setValue(added.root)
   await view.get('form').trigger('submit')
@@ -223,11 +224,12 @@ it('keeps newly registered projects when the initial project list returns last',
 
   finishAfterRegistration([existing, added])
   await flushPromises()
-  expect(scopes.text()).toContain('Added · /fixtures/added')
+  expect(await getSelectOptions(view, 'Scope')).toContain('Added · /fixtures/added')
   finishInitial([existing])
   await flushPromises()
-  expect(scopes.text()).toContain('Existing · /fixtures/existing')
-  expect(scopes.text()).toContain('Added · /fixtures/added')
+  const scopeOptions = await getSelectOptions(view, 'Scope')
+  expect(scopeOptions).toContain('Existing · /fixtures/existing')
+  expect(scopeOptions).toContain('Added · /fixtures/added')
   view.unmount()
 })
 
@@ -291,14 +293,14 @@ it.each([
     await flushPromises()
   }
   if (kind === 'Skill' && !pluginSkills) expect(view.get('article').text()).not.toContain('Compare copies')
-  if (kind !== 'Skill') await view.get('select[aria-label="Source"]').setValue('Project')
+  if (kind !== 'Skill') await chooseSelectOption(view, 'Source', 'Project')
   if (pluginSkills) {
     for (const name of ['Favorite', 'Self-made']) {
       await view.findAll('.filters button').find(button => button.text() === name)!.trigger('click')
       await flushPromises()
     }
   }
-  await view.get('select[aria-label="Scope"]').setValue(pluginSkills ? 'User' : project.id)
+  await chooseSelectOption(view, 'Scope', pluginSkills ? 'User scope' : `${project.name} · ${project.root}`)
   await flushPromises()
   await click('Compare copies')
   for (const offset of [0, 7]) {
@@ -307,13 +309,13 @@ it.each([
       keyword: 'Shared', offset, favorite: pluginSkills, authored: pluginSkills,
     } })
   }
-  const right = view.get('select[aria-label="Right copy"]')
-  expect(right.findAll('option')).toHaveLength(3)
-  await right.setValue(alias.binding_id)
+  const rightOptions = await getSelectOptions(view, 'Right copy')
+  expect(rightOptions).toHaveLength(3)
+  await chooseSelectOption(view, 'Right copy', rightOptions[1])
   expect(view.get('[role=status]').text()).toBe('Select two different copies.')
   expect(view.findAll('article button').find(item => item.text() === 'Compare')!.attributes('disabled')).toBeDefined()
   expect(calls.mock.calls.some(([name]) => name === 'compare_resources')).toBe(false)
-  await right.setValue(second.binding_id)
+  await chooseSelectOption(view, 'Right copy', rightOptions[2])
   await click('Compare')
   expect(calls).toHaveBeenLastCalledWith('compare_resources', { leftId: 'resource:one', rightId: 'resource:two' })
   const diff = () => view.find('section[aria-label="Differences"]')
@@ -326,17 +328,18 @@ it.each([
     expect(view.get('article').text()).toContain('MCP comparison shows only redacted differences.')
   }
   if (kind !== 'Skill') {
-    for (const [selector, value] of [
-      ['select[aria-label="Scope"]', 'User'],
-      ['input[aria-label="Search resources"]', 'Shared'],
-      ...(kind === 'Plugin' ? [['select[aria-label="Plugin list type"]', 'Catalog']] : []),
-    ]) {
-      await view.get(selector).setValue(value)
+    const actions: Array<() => Promise<void>> = [
+      () => chooseSelectOption(view, 'Scope', 'User scope'),
+      async () => { await view.get('input[aria-label="Search resources"]').setValue('Shared') },
+      ...(kind === 'Plugin' ? [() => chooseSelectOption(view, 'Plugin list type', 'Marketplace catalog')] : []),
+    ]
+    for (const [index, apply] of actions.entries()) {
+      await apply()
       expect(diff().exists()).toBe(false)
       await flushPromises()
-      if (value === 'Catalog') {
+      if (kind === 'Plugin' && index === 2) {
         expect(view.get('article').text()).not.toContain('Compare copies')
-        await view.get(selector).setValue('Plugin')
+        await chooseSelectOption(view, 'Plugin list type', 'Installed plugins')
         await flushPromises()
       }
       await click('Compare copies')
@@ -405,13 +408,12 @@ it.each([
   mockIPC(calls)
   const view = mountPage('mcp', locale)
   await flushPromises()
-  const source = view.get(`select[aria-label="${sourceLabel}"]`)
-  expect(source.findAll('option')[0].text()).toBe(ordinary)
+  expect((await getSelectOptions(view, sourceLabel))[0]).toBe(ordinary)
   expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({ origin: null }) })
   expect(view.get('button.resource small').text()).toBe(disabledLabel)
   expect(view.get('article').text()).toContain(disabledLabel)
   for (const [origin, label] of [['Builtin', builtin], ['CacheOnly', cacheOnly]]) {
-    await source.setValue(origin)
+    await chooseSelectOption(view, sourceLabel, label)
     await flushPromises()
     expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({ origin }) })
     expect(view.get('button.resource span').text()).toBe(label)
@@ -472,7 +474,7 @@ it('filters inventory copies by persisted Resource preferences and excludes Cata
     kind: 'Plugin', keyword: 'Example', favorite: true, authored: true,
   }) })
 
-  await view.get('select[aria-label="Plugin list type"]').setValue('Catalog')
+  await chooseSelectOption(view, 'Plugin list type', 'Marketplace catalog')
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({
     kind: 'Catalog', favorite: false, authored: false,

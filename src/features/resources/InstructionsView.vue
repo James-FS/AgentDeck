@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { usePreferences } from '../../app/preferences'
 import { shortPath } from '../../shared/display'
 import { commands, type Agent, type DocumentText_Serialize as DocumentText, type InstructionCandidate_Serialize as InstructionCandidate, type InstructionQuery_Deserialize as InstructionQuery, type InstructionScan_Serialize as InstructionScan } from '../../generated/bindings'
@@ -116,10 +117,13 @@ onMounted(async () => {
   <section :aria-label="ui.t.instructions" class="instructions-view">
     <form class="instruction-controls" @submit.prevent="inspect">
       <label>{{ ui.t.desktop.instance }}
-        <select v-model="instance" required>
-          <option disabled value="">{{ t.chooseInstance }}</option>
-          <option v-for="item in instances" :key="item.id" :value="item.id" :title="item.root">{{ item.name }} · {{ shortPath(item.root) }}</option>
-        </select>
+        <DeckSelect
+          v-model="instance"
+          :label="ui.t.desktop.instance"
+          :placeholder="t.chooseInstance"
+          required
+          :options="instances.map(item => ({ value: item.id, label: `${item.name} · ${shortPath(item.root)}`, title: item.root }))"
+        />
       </label>
       <label v-if="projectId">{{ t.directory }}<input v-model="directory" :placeholder="t.projectRoot"></label>
       <label v-if="projectId && instances.find(item => item.id === instance)?.client === 'ClaudeCode'">{{ t.targetFile }}<input v-model="target" placeholder="src/example.ts"></label>
@@ -154,10 +158,14 @@ onMounted(async () => {
         <section class="instruction-list">
           <div class="instruction-controls search-controls">
             <SearchField v-model="search" :label="t.search"/>
-            <select v-model="scope" :aria-label="ui.t.inventoryScope">
-              <option value="All">{{ ui.t.inventoryAllScopes }}</option>
-              <option v-for="(label, key) in t.scopes" :key="key" :value="key">{{ label }}</option>
-            </select>
+            <DeckSelect
+              v-model="scope"
+              :label="ui.t.inventoryScope"
+              :options="[
+                { value: 'All', label: ui.t.inventoryAllScopes },
+                ...Object.entries(t.scopes).map(([key, label]) => ({ value: key as InstructionCandidate['scope'], label })),
+              ]"
+            />
           </div>
           <p v-if="visible.length === 0" class="empty-state">{{ ui.t.layout.noMatch }}</p>
           <ul v-else>
@@ -206,7 +214,7 @@ onMounted(async () => {
 .instructions-view { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s-3); font-size: var(--meta) }
 .instruction-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) }
 .instruction-controls label:not(.search-field) { display: grid; min-width: 0; max-width: 100%; gap: var(--s-1); color: var(--quiet); font-size: var(--small) }
-.instruction-controls select, .instruction-controls label:not(.search-field) input { max-width: 100%; min-width: 0; height: 30px; font-size: var(--meta); text-overflow: ellipsis }
+.instruction-controls :deep(.deck-select-trigger), .instruction-controls label:not(.search-field) input { max-width: 100%; min-width: 0; height: 30px; font-size: var(--meta) }
 .instruction-controls > label:first-child { flex: 1 1 240px; max-width: min(440px, 100%) }
 .inspection-start { display: grid; justify-items: start; gap: 8px; padding-block: var(--s-5); border-top: 1px solid var(--line) }
 .inspection-start h2 { margin: 0; font-size: var(--title) }
@@ -224,7 +232,7 @@ onMounted(async () => {
 .instruction-list code, .instruction-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .search-controls { margin-bottom: var(--s-2) }
 .search-controls .search-field { flex: 1 1 140px }
-.search-controls select { flex: 1 1 104px }
+.search-controls :deep(.deck-select-trigger) { flex: 1 1 104px }
 .instruction-detail { display: grid; align-content: start; min-width: 0; gap: var(--s-2); border-inline-start: 1px solid var(--line); padding: var(--s-4) 0 var(--s-4) var(--s-5); overflow-wrap: anywhere }
 .instruction-detail h2 { font-size: var(--title); font-weight: 600 }
 .instruction-detail .segmented { justify-self: start }

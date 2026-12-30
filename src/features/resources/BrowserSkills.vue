@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { FileText } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { usePreferences } from '../../app/preferences'
 import { demoSkills } from './demo'
 import SplitView from '../../shared/SplitView.vue'
@@ -28,9 +29,11 @@ watch(selected, v => { if (v) localStorage.setItem(key + '.id', v) })
       <header><h1>{{ ui.t.skills }}</h1><span>{{ items.length }}</span><span>{{ ui.t.demoOnly }}</span></header>
       <div class="filters">
         <SearchField v-model="query" :label="ui.t.search"/>
-        <select v-model="source" :aria-label="ui.t.source">
-          <option v-for="s in sources" :key="s" :value="s">{{ ui.t[s] }}</option>
-        </select>
+        <DeckSelect
+          v-model="source"
+          :label="ui.t.source"
+          :options="sources.map(s => ({ value: s, label: ui.t[s] }))"
+        />
       </div>
       <button v-for="item in items" :key="item.name" class="resource"
         :aria-pressed="current === item" :title="item.description" @click="selected = item.name">

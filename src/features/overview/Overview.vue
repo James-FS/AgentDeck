@@ -12,6 +12,7 @@ import { clientOf, instanceLabel } from '../../shared/display'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { summaryTokens, useSummary } from './useSummary'
 import { localDay, percent, ranked, ratio, seriesColor, sumKnown, timeWindow, utcInput, useInsightView, vDrill } from '../usage/insights'
+import { selectOverviewQuotas, useQuotaDisplay } from '../usage/quotaDisplay'
 import TrendChart from '../usage/TrendChart.vue'
 import QuotaSummary from './QuotaSummary.vue'
 
@@ -19,7 +20,12 @@ const ui = usePreferences()
 const router = useRouter()
 const desktop = isTauri()
 const app = useDesktop()
+const quotaDisplay = useQuotaDisplay()
 const { summary, quotas, error, quotaError, loading, read } = useSummary()
+const visibleQuotaEntries = computed(() => selectOverviewQuotas(quotas.value, quotaDisplay))
+const visibleQuotas = computed(() => visibleQuotaEntries.value.map(entry => entry.quota))
+const offlineQuotaKeys = computed(() => new Set(visibleQuotaEntries.value.filter(entry => entry.offline).map(entry => entry.key)))
+const quotaEmptyText = computed(() => quotaDisplay.mode === 'custom' ? ui.t.usageUi.quotaEmptyCustom : ui.t.usageUi.quotaEmptyAuto)
 const icons = { skills: BookOpen, plugins: Blocks, mcp: Plug }
 const linkError = ref('')
 const breakdown = ref<Group[]>([])
@@ -334,8 +340,8 @@ async function open(target: DesktopTarget) {
         <aside class="overview-side">
           <section class="quota-panel">
             <p v-if="quotaError" role="alert">{{ ui.t.desktop.errors[quotaError] }}</p>
-            <QuotaSummary :quotas="quotas">
-              <RouterLink class="panel-head-link" :to="{ name: 'analytics', hash: '#quota' }">{{ ui.t.layout.quotaSourcesLink }} <ArrowRight :size="14" aria-hidden="true"/></RouterLink>
+            <QuotaSummary :quotas="visibleQuotas" preserve-order :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText">
+              <RouterLink class="panel-head-link" :to="{ name: 'settings', hash: '#quota' }">{{ ui.t.layout.quotaSourcesLink }} <ChevronRight :size="14" aria-hidden="true"/></RouterLink>
             </QuotaSummary>
           </section>
 

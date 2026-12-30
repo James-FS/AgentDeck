@@ -15,7 +15,9 @@ const props = defineProps<{
   dates: string[]
   title: string
   current?: string
+  availableModes?: readonly typeof chartModes[number][]
 }>()
+const shownModes = computed(() => props.availableModes ?? chartModes)
 const ui = usePreferences()
 const t = computed(() => ui.t.insights)
 const viewState = useInsightView()
@@ -165,8 +167,8 @@ function tick(key: string, index: number) {
         <button :title="t.lineChart" :aria-label="t.lineChart" :aria-pressed="line" @click="viewState.overviewLine = true"><ChartLine :size="15" aria-hidden="true"/></button>
         <button :title="t.barChart" :aria-label="t.barChart" :aria-pressed="!line" @click="viewState.overviewLine = false"><ChartColumn :size="15" aria-hidden="true"/></button>
       </div>
-      <div class="segmented">
-        <button v-for="option in chartModes" :key="option" :aria-pressed="mode === option"
+      <div v-if="shownModes.length > 1" class="segmented">
+        <button v-for="option in shownModes" :key="option" :aria-pressed="mode === option"
           @click="mode = option">{{ t[option] }}</button>
       </div>
     </div>

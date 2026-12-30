@@ -154,8 +154,9 @@ test('resource filters, selection, split drag, and browser reload preserve state
   })
   await page.goto('/#/skills')
 
-  const source = page.getByLabel('Source', { exact: true })
-  await source.selectOption('managed')
+  const source = page.getByRole('combobox', { name: 'Source', exact: true })
+  await source.click()
+  await page.getByRole('option', { name: 'Managed', exact: true }).click()
   const search = page.getByRole('textbox', { name: 'Search resources' })
   await search.fill('query-plan')
   const row = page.locator('.resource')
@@ -176,7 +177,7 @@ test('resource filters, selection, split drag, and browser reload preserve state
   expect(listAfter).toBeGreaterThan(listBefore)
 
   await page.reload()
-  await expect(page.getByLabel('Source', { exact: true })).toHaveValue('managed')
+  await expect(page.getByRole('combobox', { name: 'Source', exact: true })).toHaveText('Managed')
   await expect(page.getByRole('textbox', { name: 'Search resources' })).toHaveValue('query-plan')
   await expect(page.locator('.split > section').last().locator('h1')).toHaveText('query-plan')
   expect(await page.evaluate(() => localStorage.getItem('ui.page'))).toBe('skills')

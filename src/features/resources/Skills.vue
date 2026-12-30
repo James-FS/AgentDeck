@@ -10,6 +10,7 @@ import { savedText, usePreferences } from '../../app/preferences'
 import { libraryError, operationError } from '../../app/translations'
 import { Archive, ArrowLeft, ChevronDown, FileText, GitCompare, Pencil, Plus, RefreshCw, Star, Tag } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { instanceLabel, shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import { protectDraft, useDesktop } from '../../app/desktop'
@@ -421,14 +422,17 @@ void discover('open')
           <button class="primary compact-submit" :disabled="!canSearchBody" @click="submitBodySearch">{{ t.bodySubmit }}</button>
         </div>
         <div class="filter-pair">
-          <select v-model="filter.instance" :aria-label="t.instances">
-            <option :value="null">{{ t.instances }}</option>
-            <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }} · {{ a.root }}</option>
-          </select>
-          <select v-model="filter.source" :title="filter.source ? t[filter.source] : t.ordinary" :aria-label="ui.t.source">
-            <option :value="null">{{ t.ordinary }}</option>
-            <option v-for="s in (['User','Custom','Builtin'] as const)" :key="s" :value="s">{{ t[s] }}</option>
-          </select>
+          <DeckSelect
+            v-model="filter.instance"
+            :label="t.instances"
+            :options="[{ value: null, label: t.instances }, ...agents.map(a => ({ value: a.id, label: `${a.name} · ${a.root}`, title: `${a.name} · ${a.root}` }))]"
+          />
+          <DeckSelect
+            v-model="filter.source"
+            :label="ui.t.source"
+            :title="filter.source ? t[filter.source] : t.ordinary"
+            :options="[{ value: null, label: t.ordinary }, ...(['User','Custom','Builtin'] as const).map(s => ({ value: s, label: t[s] }))]"
+          />
         </div>
         <div class="filter-bar">
           <button :aria-pressed="filter.favorite" @click="filter.favorite = !filter.favorite"><Star :size="14" aria-hidden="true"/><span>{{ t.favorite }}</span></button>
@@ -441,9 +445,12 @@ void discover('open')
                 <button @click="skillInventory = 'Project'">{{ ui.t.projectSkills }}</button>
               </div>
               <form class="flex flex-wrap gap-2" @submit.prevent="discover('register')">
-                <select v-model="client" class="w-full" :aria-label="ui.t.registrationClient">
-                  <option v-for="option in clients" :key="option" :value="option">{{ ui.t[`client${option}`] }}</option>
-                </select>
+                <DeckSelect
+                  v-model="client"
+                  trigger-class="w-full"
+                  :label="ui.t.registrationClient"
+                  :options="clients.map(option => ({ value: option, label: ui.t[`client${option}`] }))"
+                />
                 <label class="min-w-0 flex-1"><input v-model.trim="root" required
                   :aria-label="ui.t.registrationRoot" :placeholder="ui.t.registrationRoot"></label>
                 <ChooseDirectory @selected="root = $event"/>

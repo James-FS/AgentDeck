@@ -4,11 +4,13 @@ import { createPinia } from 'pinia'
 import { mockIPC, clearMocks } from '@tauri-apps/api/mocks'
 import Skills from '../../features/resources/Skills.vue'
 import type { Agent, Client, Detail_Serialize, Page_Serialize } from '../../generated/bindings'
+import { chooseSelectOption, getSelectOptions, getSelectTrigger } from './selectHelper'
 
 afterEach(() => {
   clearMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  document.body.innerHTML = ''
 })
 
 it('compares actual same-name copy IDs across pages and clears a successful diff on source errors', async () => {
@@ -44,11 +46,9 @@ it('compares actual same-name copy IDs across pages and clears a successful diff
     await flushPromises()
   }
   await click('Compare copies')
-  const left = view.get('select[aria-label="Left copy"]')
-  const right = view.get('select[aria-label="Right copy"]')
-  expect(left.findAll('option')).toHaveLength(3)
+  expect(await getSelectOptions(view, 'Left copy')).toHaveLength(3)
   expect(calls).toHaveBeenCalledWith('list_resources', { filter: expect.objectContaining({ keyword: 'tool', offset: 7 }) })
-  await right.setValue('skill:two')
+  await chooseSelectOption(view, 'Right copy', '/fixture/skill:two/SKILL.md')
   await click('Compare')
   expect(calls).toHaveBeenLastCalledWith('compare_resources', { leftId: 'skill:one', rightId: 'skill:two' })
   const diff = view.get('section[aria-label="Differences"]')
@@ -162,36 +162,35 @@ it.each([
   mockIPC(calls)
   const view = mount(Skills, { global: { plugins: [createPinia()] } })
   await flushPromises()
-  const client = view.get<HTMLSelectElement>(`select[aria-label="${clientLabel}"]`)
+  const client = getSelectTrigger(view, clientLabel)
   const root = view.get<HTMLInputElement>(`input[aria-label="${rootLabel}"]`)
-  const instances = view.get<HTMLSelectElement>(`select[aria-label="${instancesLabel}"]`)
   expect(view.get('form button[type=submit]').text()).toBe(registerLabel)
-  expect(client.findAll('option').map(option => option.text())).toEqual(Object.values(names))
-  expect(client.element.value).toBe('Codex')
-  for (const value of ['ClaudeCode', 'DeepSeekHarness', 'Codex']) {
-    await client.setValue(value)
+  expect(await getSelectOptions(view, clientLabel)).toEqual(Object.values(names))
+  expect(client.text()).toBe('Codex')
+  for (const value of ['ClaudeCode', 'DeepSeekHarness', 'Codex'] as const) {
+    await chooseSelectOption(view, clientLabel, names[value])
     await root.setValue('/fixture/shared')
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(calls).toHaveBeenCalledWith('register_agent', { client: value, root: '/fixture/shared' })
     expect(root.element.value).toBe('')
   }
-  expect(instances.findAll('option').slice(1).map(option => option.text()))
+  expect((await getSelectOptions(view, instancesLabel)).slice(1))
     .toEqual(agents.map(agent => agent.name + ' · /fixture/shared'))
   for (const agent of agents) {
-    await instances.setValue(agent.id)
+    await chooseSelectOption(view, instancesLabel, agent.name + ' · /fixture/shared')
     await flushPromises()
     expect(calls).toHaveBeenLastCalledWith('list_resources', { filter: expect.objectContaining({ instance: agent.id }) })
   }
-  await client.setValue('DeepSeekHarness')
+  await chooseSelectOption(view, clientLabel, names.DeepSeekHarness)
   await root.setValue('/fixture/invalid')
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(calls).toHaveBeenLastCalledWith('register_agent', { client: 'DeepSeekHarness', root: '/fixture/invalid' })
   expect(view.get('[role=alert]').text()).toBe(invalidRootLabel + ' · DeepSeek Harness')
   expect(root.element.value).toBe('/fixture/invalid')
-  expect(client.element.value).toBe('DeepSeekHarness')
-  expect(instances.findAll('option')).toHaveLength(4)
+  expect(client.text()).toBe('DeepSeek Harness')
+  expect(await getSelectOptions(view, instancesLabel)).toHaveLength(4)
   view.unmount()
 })
 

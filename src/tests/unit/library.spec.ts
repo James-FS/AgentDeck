@@ -5,6 +5,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Library from '../../features/resources/Library.vue'
 import { libraryError, messages } from '../../app/translations'
 import type { Agent, Distribution, LibraryError, LibraryItem } from '../../generated/bindings'
+import { chooseSelectOption, findSelectTrigger } from './selectHelper'
 
 const drag = vi.hoisted(() => ({ listen: vi.fn() }))
 vi.mock('@tauri-apps/api/webview', () => ({
@@ -16,6 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   drag.listen.mockReset()
   localStorage.clear()
+  document.body.innerHTML = ''
 })
 
 const agent: Agent = { id: 'codex', client: 'Codex', name: 'Codex fixture', root: '/codex', discovery: 'Manual', capabilities: [] }
@@ -109,7 +111,7 @@ it('shows the library root, registers a new root, lets the user choose what to d
   expect(view.get('[role="alert"]').text()).toContain('already exists')
   await view.findAll('button.resource')[1].trigger('click')
   expect(view.get('article').text()).toContain('Distribution is currently available for Skills.')
-  expect(view.find('select[aria-label="Target instance"]').exists()).toBe(false)
+  expect(findSelectTrigger(view, 'Target instance').exists()).toBe(false)
   view.unmount()
   expect(unlisten).toHaveBeenCalledOnce()
 })
@@ -127,7 +129,7 @@ it.each([
   })
   mockIPC(calls)
   const { view, click } = await openLibrary()
-  await view.get('select[aria-label="Target instance"]').setValue(agent.id)
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   await click('Distribute')
   expect(view.get('article').text()).toContain(message)
   const expected = { libraryItemId: skill.id, instanceId: agent.id, scope: 'User' }
@@ -149,7 +151,7 @@ it.each([
   })
   mockIPC(calls)
   const { view, click, buttons } = await openLibrary()
-  await view.get('select[aria-label="Target instance"]').setValue(agent.id)
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   await click('Distribute')
   expect(view.get('[role="alert"]').text()).toContain(message)
   expect(buttons('Back up and replace with link')).toHaveLength(0)
@@ -266,7 +268,7 @@ it('refreshes linked, removed, and deleted state from the backend', async () => 
   })
   mockIPC(calls)
   const { view, click, buttons } = await openLibrary()
-  await view.get('select[aria-label="Target instance"]').setValue(agent.id)
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   await click('Distribute')
   expect(view.get('[role="status"]').text()).toContain('already linked')
   await click('Remove distribution')
@@ -296,7 +298,7 @@ it('shows mixed batch outcomes by item without marking the whole batch successfu
   mockIPC(calls)
   const { view, click } = await openLibrary()
   await click('Batch actions')
-  await view.get('select[aria-label="Target instance"]').setValue('codex')
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   for (const box of view.findAll('input[type="checkbox"]')) await box.setValue(true)
   await click('Distribute selected')
   expect(view.get('.confirm').text()).toContain('Fixture Skill → /codex')
@@ -377,7 +379,7 @@ it('only distributes an MCP template with a lossless current token after confirm
       transport: 'Stdio', command: 'node', cwd: null, args: ['${FIXTURE_ENV}'], url: null, required_env: [], required_headers: [],
     },
   })
-  await view.get('select[aria-label="Target instance"]').setValue('codex')
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   await click('Preview template distribution')
   expect(view.get('[role="alert"]').text()).toContain('Lossy conversion blocked')
   expect(view.get('ul[aria-label="Unsupported fields on target"]').text()).toContain('transport.sse')
@@ -404,7 +406,7 @@ it('renders separate market and installed counts without offering native plugin 
   mockIPC(calls)
   const { view, click, buttons } = await openLibrary()
   await click('Plugin capabilities')
-  await view.get('select[aria-label="Client"]').setValue('ClaudeCode')
+  await chooseSelectOption(view, 'Client', 'Claude Code')
   await click('Check capabilities')
   expect(calls).toHaveBeenCalledWith('plugin_native_capabilities', { client: 'ClaudeCode' })
   expect(view.findAll('dd').map(row => row.text()).slice(0, 2)).toEqual(['2', '1'])
@@ -583,7 +585,7 @@ it('previews a scoped native plugin action and reports the observed result only 
   mockIPC(calls)
   const { view, click, buttons } = await openLibrary()
   await click('Plugin capabilities')
-  await view.get('select[aria-label="Target instance"]').setValue(agent.id)
+  await chooseSelectOption(view, 'Target instance', `${agent.name} · ${agent.root}`)
   await flushPromises()
   const executable = view.get('input[aria-label="Trusted native CLI .exe path"]')
   expect(buttons('Install · example@local')[0].attributes('disabled')).toBeDefined()

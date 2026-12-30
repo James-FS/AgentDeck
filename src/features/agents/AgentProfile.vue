@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { FileSearch, Plus, X } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
 import { instanceLabel } from '../../shared/display'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { commands, type Agent, type Entry_Serialize, type ProfileImpact, type ProfileRequirement, type ResourceKind, type ProjectDocument, type InstructionTemplateSummary } from '../../generated/bindings'
 
 const { projectId } = defineProps<{ projectId: string }>()
@@ -88,40 +89,63 @@ onMounted(() => request(async () => {
   <section class="agent-profile" :aria-label="t.title">
     <p>{{ t.readonly }}</p>
     <form class="profile-controls" @submit.prevent="search">
-      <label>{{ ui.t.desktop.instance }}<select v-model="instance" :disabled="busy" required>
-        <option value="" disabled>{{ ui.t.instructionView.chooseInstance }}</option>
-        <option v-for="item in instances" :key="item.id" :value="item.id">{{ instanceLabel(item.id) }}</option>
-      </select></label>
-      <label>{{ ui.t.resources }}<select v-model="kind" :disabled="busy">
-        <option value="Skill">Skill</option><option value="Mcp">MCP</option>
-      </select></label>
+      <label>{{ ui.t.desktop.instance }}<DeckSelect
+        v-model="instance"
+        :label="ui.t.desktop.instance"
+        :placeholder="ui.t.instructionView.chooseInstance"
+        :disabled="busy"
+        required
+        :options="instances.map(item => ({ value: item.id, label: instanceLabel(item.id), title: item.root }))"
+      /></label>
+      <label>{{ ui.t.resources }}<DeckSelect
+        v-model="kind"
+        :label="ui.t.resources"
+        :disabled="busy"
+        :options="[{ value: 'Skill', label: 'Skill' }, { value: 'Mcp', label: 'MCP' }]"
+      /></label>
       <label>{{ ui.t.search }}<input v-model="keyword" type="search" :disabled="busy"></label>
       <button :disabled="busy || !instance">{{ t.find }}</button>
     </form>
     <div v-if="available.length" class="profile-controls">
-      <label>{{ t.resource }}<select v-model="selected" :disabled="busy">
-        <option value="">{{ t.choose }}</option>
-        <option v-for="entry in available.filter(entry => !requirements.some(item => item.binding_id === entry.binding_id))" :key="entry.binding_id" :value="entry.binding_id">
-          {{ name(entry) }} · {{ entry.target }}
-        </option>
-      </select></label>
+      <label>{{ t.resource }}<DeckSelect
+        v-model="selected"
+        :label="t.resource"
+        :disabled="busy"
+        :options="[
+          { value: '', label: t.choose },
+          ...available
+            .filter(entry => !requirements.some(item => item.binding_id === entry.binding_id))
+            .map(entry => ({ value: entry.binding_id, label: `${name(entry)} · ${entry.target}`, title: `${name(entry)} · ${entry.target}` })),
+        ]"
+      /></label>
       <button :disabled="busy || !selected || requirements.length === 50" @click="add"><Plus :size="14" aria-hidden="true"/>{{ ui.t.layout.add }}</button>
     </div>
     <ul v-if="requirements.length" class="requirements">
       <li v-for="requirement in requirements" :key="requirement.binding_id">
         <span>{{ requirement.name }}</span>
-        <select v-model="requirement.enabled" :disabled="busy" :aria-label="t.desired + ' · ' + requirement.name">
-          <option :value="true">{{ ui.t.skillEnable }}</option><option :value="false">{{ ui.t.skillDisable }}</option>
-        </select>
+        <DeckSelect
+          v-model="requirement.enabled"
+          :disabled="busy"
+          :label="t.desired + ' · ' + requirement.name"
+          :options="[
+            { value: true, label: ui.t.skillEnable },
+            { value: false, label: ui.t.skillDisable },
+          ]"
+        />
         <button class="ghost" :disabled="busy" :aria-label="t.remove + ' · ' + requirement.name" @click="requirements = requirements.filter(item => item !== requirement)"><X :size="14"/></button>
       </li>
     </ul>
     <details v-if="templates.length && documents.length">
       <summary>{{ ui.t.instructionTemplates.title }}</summary>
-      <label>{{ ui.t.documents.title }}<select v-model="targetDocument" :disabled="busy">
-        <option value="">{{ t.chooseDocument }}</option>
-        <option v-for="document in documents" :key="document.id" :value="document.id">{{ document.properties.alias || document.path }}</option>
-      </select></label>
+      <label>{{ ui.t.documents.title }}<DeckSelect
+        v-model="targetDocument"
+        :label="ui.t.documents.title"
+        :disabled="busy"
+        :options="[
+          { value: '', label: t.chooseDocument },
+          ...documents.map(document => ({ value: document.id, label: document.properties.alias || document.path, title: document.path })),
+        ]"
+      /></label>
       <label v-for="template in templates" :key="template.id" class="template-check">
         <input v-model="templateIds" type="checkbox" :value="template.id" :disabled="busy || (!templateIds.includes(template.id) && templateIds.length === 16)">{{ template.title }}
       </label>
@@ -144,10 +168,10 @@ onMounted(() => request(async () => {
 p, dl, dd { margin: 0 }
 .profile-controls { width: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); max-width: 100% }
 label { display: grid; min-width: 0; max-width: 100%; gap: var(--s-1); color: var(--quiet); font-size: var(--small) }
-select { min-width: 0; max-width: 100% }
+:deep(.deck-select-trigger) { min-width: 0; max-width: 100% }
 .profile-controls label:first-child { flex: 1 1 180px }
 .profile-controls label:last-of-type { flex: 1 1 190px }
-.profile-controls :is(select, input) { height: 32px; font-size: var(--meta); text-overflow: ellipsis }
+.profile-controls :is(:deep(.deck-select-trigger), input) { height: 32px; font-size: var(--meta) }
 .requirements, .impact-list { width: 100%; margin: 0 }
 .requirements { border-block: 1px solid var(--line) }
 .impact-list { display: block; padding: 0 }
@@ -157,6 +181,7 @@ select { min-width: 0; max-width: 100% }
 .impact-list dd { margin-top: 4px }
 details { max-width: 100% }
 .requirements li { display: flex; align-items: center; gap: var(--s-2); padding-block: var(--s-1) }
+.requirements :deep(.deck-select-trigger) { width: auto; flex: none; min-width: 104px }
 .requirements span { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .impact-list > div { padding-block: var(--s-3); overflow-wrap: anywhere }
 .impact-list > div + div { border-top: 1px solid var(--line); overflow-wrap: anywhere }

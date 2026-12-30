@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RefreshCw } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { clientOf, instanceLabel } from '../../shared/display'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
@@ -48,6 +49,12 @@ const path = ref('')
 const name = ref('')
 const instance = ref('')
 const scope = ref<Scope>('User')
+const scopeValue = computed({
+  get: () => scope.value === 'User' ? 'User' : `project:${scope.value.Project}`,
+  set: (value: string) => {
+    scope.value = value === 'User' ? 'User' : { Project: value.slice('project:'.length) }
+  },
+})
 const projects = ref<Project[]>([])
 const forgetId = ref('')
 const projectRoot = computed(() => {
@@ -726,9 +733,11 @@ if (desktop) {
             <div v-if="registerHint && candidate?.client_root">
               <p>{{ ui.t.registerScope }}</p><code>{{ candidate.client_root }}</code>
               <label>{{ ui.t.clients }}
-                <select v-model="registerClient">
-                  <option v-for="kind in clients" :key="kind" :value="kind">{{ ui.t[`client${kind}`] }}</option>
-                </select>
+                <DeckSelect
+                  v-model="registerClient"
+                  :label="ui.t.clients"
+                  :options="clients.map(kind => ({ value: kind, label: ui.t[`client${kind}`] }))"
+                />
               </label>
               <button type="button" @click="run(() => registerHere(candidate!.client_root!))">{{ ui.t.confirmRoot }}</button>
               <button type="button" @click="registerHint = false">{{ ui.t.cancel }}</button>
@@ -823,17 +832,25 @@ if (desktop) {
           <fieldset v-if="item.kind === 'Skill'" :disabled="busy || !!pending" class="detail-fields distribute-form">
             <legend>{{ words.newTarget }}</legend>
             <label>{{ t.instance }}
-              <select v-model="instance" :aria-label="t.instance">
-                <option value="">{{ t.pickInstance }}</option>
-                <option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }} · {{ agent.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="instance"
+                :label="t.instance"
+                :options="[
+                  { value: '', label: t.pickInstance },
+                  ...agents.map(agent => ({ value: agent.id, label: `${agent.name} · ${agent.root}`, title: `${agent.name} · ${agent.root}` })),
+                ]"
+              />
             </label>
             <button type="button" @click="run(loadProjects)">{{ ui.t.projectList }}</button>
             <label>{{ ui.t.inventoryScope }}
-              <select v-model="scope" :aria-label="ui.t.inventoryScope">
-                <option value="User">{{ ui.t.inventoryUserScope }}</option>
-                <option v-for="project in projects" :key="project.id" :value="{ Project:project.id }">{{ project.name }} · {{ project.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="scopeValue"
+                :label="ui.t.inventoryScope"
+                :options="[
+                  { value: 'User', label: ui.t.inventoryUserScope },
+                  ...projects.map(project => ({ value: `project:${project.id}`, label: `${project.name} · ${project.root}`, title: `${project.name} · ${project.root}` })),
+                ]"
+              />
             </label>
             <p v-if="projectRoot">{{ ui.t.sharedProject }}<br>{{ projectRoot }}</p>
             <button class="primary" :disabled="!instance" @click="run(() => distribute({ itemId: item!.id, instanceId: instance, scope }, 'Reject'))">
@@ -892,17 +909,25 @@ if (desktop) {
           </div>
           <fieldset :disabled="busy || !!plan || undoId !== undefined" class="detail-fields">
             <label>{{ t.instance }}
-              <select v-model="instance" :aria-label="t.instance">
-                <option value="">{{ t.pickInstance }}</option>
-                <option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }} · {{ agent.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="instance"
+                :label="t.instance"
+                :options="[
+                  { value: '', label: t.pickInstance },
+                  ...agents.map(agent => ({ value: agent.id, label: `${agent.name} · ${agent.root}`, title: `${agent.name} · ${agent.root}` })),
+                ]"
+              />
             </label>
             <button type="button" @click="run(loadProjects)">{{ ui.t.projectList }}</button>
             <label>{{ ui.t.inventoryScope }}
-              <select v-model="scope" :aria-label="ui.t.inventoryScope">
-                <option value="User">{{ ui.t.inventoryUserScope }}</option>
-                <option v-for="project in projects" :key="project.id" :value="{ Project:project.id }">{{ project.name }} · {{ project.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="scopeValue"
+                :label="ui.t.inventoryScope"
+                :options="[
+                  { value: 'User', label: ui.t.inventoryUserScope },
+                  ...projects.map(project => ({ value: `project:${project.id}`, label: `${project.name} · ${project.root}`, title: `${project.name} · ${project.root}` })),
+                ]"
+              />
             </label>
             <p v-if="projectRoot">{{ ui.t.sharedProject }}<br>{{ projectRoot }}</p>
             <label v-for="managed in snapshot?.items.filter(row => row.kind === 'Skill')" :key="managed.id">
@@ -995,9 +1020,16 @@ if (desktop) {
           <p>{{ v.templatePrivacy }}</p>
           <fieldset v-if="templateReady" :disabled="busy" class="detail-fields" @input="editDraft" @change="editDraft">
             <label>{{ ui.t.mcpFields.Transport }}
-              <select v-model="templateDraft.transport" :aria-label="ui.t.mcpFields.Transport">
-                <option value="Stdio">{{ ui.t.inventoryTransports.Stdio }}</option><option value="Http">HTTP</option><option value="Sse">SSE</option>
-              </select>
+              <DeckSelect
+                v-model="templateDraft.transport"
+                :label="ui.t.mcpFields.Transport"
+                :options="[
+                  { value: 'Stdio', label: ui.t.inventoryTransports.Stdio },
+                  { value: 'Http', label: 'HTTP' },
+                  { value: 'Sse', label: 'SSE' },
+                ]"
+                @change="editDraft"
+              />
             </label>
             <template v-if="templateDraft.transport === 'Stdio'">
               <label>{{ ui.t.mcpFields.Command }}<input v-model="templateDraft.command" :aria-label="ui.t.mcpFields.Command"></label>
@@ -1011,10 +1043,14 @@ if (desktop) {
           </fieldset>
           <fieldset v-if="templateId" :disabled="busy" class="detail-fields">
             <label>{{ t.instance }}
-              <select v-model="templateTarget" :aria-label="t.instance">
-                <option value="">{{ t.pickInstance }}</option>
-                <option v-for="agent in agents" :key="agent.id" :value="agent.id">{{ agent.name }} · {{ agent.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="templateTarget"
+                :label="t.instance"
+                :options="[
+                  { value: '', label: t.pickInstance },
+                  ...agents.map(agent => ({ value: agent.id, label: `${agent.name} · ${agent.root}`, title: `${agent.name} · ${agent.root}` })),
+                ]"
+              />
             </label>
             <button :disabled="!templateTarget || templateDirty" @click="run(previewTemplate)">{{ v.templatePreview }}</button>
           </fieldset>
@@ -1039,9 +1075,11 @@ if (desktop) {
           <h1>{{ v.capabilities }}</h1>
           <fieldset :disabled="busy" class="detail-fields">
             <label>{{ v.client }}
-              <select v-model="capabilityClient" :aria-label="v.client">
-                <option v-for="client in clients" :key="client" :value="client">{{ clientNames[client] }}</option>
-              </select>
+              <DeckSelect
+                v-model="capabilityClient"
+                :label="v.client"
+                :options="clients.map(client => ({ value: client, label: clientNames[client] }))"
+              />
             </label>
             <button @click="run(readCapabilities)">{{ v.readCapabilities }}</button>
           </fieldset>
@@ -1056,10 +1094,15 @@ if (desktop) {
           </dl>
           <fieldset v-if="pluginAgents.length" :disabled="busy || !!nativePlan" class="detail-fields">
             <label>{{ t.instance }}
-              <select v-model="pluginInstance" :aria-label="t.instance" @change="run(loadPluginTargets)">
-                <option value="">{{ t.pickInstance }}</option>
-                <option v-for="a in pluginAgents" :key="a.id" :value="a.id">{{ a.name }} · {{ a.root }}</option>
-              </select>
+              <DeckSelect
+                v-model="pluginInstance"
+                :label="t.instance"
+                :options="[
+                  { value: '', label: t.pickInstance },
+                  ...pluginAgents.map(a => ({ value: a.id, label: `${a.name} · ${a.root}`, title: `${a.name} · ${a.root}` })),
+                ]"
+                @change="run(loadPluginTargets)"
+              />
             </label>
             <label v-if="pluginInstance">{{ v.nativeExecutable }}
               <input v-model="nativeExecutable" :aria-label="v.nativeExecutable">
@@ -1161,9 +1204,9 @@ article > ul li button { justify-self: start }
   display: block; width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 5px 8px; background: var(--surface); color: var(--ink);
 }
 article { overflow-wrap: anywhere }
-.detail-fields, .detail-fields label, .detail-fields select, form input { min-width: 0; max-width: 100% }
-.detail-fields select { text-overflow: ellipsis; height: 30px }
-.detail-fields label:has(select) { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
-.detail-fields label:has(select):first-of-type { flex: 1; min-width: min(100%, 180px) }
+.detail-fields, .detail-fields label, .detail-fields :deep(.deck-select-trigger), form input { min-width: 0; max-width: 100% }
+.detail-fields :deep(.deck-select-trigger) { height: 30px }
+.detail-fields label:has(.deck-select-trigger) { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
+.detail-fields label:has(.deck-select-trigger):first-of-type { flex: 1; min-width: min(100%, 180px) }
 .detail-fields:has(textarea) label { flex-basis: 100% }
 </style>

@@ -20,6 +20,11 @@ export const useInsightView = defineStore('insight-view', {
     analyticsBucket: '',
     calendarOpen: false,
     distribution: 'Model' as 'Model' | 'Agent',
+    distributionDimension: 'Model' as 'Model' | 'Agent' | 'Project',
+    analyticsSortKey: '',
+    analyticsSortAsc: false,
+    analyticsExpanded: [] as string[],
+    analyticsScrollTop: 0,
     grain: 'Trend' as Grain,
     chartPage: 0,
     metric: 'tokens' as 'tokens' | 'cache' | 'performance',
@@ -82,6 +87,71 @@ export function localDay(day: string) {
   const end = new Date(start)
   end.setDate(end.getDate() + 1)
   return { start_ms: start.getTime(), end_ms: end.getTime() }
+}
+
+export function localDayKey(date: Date) {
+  const y = String(date.getFullYear()).padStart(4, '0')
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function localPeriod(days: number, now = new Date()) {
+  if (!days) return { start: '', end: '' }
+  const endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1))
+  return {
+    start: utcInput(localDay(localDayKey(startDate)).start_ms),
+    end: utcInput(localDay(localDayKey(endDate)).end_ms),
+  }
+}
+
+export function localTimezoneLabel(ms = Date.now()) {
+  const offset = -new Date(ms).getTimezoneOffset()
+  if (offset === 0) return 'UTC'
+  const sign = offset > 0 ? '+' : '-'
+  const abs = Math.abs(offset)
+  const h = String(Math.floor(abs / 60)).padStart(2, '0')
+  const m = String(abs % 60).padStart(2, '0')
+  return `UTC${sign}${h}:${m}`
+}
+
+function isLocalMidnight(ms: number) {
+  const d = new Date(ms)
+  return d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0
+}
+
+function formatLocalStamp(ms: number) {
+  const d = new Date(ms)
+  const day = localDayKey(d)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  const msPart = String(d.getMilliseconds()).padStart(3, '0')
+  if (ss !== '00' || msPart !== '000') return `${day} ${hh}:${mm}:${ss}${msPart === '000' ? '' : '.' + msPart}`
+  return `${day} ${hh}:${mm}`
+}
+
+export function formatLocalRange(startMs: number | null, endMs: number | null) {
+  if (startMs === null && endMs === null) return ''
+  if (startMs !== null && endMs !== null && isLocalMidnight(startMs) && isLocalMidnight(endMs) && startMs < endMs) {
+    const first = localDayKey(new Date(startMs))
+    const last = localDayKey(new Date(endMs - 1))
+    return first === last ? first : `${first} – ${last}`
+  }
+  const from = startMs === null ? '…' : formatLocalStamp(startMs)
+  const to = endMs === null ? '…' : formatLocalStamp(endMs)
+  return `${from} → ${to}`
+}
+
+export function compactNumber(value: number | null, locale: string) {
+  if (value === null) return '—'
+  if (Math.abs(value) < 10_000) return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
+  return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
+
+export function rowExpandKey(bucket: string | null) {
+  return bucket === null ? '\0null' : 'v:' + bucket
 }
 
 // The chart uses calendar keys, not the distance between the first and last

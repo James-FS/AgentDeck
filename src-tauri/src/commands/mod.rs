@@ -1190,6 +1190,7 @@ async fn open_main_window(
                 | "projects"
                 | "analytics"
                 | "analytics#quota"
+                | "settings#quota"
                 | "monitor"
                 | "sessions"
                 | "history"

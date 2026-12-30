@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
-import { modelSeries, seriesColor, periodLabel, clipBucket, percent, ratio, timeWindow } from '../../features/usage/insights'
+import {
+  compactNumber, formatLocalRange, localDay, localDayKey, localPeriod, localTimezoneLabel,
+  modelSeries, seriesColor, periodLabel, clipBucket, percent, ratio, timeWindow, utcInput,
+} from '../../features/usage/insights'
 
 it('retains empty calendar dates, leap day, month rollovers and a bounded window', () => {
   const first = Date.UTC(2024,1,28)
@@ -41,4 +44,27 @@ it('matches model colors by identity and formats hour boundaries without alterin
   expect(seriesColor('',['b','a','*',''])).toBe(4)
   expect(periodLabel('2026-12-21T04')).toBe('2026-12-21 04:00')
   expect(periodLabel('2026-12')).toBe('2026-12')
+})
+
+it('computes local natural day presets matching Overview semantics and formats ranges cleanly', () => {
+  const now = new Date(2026, 11, 26, 15, 30, 0)
+  const todayKey = localDayKey(now)
+  const today = localPeriod(1, now)
+  expect(today).toEqual({
+    start: utcInput(localDay(todayKey).start_ms),
+    end: utcInput(localDay(todayKey).end_ms),
+  })
+  const week = localPeriod(7, now)
+  const weekStart = localDayKey(new Date(2026, 11, 20))
+  expect(week).toEqual({
+    start: utcInput(localDay(weekStart).start_ms),
+    end: utcInput(localDay(todayKey).end_ms),
+  })
+  expect(localPeriod(0, now)).toEqual({ start: '', end: '' })
+  expect(formatLocalRange(localDay(todayKey).start_ms, localDay(todayKey).end_ms)).toBe('2026-12-26')
+  expect(formatLocalRange(localDay(weekStart).start_ms, localDay(todayKey).end_ms)).toBe('2026-12-20 – 2026-12-26')
+  expect(localTimezoneLabel(Date.UTC(2026, 11, 26))).toMatch(/^UTC([+-]\d{2}:\d{2})?$/)
+  expect(compactNumber(950, 'en')).toBe('950')
+  expect(compactNumber(125_400, 'en')).toMatch(/125\.4K/i)
+  expect(compactNumber(null, 'en')).toBe('—')
 })

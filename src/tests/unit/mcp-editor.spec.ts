@@ -5,11 +5,13 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import McpEditor from '../../features/resources/McpEditor.vue'
 import Inventory from '../../features/resources/Inventory.vue'
 import type { Entry_Serialize } from '../../generated/bindings'
+import { chooseSelectOption } from './selectHelper'
 
 afterEach(() => {
   clearMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
+  document.body.innerHTML = ''
 })
 
 async function openEditor() {
@@ -67,8 +69,8 @@ it('updates an existing field, preserves a conflict draft, and clears input on s
   })
   mockIPC(calls)
   const { view, click } = await openEditor()
-  await view.get('select').setValue('field')
-  await view.findAll('select')[1].setValue('Env')
+  await chooseSelectOption(view, 'Edit mode', 'Single field update')
+  await chooseSelectOption(view, 'Single field update', 'Environment')
   const draft = '{"TOKEN":"${FIXTURE_ENV}"}'
   await view.get('textarea').setValue(draft)
   await click('Review save')
@@ -128,7 +130,7 @@ it('keeps plugin-provided MCP read-only, opens standalone editors, and re-querie
   await flushPromises()
   await button('Static check and edit')!.trigger('click')
   await flushPromises()
-  await view.get('article select').setValue('field')
+  await chooseSelectOption(view, 'Edit mode', 'Single field update')
   await view.get('textarea').setValue('my-new-command')
   await button('Review save')!.trigger('click')
   await button('Confirm save')!.trigger('click')

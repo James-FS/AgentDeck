@@ -5,7 +5,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { RadioGroupRoot, RadioGroupItem } from 'reka-ui'
 import { themes, languages, usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
-import { commands, type Agent } from '../../generated/bindings'
+import { commands, type Agent, type QuotaSummary_Serialize } from '../../generated/bindings'
 
 import { Activity, ArrowUpRight, Database, Folder, Gauge, Languages, Monitor, Moon, Package, Palette, Puzzle, RefreshCw, Sun } from 'lucide-vue-next'
 import LocalExtensions from '../extensions/LocalExtensions.vue'
@@ -24,7 +24,10 @@ const busy = ref(false)
 const error = ref('')
 const t = computed(() => ui.t.desktop)
 const agents = ref<Agent[]>([])
-const quotaListError = ref('')
+const quotas = ref<QuotaSummary_Serialize[]>([])
+const agentListError = ref('')
+const quotaSummaryError = ref('')
+const quotaListError = computed(() => agentListError.value || quotaSummaryError.value)
 const themeIcons = { system: Monitor, light: Sun, dark: Moon }
 const links = computed(() => [
   ['appearance', t.value.appearance, Palette], ['general', t.value.general, Languages],
@@ -43,11 +46,11 @@ function reveal(id: string) {
 }
 const listeners = new AbortController()
 watch(() => route.hash, value => {
-  if (native && value === '#extensions') reveal('extensions')
+  if (native && (value === '#extensions' || value === '#background' || value === '#quota')) reveal(value.slice(1))
 })
 onMounted(() => {
   if (!native) return
-  if (route.hash === '#extensions' || route.hash === '#background') reveal(route.hash.slice(1))
+  if (route.hash === '#extensions' || route.hash === '#background' || route.hash === '#quota') reveal(route.hash.slice(1))
   const main = layout.value!.parentElement!
   const sections = [...links.value].reverse().map(([id]) => layout.value!.querySelector<HTMLElement>('#' + id)!)
   main.addEventListener('scroll', () => {
@@ -61,16 +64,34 @@ onMounted(() => {
   }, { passive:true, signal:listeners.signal })
 })
 onUnmounted(() => listeners.abort())
-if (native) watch(() => desktop.resources, async () => {
-  try {
-    const result = await commands.listAgents()
-    quotaListError.value = result.status === 'error' ? ui.t[result.error.kind] + ' · ' + result.error.context : ''
-    if (result.status === 'ok') agents.value = result.data
-  } catch (failure) {
-    console.error(failure)
-    quotaListError.value = t.value.errors.Event
-  }
-}, { immediate: true })
+let agentRequest = 0
+let quotaSummaryRequest = 0
+if (native) {
+  watch(() => desktop.resources, async () => {
+    const current = ++agentRequest
+    try {
+      const result = await commands.listAgents()
+      if (current !== agentRequest) return
+      agentListError.value = result.status === 'error' ? ui.t[result.error.kind] + ' · ' + result.error.context : ''
+      if (result.status === 'ok') agents.value = result.data
+    } catch (failure) {
+      console.error(failure)
+      if (current === agentRequest) agentListError.value = t.value.errors.Event
+    }
+  }, { immediate: true })
+  watch([() => desktop.resources, () => desktop.quota, () => desktop.usage], async () => {
+    const current = ++quotaSummaryRequest
+    try {
+      const result = await commands.getOverviewQuotas()
+      if (current !== quotaSummaryRequest) return
+      quotaSummaryError.value = result.status === 'error' ? t.value.errors[result.error] : ''
+      if (result.status === 'ok') quotas.value = result.data
+    } catch (failure) {
+      console.error(failure)
+      if (current === quotaSummaryRequest) quotaSummaryError.value = t.value.errors.Event
+    }
+  }, { immediate: true })
+}
 
 function selectWithArrow(event: KeyboardEvent, key: 'theme' | 'language') {
   const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
@@ -194,7 +215,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
           <p v-if="state?.autostart_error" role="alert">{{ t.errors[state.autostart_error] }}</p>
         </section>
         <p v-if="quotaListError" role="alert">{{ quotaListError }}</p>
-        <QuotaControls :agents="agents"/>
+        <QuotaControls :agents="agents" :quotas="quotas"/>
         <section id="maintenance" tabindex="-1" class="setting">
           <h2>{{ t.maintenance }}</h2>
           <div class="maintenance-actions">

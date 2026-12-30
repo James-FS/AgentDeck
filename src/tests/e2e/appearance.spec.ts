@@ -323,3 +323,130 @@ test('expired quota stays labelled and its proportions require expanding the sna
   await expired.locator('summary').press('Enter')
   await expect(expired.locator('.meter')).toBeHidden()
 })
+
+test.describe('glass segment dragging', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('ui.material', 'glass'))
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-material', 'glass')
+  })
+
+  test('uses only the moving lens while holding and dragging the selected chart mode', async ({ page }, testInfo) => {
+    const track = page.locator('.trend .segmented:not(.pair)')
+    const selected = track.locator('button').first()
+    const target = track.locator('button').nth(2)
+    await expect(selected).toHaveAttribute('aria-pressed', 'true')
+    await selected.hover()
+    const destination = (await target.boundingBox())!
+    await page.mouse.down()
+    const stationaryShadow = await selected.evaluate(button => getComputedStyle(button).boxShadow)
+    await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 8 })
+    await expect(track).toHaveAttribute('data-lens', 'dragging')
+    await track.screenshot({ path: testInfo.outputPath('dragging.png') })
+    await expect(track.locator('.glass-lens')).toHaveCount(1)
+    await page.mouse.up()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+    await expect(track.locator('.glass-lens')).toHaveCount(0)
+    expect(stationaryShadow).toBe('none')
+  })
+
+  test('removes the previous lens when a second press interrupts its settling animation', async ({ page }, testInfo) => {
+    const track = page.locator('.trend .segmented:not(.pair)')
+    const lensCount = await track.evaluate(element => {
+      const [first, , third] = element.querySelectorAll('button')
+      function dispatch(button: HTMLButtonElement, type: string) {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        button.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, pointerId: 1, clientX: x + width / 2, clientY: y + height / 2,
+        }))
+      }
+      dispatch(first, 'pointerdown')
+      dispatch(first, 'pointerup')
+      dispatch(third, 'pointerdown')
+      return element.querySelectorAll('.glass-lens').length
+    })
+    await track.screenshot({ path: testInfo.outputPath('second-press.png') })
+    expect(lensCount).toBe(1)
+  })
+})
+
+test.describe('overview quota display preferences', () => {
+  test('hides unknown rows in Auto mode, pins and reorders in Custom mode, persists across reload, and keeps empty entry accessible', async ({ page }, testInfo) => {
+    await page.addInitScript(() => {
+      const agents = [
+        { id: 'codex:D:/sample/.codex', client: 'Codex', name: 'Codex', root: 'D:/sample/.codex', discovery: 'Manual', capabilities: [] },
+        { id: 'claude-code:D:/sample/.claude', client: 'ClaudeCode', name: 'Claude Code', root: 'D:/sample/.claude', discovery: 'Manual', capabilities: [] },
+        { id: 'deepseek-harness:D:/sample/.dsh', client: 'DeepSeekHarness', name: 'DeepSeek Harness', root: 'D:/sample/.dsh', discovery: 'Manual', capabilities: [] },
+      ]
+      const quotas = [
+        {
+          instance_id: 'codex:D:/sample/.codex', account_id: null, status: 'Available',
+          state: { authorized: false, status: 'Available', snapshot: {
+            source: 'Official', fetched_at_ms: 1798268400000, expires_at_ms: null,
+            windows: [
+              { period_ms: 18000000, used_ratio: 0.28, reset_at_ms: 1798286400000 },
+              { period_ms: 604800000, used_ratio: 0, reset_at_ms: null },
+            ],
+          } },
+        },
+        { instance_id: 'claude-code:D:/sample/.claude', account_id: null, status: 'Unavailable', state: { authorized: false, status: 'Unavailable', snapshot: null } },
+        { instance_id: 'deepseek-harness:D:/sample/.dsh', account_id: null, status: 'Unavailable', state: { authorized: false, status: 'Unavailable', snapshot: null } },
+      ]
+      const api = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__
+      const orig = api.invoke
+      api.invoke = async (command: string, args: unknown) => {
+        if (command === 'list_agents') return agents
+        if (command === 'get_overview_quotas') return quotas
+        if (command === 'get_quota' || command === 'refresh_quota' || command === 'set_quota_authorization') {
+          throw Error('Unexpected quota source call: ' + command)
+        }
+        if (command === 'get_overview_summary') {
+          const result = await orig(command, args) as Record<string, unknown>
+          return { ...result, quotas }
+        }
+        return orig(command, args)
+      }
+    })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.reload()
+    await page.getByRole('link', { name: 'Overview', exact: true }).click()
+    const rows = page.locator('.quota-panel .quota-row')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Codex')
+    await expect(rows.first()).toContainText('28%')
+    await expect(rows.first()).toContainText('0%')
+    await expect(page.locator('.quota-panel')).not.toContainText('Claude Code')
+    await expect(page.locator('.quota-panel')).not.toContainText('DeepSeek Harness')
+    await page.screenshot({ path: testInfo.outputPath('overview-quota-auto.png') })
+
+    await page.locator('.quota-panel .quota-heading a').click()
+    await expect(page.locator('#quota')).toBeVisible()
+    await expect(page.locator('#quota')).toContainText('Showing 1 of 3')
+    await page.getByRole('button', { name: 'Custom', exact: true }).click()
+    await page.getByRole('button', { name: 'Add · Codex · Account unverified' }).click()
+    await page.getByRole('button', { name: 'Add · Claude Code · Account unverified' }).click()
+    await page.getByRole('button', { name: 'Move up · Claude Code · Account unverified' }).click()
+    await page.locator('#quota').screenshot({ path: testInfo.outputPath('settings-quota-custom.png') })
+
+    await page.reload()
+    await page.getByRole('link', { name: 'Overview', exact: true }).click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('Claude Code')
+    await expect(rows.nth(0)).toContainText('No quota snapshot is available.')
+    await expect(rows.nth(1)).toContainText('Codex')
+
+    await page.locator('.quota-panel .quota-heading a').click()
+    await page.getByRole('button', { name: 'Clear list', exact: true }).click()
+    await page.getByRole('link', { name: 'Overview', exact: true }).click()
+    await expect(rows).toHaveCount(0)
+    await expect(page.locator('.quota-panel .quota-empty')).toContainText('No subscription quota items selected.')
+    await expect(page.locator('.quota-panel .quota-heading a')).toContainText('Manage quota')
+    await page.screenshot({ path: testInfo.outputPath('overview-quota-empty.png') })
+
+    await page.locator('.quota-panel .quota-heading a').click()
+    await page.getByRole('button', { name: 'Use Auto', exact: true }).click()
+    await page.getByRole('link', { name: 'Overview', exact: true }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Codex')
+  })
+})

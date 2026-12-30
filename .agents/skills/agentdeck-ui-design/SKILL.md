@@ -34,9 +34,9 @@ description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆�
 | 次级/默认按钮 | 原生 `button` 或 `.toolbar-button` | 1px `--line-strong` 边框，30px 最小高 |
 | 低强调/图标按钮 | `.ghost` | 透明底边框，悬停显 `--hover` |
 | 危险操作按钮 | `button.destructive` | `--danger` 文字与确认提示 |
-| 独立玻璃控件 | `.control` | 给新增的独立按钮或 `<summary>` 启用玻璃胶囊样式 |
-| 互斥切换 | `.segmented`（双项加 `.pair`） | 使用 `aria-pressed="true"` |
-| 搜索框 | [SearchField](../../../src/shared/SearchField.vue)（`.search-field`） | 统一图标、清空按钮、`aria-label`、焦点和玻璃圆角 |
+| 独立玻璃控件 | `.control` | 给新增的独立按钮或 `<summary>` 启用玻璃圆角（`--r-md`）与轻投影 |
+| 互斥切换 | `.segmented`（双项加 `.pair`） | 使用 `aria-pressed="true"`，玻璃模式使用 `--r-pill` |
+| 搜索框 | [SearchField](../../../src/shared/SearchField.vue)（`.search-field`） | 统一图标、清空按钮、`aria-label`、焦点和玻璃圆角（`--r-md`） |
 
 ## 页面约定
 

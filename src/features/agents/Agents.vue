@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, Folder, FolderOpen, Plus } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { dismissMenu } from '../../shared/menu'
 import Inventory from '../resources/Inventory.vue'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
@@ -261,7 +262,11 @@ if (native) {
     <template v-else>
       <form v-if="showEnroll" class="enroll" @submit.prevent="register">
         <label v-if="page === 'clients'">{{ ui.t.clients }}
-          <select v-model="client"><option v-for="kind in clientKinds" :key="kind">{{ kind }}</option></select>
+          <DeckSelect
+            v-model="client"
+            :label="ui.t.clients"
+            :options="clientKinds.map(kind => ({ value: kind, label: kind }))"
+          />
         </label>
         <label>{{ ui.t.desktop.root }} <input v-model="root" required></label>
         <ChooseDirectory :disabled="busy" @selected="root = $event"/>
@@ -367,7 +372,7 @@ if (native) {
 }
 .enroll label { display: grid; gap: 4px; color: var(--quiet); font-size: var(--small) }
 .enroll label:last-of-type { flex: 1; min-width: 180px }
-.enroll :is(button, select, input) { height: 32px; min-height: 32px }
+.enroll :is(button, :deep(.deck-select-trigger), input) { height: 32px; min-height: 32px }
 .directory-columns, .entity {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 44%);

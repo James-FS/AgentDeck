@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, X } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { commands, type InstructionTemplateSummary, type TemplateApplication, type TemplateComposition, type TemplateVersion } from '../../generated/bindings'
 
 const { existing } = defineProps<{ existing: TemplateVersion[] }>()
@@ -47,10 +48,17 @@ onMounted(async () => {
 <template>
   <div class="template-compose">
     <div class="heading-line">
-      <select v-model="selected" :aria-label="t.choose" :disabled="busy">
-        <option value="">{{ t.choose }}</option>
-        <option v-for="item in available.filter(item => !ids.includes(item.id))" :key="item.id" :value="item.id">{{ item.title }}</option>
-      </select>
+      <DeckSelect
+        v-model="selected"
+        :label="t.choose"
+        :disabled="busy"
+        :options="[
+          { value: '', label: t.choose },
+          ...available
+            .filter(item => !ids.includes(item.id))
+            .map(item => ({ value: item.id, label: item.title, title: item.title })),
+        ]"
+      />
       <button type="button" :disabled="busy || !selected || ids.length === 16" @click="ids = [...ids, selected]; selected = ''">{{ ui.t.layout.add }}</button>
     </div>
     <ol>
@@ -73,7 +81,8 @@ onMounted(async () => {
 
 <style scoped>
 .template-compose { padding-block: 12px; border-block: 1px solid var(--line); display: grid; grid-template-columns: minmax(0,1fr); gap: var(--s-2); justify-items: start; min-width: 0; color: var(--ink); font-size: var(--meta) }
-.heading-line, select { max-width: 100% }
+.heading-line { max-width: 100% }
+.heading-line :deep(.deck-select-trigger) { width: auto; flex: 1 1 200px; max-width: 100% }
 ol { display: grid; gap: var(--s-1); margin: 0; width: 100% }
 li { display: flex; align-items: center; gap: var(--s-1) }
 li span { flex: 1; min-width: 0; overflow-wrap: anywhere }

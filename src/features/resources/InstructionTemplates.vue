@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import {
   commands, type InstructionTemplateDraft, type InstructionTemplateSummary, type TemplateVersion,
 } from '../../generated/bindings'
@@ -76,9 +77,11 @@ onMounted(() => request(list))
       </div>
       <form v-if="draft" @submit.prevent="save(draft)">
         <label>{{ t.name }}<input v-model.trim="draft.title" maxlength="64" required></label>
-        <label>{{ ui.t.documents.category }}<select v-model="draft.category">
-          <option v-for="category in categories" :key="category" :value="category">{{ t.categories[category] }}</option>
-        </select></label>
+        <label>{{ ui.t.documents.category }}<DeckSelect
+          v-model="draft.category"
+          :label="ui.t.documents.category"
+          :options="categories.map(category => ({ value: category, label: t.categories[category] }))"
+        /></label>
         <label>{{ ui.t.documentEdit.source }}<textarea v-model="draft.body" rows="14" spellcheck="false" required/></label>
         <button class="primary save" :disabled="busy || !draft.body.trim() || !draft.title">{{ t.save }}</button>
       </form>
@@ -95,7 +98,7 @@ onMounted(() => request(list))
 .template-list li strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .template-grid form { grid-template-columns: minmax(0, 1fr) minmax(120px, 32%); align-content: start }
 .template-grid label:last-of-type { grid-column: 1 / -1 }
-.template-grid label input, .template-grid label select { height: 32px; font-size: var(--meta) }
+.template-grid label input, .template-grid label :deep(.deck-select-trigger) { height: 32px; font-size: var(--meta) }
 .template-grid form, label { display: grid; gap: var(--s-2); min-width: 0 }
 label { color: var(--quiet); font-size: var(--small) }
 textarea { width: 100%; padding: var(--s-2); resize: vertical; color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r-sm); font: var(--meta)/1.5 Consolas, monospace }

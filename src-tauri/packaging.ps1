@@ -1,5 +1,7 @@
 param(
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$SnapshotInputs,
+    [switch]$PassThru
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,6 +100,17 @@ $frontendBefore | Sort-Object | Set-Content (Join-Path $run 'frontend-inputs.sha
 $backendBefore | Sort-Object | Set-Content (Join-Path $run 'backend-inputs.sha256')
 $packagingBefore | Sort-Object | Set-Content (Join-Path $run 'packaging-inputs.sha256')
 
+if ($SnapshotInputs) {
+    $frontendSnapshot = Join-Path $run 'frontend'
+    New-Item -ItemType Directory $frontendSnapshot | Out-Null
+    foreach ($entry in $frontendInputs) {
+        Copy-Item -LiteralPath (Join-Path $frontendRoot $entry) -Destination $frontendSnapshot -Recurse
+    }
+    Assert-SameManifest $frontendBefore @(Get-InputManifest $frontendSnapshot $frontendInputs) 'Frontend snapshot'
+    $frontendRoot = $frontendSnapshot
+    Invoke-Checked 'npm.cmd' @('--prefix', $frontendRoot, 'ci')
+}
+
 Push-Location $frontendRoot
 try {
     Invoke-Checked '.\node_modules\.bin\vite.cmd' @('build', '--configLoader', 'runner', '--outDir', $frontend)
@@ -134,10 +147,16 @@ try {
 
 Assert-Packages $run $release
 Assert-SameManifest $frontendBefore @(Get-InputManifest $frontendRoot $frontendInputs) 'Frontend inputs'
-Assert-SameManifest $backendBefore @(Get-InputManifest $PSScriptRoot $backendInputs) 'Backend inputs'
-Assert-SameManifest $packagingBefore @(Get-InputManifest $PSScriptRoot $packagingInputs) 'Packaging inputs'
+if (!$SnapshotInputs) {
+    Assert-SameManifest $backendBefore @(Get-InputManifest $PSScriptRoot $backendInputs) 'Backend inputs'
+    Assert-SameManifest $packagingBefore @(Get-InputManifest $PSScriptRoot $packagingInputs) 'Packaging inputs'
+}
 Assert-NoSourceTarget $PSScriptRoot
 
 Get-Item -LiteralPath @($release, (Join-Path $run 'AgentDeck-Setup.exe'), (Join-Path $run 'AgentDeck-Portable.zip')) |
     ForEach-Object { [PSCustomObject]@{ File = $_.FullName; Bytes = $_.Length; SHA256 = (Get-FileHash -LiteralPath $_.FullName).Hash } } |
     Export-Csv -LiteralPath (Join-Path $run 'artifacts.csv') -NoTypeInformation
+
+if ($PassThru) {
+    Get-Item -LiteralPath $release
+}

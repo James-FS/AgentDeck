@@ -49,6 +49,7 @@
   --r-sm: 8px;
   --r-md: 10px;
   --r-lg: 12px;
+  --r-pill: 999px;
 
   /* Typography scale */
   --small: 12px;
@@ -567,6 +568,161 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 }
 .search-field .clear-search:hover { color: var(--ink); background: var(--hover) }
 
+/* Shared Reka UI select (used by src/shared/DeckSelect.vue) */
+.deck-select-trigger,
+:where(article, .split) button.deck-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--meta);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+.deck-select-trigger:not(:disabled):hover,
+:where(article, .split) button.deck-select-trigger:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+.deck-select-trigger[data-state=open],
+.deck-select-trigger:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--active);
+  outline-offset: -1px;
+}
+.deck-select-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.deck-select-trigger[data-placeholder] {
+  color: var(--quiet);
+}
+.deck-select-trigger:disabled {
+  opacity: .56;
+  cursor: not-allowed;
+}
+.deck-select-value {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-select-chevron {
+  flex: none;
+  color: var(--quiet);
+  transition: transform .12s ease-out;
+}
+.deck-select-trigger[data-state=open] .deck-select-chevron {
+  transform: rotate(180deg);
+}
+.deck-select-content {
+  z-index: 60;
+  min-width: var(--reka-select-trigger-width, 140px);
+  max-width: min(380px, calc(100vw - 16px));
+  max-height: min(320px, var(--reka-select-content-available-height, 320px));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--meta);
+}
+.deck-select-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.deck-select-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px 4px 26px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: var(--meta);
+  line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+.deck-select-item[data-highlighted] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.deck-select-item[data-state=checked] {
+  font-weight: 600;
+  color: var(--accent);
+}
+.deck-select-item[data-state=checked][data-highlighted] {
+  background: var(--active);
+}
+.deck-select-item[data-disabled] {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.deck-select-item-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-select-check {
+  position: absolute;
+  left: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+.deck-select-label {
+  padding: 4px 8px 2px;
+  font-size: var(--small);
+  font-weight: 500;
+  color: var(--quiet);
+}
+.deck-select-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+.deck-select-empty {
+  padding: 8px 10px;
+  font-size: var(--small);
+  color: var(--quiet);
+  text-align: center;
+}
+.deck-select-scroll {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  color: var(--quiet);
+  background: var(--elevated);
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-select-chevron { transition: none }
+}
+
 /* Filters panel */
 .filters {
   display: grid;
@@ -592,7 +748,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 .filters label.flex-1 { width: auto }
 .filters input { min-width: 0; width: 100%; outline: none; font-size: var(--meta); color: var(--ink); background: transparent }
 .filters select {
-  min-height: 28px;
+  min-height: 30px;
   padding: 2px 6px;
   border-radius: var(--r-sm);
   background: var(--surface);
@@ -601,7 +757,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   text-overflow: ellipsis;
 }
 .filters > summary, .filters > details > summary { font-size: var(--small); padding-block: 2px }
-.filters :is(button, select) { font-size: var(--small) }
+.filters :is(button, select, .deck-select-trigger) { font-size: var(--small) }
 .split .filters button[aria-pressed=true] {
   color: var(--accent);
   border-color: var(--active-line);
@@ -767,19 +923,56 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
     [data-material=glass] :is(main > header, .split > section > header) { box-shadow: inset 0 1px var(--rim) }
     [data-material=glass] .shell dialog { box-shadow: inset 0 1px var(--rim), var(--shadow-dialog) }
     [data-material=glass] #collection-details { box-shadow: inset 0 1px var(--rim), var(--shadow-popover) }
-    [data-material=glass] :is(.shell .desktop-search, .search-field) {
-      border-radius: 24px;
+    [data-material=glass] :is(.shell .desktop-search, .search-field, .filters select, .deck-select-trigger, .mode-toggle) {
+      border-radius: var(--r-md);
       background: var(--frost);
       box-shadow: inset 0 1px var(--rim);
     }
+    [data-material=glass] .deck-select-content {
+      background: var(--frost);
+      backdrop-filter: blur(18px);
+      box-shadow: inset 0 1px var(--rim), var(--shadow-popover);
+    }
+    [data-material=glass] .deck-select-scroll {
+      background: light-dark(rgb(255 255 255 / 88%), rgb(34 34 38 / 90%));
+    }
+    [data-material=glass] .mode-toggle {
+      border-color: var(--line-strong);
+    }
+    [data-material=glass] .mode-toggle:hover:not(:disabled):not([aria-pressed=true]) {
+      border-color: var(--quiet);
+      color: var(--ink);
+    }
     [data-material=glass] :is(nav a.router-link-active, .settings-nav button[aria-current]) {
       background: linear-gradient(178deg, light-dark(#d7d7df, #38383f), light-dark(#e8e8f0, #505059) 54%, light-dark(#fdfdfe, #38383e));
-      border-radius: 32px;
+      border-radius: var(--r-pill);
       box-shadow: inset 0 -2px 3px light-dark(#fff, #fff2), inset 0 2px 3px light-dark(#5555682e, #fff3),
         0 0 1px 1px var(--rim), 0 5px 7px -3px light-dark(#25253238, #0009);
     }
     :root[data-material=glass] :is(.segmented, .segmented button, [role=radiogroup], [role=radio], .periods > button, .calendar-toggle) {
-      border-radius: 24px;
+      border-radius: var(--r-pill);
+    }
+    [data-material=glass] .segmented {
+      position: relative;
+      isolation: isolate;
+      background: light-dark(rgb(230 232 238 / 82%), rgb(44 44 50 / 85%));
+      box-shadow: inset 0 1px 2px light-dark(#14142218, #0006), inset 0 0 0 1px light-dark(#d4d7e2b3, #ffffff14);
+      touch-action: pan-y;
+    }
+    [data-material=glass] .segmented button {
+      position: relative;
+      z-index: 1;
+    }
+    [data-material=glass] .segmented button[aria-pressed=true],
+    [data-material=glass] .segmented button[aria-pressed=true]:hover {
+      background: linear-gradient(176deg, light-dark(rgb(255 255 255 / 96%), rgb(98 98 108 / 88%)), light-dark(rgb(240 242 248 / 92%), rgb(68 68 76 / 90%)));
+      box-shadow:
+        inset 0 1px 0 light-dark(#fff, #ffffff60),
+        inset 0 -1px 1px light-dark(#b9becb5e, #0005),
+        inset 1px 0 0 light-dark(#e8f4ffb8, #8be0ff28),
+        inset -1px 0 0 light-dark(#fff2e3b8, #ffd2a828),
+        0 1px 2px light-dark(#14142022, #0006),
+        0 3px 8px -2px light-dark(#14142028, #0009);
     }
     [data-material=glass] .segmented.pair {
       position: relative;
@@ -790,23 +983,69 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
       position: absolute;
       inset: 2px auto 2px 2px;
       width: calc(50% - 3px);
-      border-radius: 24px;
-      z-index: -1;
-      background: var(--thumb);
-      box-shadow: var(--thumb-shadow);
+      border-radius: var(--r-pill);
+      z-index: 0;
+      background: linear-gradient(176deg, light-dark(rgb(255 255 255 / 96%), rgb(98 98 108 / 88%)), light-dark(rgb(240 242 248 / 92%), rgb(68 68 76 / 90%)));
+      box-shadow:
+        inset 0 1px 0 light-dark(#fff, #ffffff60),
+        inset 0 -1px 1px light-dark(#b9becb5e, #0005),
+        inset 1px 0 0 light-dark(#e8f4ffb8, #8be0ff28),
+        inset -1px 0 0 light-dark(#fff2e3b8, #ffd2a828),
+        0 1px 2px light-dark(#14142022, #0006),
+        0 3px 8px -2px light-dark(#14142028, #0009);
     }
     [data-material=glass] .pair:has(> :last-child[aria-pressed=true])::before { transform: translateX(calc(100% + 2px)) }
     [data-material=glass] .segmented.pair button[aria-pressed=true] { background: transparent; box-shadow: none }
+    [data-material=glass] .segmented[data-lens] { user-select: none }
+    [data-material=glass] .segmented[data-lens] button[aria-pressed=true] { background: transparent; box-shadow: none }
+    [data-material=glass] .segmented[data-lens] button[data-lens-hover="true"] { color: var(--ink); font-weight: 600 }
+    [data-material=glass] .segmented[data-lens=dragging] button[aria-pressed=true]:not([data-lens-hover="true"]) { color: var(--quiet); font-weight: 500 }
+    [data-material=glass] .segmented.pair[data-lens]::before { opacity: 0 }
+    [data-material=glass] .glass-lens {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      z-index: 2;
+      width: var(--lens-w, 48px);
+      height: calc(100% + 4px);
+      border-radius: var(--r-pill);
+      pointer-events: none;
+      transform: translate3d(var(--lens-x, 0px), -50%, 0) scaleX(var(--lens-sx, 1));
+      transform-origin: center;
+      background:
+        radial-gradient(120% 90% at 50% 8%, light-dark(rgb(255 255 255 / 42%), rgb(255 255 255 / 22%)) 0%, transparent 56%),
+        linear-gradient(90deg, light-dark(rgb(130 218 255 / 18%), rgb(100 205 255 / 16%)), light-dark(rgb(255 255 255 / 10%), rgb(255 255 255 / 6%)) 22%, light-dark(rgb(255 255 255 / 10%), rgb(255 255 255 / 6%)) 78%, light-dark(rgb(255 186 125 / 20%), rgb(255 170 110 / 16%)));
+      backdrop-filter: url(#deck-glass-lens) saturate(1.18);
+      box-shadow:
+        inset 0 1.5px 1px light-dark(rgb(255 255 255 / 92%), rgb(255 255 255 / 55%)),
+        inset 0 -2px 3px light-dark(rgb(255 255 255 / 72%), rgb(255 255 255 / 22%)),
+        inset 2px 0 2px light-dark(rgb(120 210 255 / 55%), rgb(120 210 255 / 38%)),
+        inset -2px 0 2px light-dark(rgb(255 175 110 / 55%), rgb(255 175 110 / 38%)),
+        0 0 0 0.75px light-dark(rgb(180 186 200 / 55%), rgb(255 255 255 / 22%)),
+        0 10px 24px -6px light-dark(rgb(18 22 36 / 28%), rgb(0 0 0 / 62%)),
+        0 2px 6px light-dark(rgb(18 22 36 / 14%), rgb(0 0 0 / 38%));
+    }
+    [data-material=glass] .segmented[data-lens=settling] .glass-lens {
+      opacity: 0;
+      height: calc(100% - 4px);
+      transform: translate3d(var(--lens-x, 0px), -50%, 0) scaleX(1);
+    }
     @media (prefers-reduced-motion: no-preference) {
       [data-material=glass] .segmented.pair::before { transition: transform .18s ease-out }
+      [data-material=glass] .segmented[data-lens=active] .glass-lens {
+        transition: height .14s cubic-bezier(.22, 1.35, .36, 1), opacity .12s ease-out;
+      }
+      [data-material=glass] .segmented[data-lens=settling] .glass-lens {
+        transition: transform .2s cubic-bezier(.22, 1.2, .36, 1), width .2s cubic-bezier(.22, 1.2, .36, 1), height .2s ease-out, opacity .2s ease-out;
+      }
     }
 
     /* Only discrete controls get a raised surface. Rows, plots and title-bar system buttons stay flat. */
     :root[data-material=glass] :is(.control, .toolbar-button:not(.ghost), button.primary, .resource-tools > button,
-      .pref-group button, .maintenance > summary, .add-skill > summary, .filter-toggle, .mode-toggle, .shell dialog .close-btn,
+      .pref-group button, .maintenance > summary, .add-skill > summary, .filter-toggle, .shell dialog .close-btn,
       .popover .top button, .pop-actions button, .settings-page .setting > button:not([role]), .collection-control button,
       .quota .controls > button:not(.ghost), .maintenance-actions > button, .library-actions > button:not(.ghost)) {
-      border-radius: 32px;
+      border-radius: var(--r-md);
       border-color: light-dark(#d0d0d799, #ffffff14);
       background: var(--lens);
       box-shadow: var(--glint), var(--lift);
@@ -835,6 +1074,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 }
 @media (forced-colors: active) {
   .deck-mark { background: ButtonText; forced-color-adjust: none }
+  .deck-select-item[data-highlighted] { outline: 1px solid Highlight; outline-offset: -1px }
   :is(nav a.router-link-active, [aria-current=true], [aria-selected=true], [aria-pressed=true], [aria-checked=true]) {
     outline: 1px solid Highlight;
     outline-offset: -2px;

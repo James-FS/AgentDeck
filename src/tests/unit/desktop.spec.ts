@@ -94,11 +94,13 @@ it('shows unknown quota and absent usage honestly, then routes a system attentio
     if (command === 'get_desktop_state') return state
     if (command === 'get_overview_summary') return summary
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   }, { shouldMockEvents: true })
   const { view, router, click } = await open()
-  expect(view.text()).toContain('No quota snapshot is available.')
+  expect(view.text()).toContain('No subscription quotas to display yet.')
+  expect(view.text()).toContain('Manage quota')
   expect(view.text()).toContain('No records')
   expect(view.find('article b').exists()).toBe(false)
   expect(view.text()).toContain('Resources with issues · 0')
@@ -180,6 +182,7 @@ it('syncs tray language, honors unsupported startup and updates pause and startu
     if (command === 'get_desktop_state') return current
     if (command === 'set_tray_language') return null
     if (command === 'set_collection_paused') return (current = { ...current, collection_paused: args.paused })
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'set_autostart') return (current = { ...current, autostart_enabled: args.enabled })
     throw Error(command)
@@ -207,6 +210,7 @@ it('restores the autostart checkbox when writing startup settings fails', async 
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return current
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'set_autostart') throw 'StartupWrite'
     throw Error(command)
@@ -227,6 +231,7 @@ it('shows a startup tray language error on the overview and clears it on the nex
   const calls = vi.fn((command, args) => {
     if (command === 'get_desktop_state') return state
     if (command === 'get_overview_summary') return summary
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'set_tray_language') {
       if (args.language === 'en') throw 'TrayMenu'
@@ -261,7 +266,8 @@ it('renders the same summary in popover and closes through the popover capabilit
   mockIPC(calls, { shouldMockEvents: true })
   const { view, click } = await open()
   expect(view.find('nav').exists()).toBe(false)
-  expect(view.text()).toContain('No quota snapshot is available.')
+  expect(view.text()).toContain('No subscription quotas to display yet.')
+  expect(view.text()).toContain('Manage quota')
   expect(view.text()).toContain('No records')
   expect(nativeWindow.onCloseRequested).not.toHaveBeenCalled()
   await click('Open main window')
@@ -282,6 +288,7 @@ it('requires an explicit grant and keeps overlay visibility separate from enabli
     if (cmd === 'get_desktop_state') return {...state, extensions:[{...ext}]}
     if (cmd === 'get_overview_summary') return summary
     if (cmd === 'set_tray_language') return null
+    if (cmd === 'get_overview_quotas') return []
     if (cmd === 'list_agents' || cmd === 'global_search') return []
     if (cmd === 'manage_extension') {
       const { id,action } = args as { id:string,action:string }
@@ -326,6 +333,7 @@ it('uses Ctrl+K and keyboard results to resolve managed targets through the libr
     if (command === 'get_desktop_state') return state
     if (command === 'get_overview_summary') return summary
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'global_search') return [{ ...hit, id:'missing', title:'Missing', target_id:'gone' }, hit]
     if (command === 'list_library') return { items:[{ id:'template' }], distributions:[{id:'link',library_item_id:'template'}] }
@@ -356,6 +364,7 @@ it('routes caption actions to the main window and keeps status issues visible', 
     if (command === 'get_desktop_state') return {...state,collection_paused:true,watcher_error:null}
     if (command === 'get_overview_summary') return summary
     if (command === 'set_tray_language') return
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   }, {shouldMockEvents:true})
@@ -392,6 +401,7 @@ it('routes data events by scope and keeps the main window and draft when close i
     if (command === 'get_overview_summary') return summary
     if (command === 'get_overview_quotas') return summary.quotas
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   })
@@ -487,6 +497,7 @@ it('requires update verification before confirmation and sends the verified revi
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'check_app_update') return { Available: { current:'0.1.0', version:'0.2.0' } }
     if (command === 'preview_app_update') return { version:'0.2.0', sha256:'fixture-digest', bytes:101, revision:'verified-r1', fixture:null }
@@ -517,6 +528,7 @@ it('shows offline, current, update source failures and signature rejection', asy
   mockIPC(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'check_app_update') {
       if (failure) throw failure
@@ -552,6 +564,7 @@ it('shows the isolated replacement target before confirmation and identifies the
   mockIPC((command, args) => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'check_app_update') return { Available: { current:'0.1.0', version:'0.2.0' } }
     if (command === 'preview_app_update') return {
@@ -591,6 +604,7 @@ it('separates exported files from informational counts and saves the JSON return
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'export_data_package') return {json,content,settings:{theme:'system',language:'en'},preference_count:5,summary:{library_items:42,sessions:91}}
     throw Error(command)
@@ -627,6 +641,7 @@ it('re-previews stale imports and applies settings only after confirmation of th
   const calls = vi.fn((command, args) => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'preview_data_import') return {
       revision:'r'+ ++previews, settings, settings_changed:true, added:1, overwritten:2, unchanged:3, unmatched:4,
@@ -672,6 +687,7 @@ it('shows actionable managed library errors in data package export and import', 
   mockIPC(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'export_data_package' || command === 'preview_data_import') throw 'LibraryIo'
     throw Error(command)
@@ -695,12 +711,13 @@ it('collapses navigation and shows a single quota placeholder without leaking in
       ...summary, quotas:['codex','claude-code'].map(id => ({...summary.quotas[0],instance_id:id + ':/private-folder'})),
     }
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   }, {shouldMockEvents:true})
   const {view} = await open()
   expect(view.text()).not.toContain('private-folder')
-  expect(view.text().split('No quota snapshot is available.')).toHaveLength(2)
+  expect(view.text().split('No subscription quotas to display yet.')).toHaveLength(2)
   await view.get('.rail-toggle').trigger('click')
   expect(view.get('.shell').classes()).toContain('compact')
   expect(localStorage.getItem('ui.rail')).toBe('compact')
@@ -713,6 +730,7 @@ it('rejects malformed UTF-8 before sending a data package to IPC', async () => {
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   })
@@ -731,6 +749,7 @@ it('distinguishes a pending installer from a completed replacement', async () =>
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'check_app_update') return { Available: { current:'0.1.0', version:'0.2.0' } }
     if (command === 'preview_app_update') return { version:'0.2.0', sha256:'hash', bytes:101, revision:'r2', fixture:null, installer:true }
@@ -752,6 +771,7 @@ it('exports preferences without accessing library content only when selected', a
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     if (command === 'export_preferences_package') return { json:'{}', content:[], settings:{theme:'system',language:'en'}, preference_count:2,summary:{library_items:3,sessions:9} }
     throw Error(command)
@@ -774,6 +794,7 @@ it('puts measured quota first, keeps exact UTC detail and never draws an unknown
     if (command === 'get_overview_summary') return { ...summary, quotas:[...summary.quotas,
       { instance_id:'codex:/demo/.codex', account_id:null, status:'Expired', state:{ status:'Expired', snapshot, authorized:false } }] }
     if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas') return []
     if (command === 'list_agents') return []
     throw Error(command)
   }, { shouldMockEvents:true })

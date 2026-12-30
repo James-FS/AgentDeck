@@ -7,6 +7,7 @@ import { operationError } from '../../app/translations'
 import { commands, type Error_Serialize, type JournalEntry, type Preview_Serialize } from '../../generated/bindings'
 import { Clock3, FileClock, FileDiff, History, RefreshCw } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 
@@ -155,10 +156,14 @@ if (desktop) {
       </header>
       <fieldset class="filters" :disabled="restoring">
         <SearchField v-model="target" :label="ui.t.historyTarget"/>
-        <select v-model="availability" :aria-label="ui.t.desktop.availability">
-          <option value="">{{ ui.t.layout.allBackups }}</option>
-          <option v-for="value in availabilityOptions" :key="value" :value="value">{{ ui.t.backupStates[value] }}</option>
-        </select>
+        <DeckSelect
+          v-model="availability"
+          :label="ui.t.desktop.availability"
+          :options="[
+            { value: '', label: ui.t.layout.allBackups },
+            ...availabilityOptions.map(value => ({ value, label: ui.t.backupStates[value] })),
+          ]"
+        />
       </fieldset>
       <p v-if="loading" class="p-4" role="status">{{ ui.t.historyLoading }}</p>
       <p v-else-if="listError" class="p-4" role="alert">{{ operationError(ui.t, listError) }}</p>

@@ -7,6 +7,7 @@ import { ChevronUp, CircleAlert, LoaderCircle, Pause, Search, PanelLeft } from '
 import WindowActions from './WindowActions.vue'
 import { groups } from './navigation'
 import { localTime } from '../shared/display'
+import { installGlassLens } from '../shared/glassLens'
 import { commands, events, type Failure } from '../generated/bindings'
 import { savedText, usePreferences } from './preferences'
 import { useDesktop } from './desktop'
@@ -53,6 +54,7 @@ const activityLabel = computed(() => alerts.value[0] ?? watchWarning.value ?? ac
 const unlisteners: Array<() => void> = []
 let mounted = true
 let destroying = false
+let stopLens: (() => void) | undefined
 function subscribe(pending: Promise<() => void>) {
   return pending.then(stop => {
     if (mounted) unlisteners.push(stop)
@@ -105,6 +107,7 @@ if (current && !popover) {
 }
 
 onMounted(async () => {
+  stopLens = installGlassLens()
   if (!popover) window.addEventListener('keydown', shortcut)
   if (!current) return
   const listeners = [
@@ -120,8 +123,8 @@ onMounted(async () => {
   ]
   if (!popover) {
     listeners.push(subscribe(events.desktopAction.listen(({ payload }) => {
-      if (payload.route === 'analytics#quota') {
-        void router.push({ name:'analytics', hash:'#quota' }).then(() => document.getElementById('quota')?.scrollIntoView())
+      if (payload.route === 'analytics#quota' || payload.route === 'settings#quota') {
+        void router.push({ name:'settings', hash:'#quota' }).then(() => document.getElementById('quota')?.scrollIntoView())
       } else if (router.hasRoute(payload.route)) void router.push({ name: payload.route })
     })))
     listeners.push(subscribe(current.onCloseRequested(async event => {
@@ -157,6 +160,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   mounted = false
+  stopLens?.()
   window.removeEventListener('keydown', shortcut)
   unlisteners.forEach(stop => stop())
 })

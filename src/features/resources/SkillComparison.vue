@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { commands, type CompareError, type CompareSide, type Comparison, type Failure } from '../../generated/bindings'
 import { usePreferences } from '../../app/preferences'
+import DeckSelect from '../../shared/DeckSelect.vue'
 
 type Copy = { key: string; resourceId: string; path: string; label?: string }
 const props = defineProps<{
@@ -86,9 +87,11 @@ function showLineEndings(text: string) {
         <div>
           <label class="compare-side">
             {{ ui.t.compareLeft }}
-            <select v-model="leftKey" :aria-label="ui.t.compareLeft">
-              <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
-            </select>
+            <DeckSelect
+              v-model="leftKey"
+              :label="ui.t.compareLeft"
+              :options="copies.map(copy => ({ value: copy.key, label: copy.label ?? copy.path, title: copy.path }))"
+            />
           </label>
           <section v-if="left" :aria-label="ui.t.compareLeft">
             <p>{{ left.path }}</p>
@@ -98,9 +101,11 @@ function showLineEndings(text: string) {
         <div>
           <label class="compare-side">
             {{ ui.t.compareRight }}
-            <select v-model="rightKey" :aria-label="ui.t.compareRight">
-              <option v-for="copy in copies" :key="copy.key" :value="copy.key">{{ copy.label ?? copy.path }}</option>
-            </select>
+            <DeckSelect
+              v-model="rightKey"
+              :label="ui.t.compareRight"
+              :options="copies.map(copy => ({ value: copy.key, label: copy.label ?? copy.path, title: copy.path }))"
+            />
           </label>
           <section v-if="right" :aria-label="ui.t.compareRight">
             <p>{{ right.path }}</p>
@@ -151,7 +156,7 @@ h3 { margin-top: var(--s-3); font-size: var(--small); color: var(--quiet) }
 p { margin: 8px 0; font-size: var(--meta) }
 .compare-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(244px, 100%), 1fr)); gap: var(--s-4); margin: var(--s-4) 0 }
 .compare-side { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
-.compare-side select { min-width: 0; max-width: 100%; text-overflow: ellipsis }
+.compare-side :deep(.deck-select-trigger) { min-width: 0; max-width: 100% }
 .compare-pair section p, dd { font: var(--small)/1.55 Consolas, monospace; user-select: all }
 article > section { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line) }
 dl { margin-block: var(--s-3); grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) }

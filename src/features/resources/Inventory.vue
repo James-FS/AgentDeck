@@ -4,6 +4,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { ChevronRight, GitCompare, Pencil, RefreshCw, Star, Tag } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
+import DeckSelect from '../../shared/DeckSelect.vue'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import {
@@ -323,23 +324,37 @@ if (desktop) {
       <template v-else>
         <fieldset class="filters" :disabled="listLocked">
           <SearchField v-model="keyword" :label="ui.t.search"/>
-          <select v-if="page === 'plugins'" v-model="view" :aria-label="ui.t.inventoryPluginView">
-            <option value="Plugin">{{ ui.t.inventoryInstalled }}</option>
-            <option value="Catalog">{{ ui.t.inventoryCatalog }}</option>
-          </select>
+          <DeckSelect
+            v-if="page === 'plugins'"
+            v-model="view"
+            :label="ui.t.inventoryPluginView"
+            :options="[
+              { value: 'Plugin', label: ui.t.inventoryInstalled },
+              { value: 'Catalog', label: ui.t.inventoryCatalog },
+            ]"
+          />
           <div v-if="!workspace || page === 'mcp'" :class="{ 'filter-pair': !workspace && (page !== 'skills' || skillOrigin !== 'Project') }">
-            <select v-if="page !== 'skills' || skillOrigin !== 'Project'" v-model="origin" :aria-label="ui.t.source" :title="origin ? ui.t.inventoryOrigins[origin] : ui.t.inventoryOrdinary">
-              <option :value="null">{{ ui.t.inventoryOrdinary }}</option>
-              <option v-for="option in origins" :key="option" :value="option">{{ ui.t.inventoryOrigins[option] }}</option>
-            </select>
-            <select v-if="!workspace" v-model="scope" :aria-label="ui.t.inventoryScope">
-              <option value="">{{ ui.t.inventoryAllScopes }}</option>
-              <option value="User">{{ ui.t.inventoryUserScope }}</option>
-              <option value="Unknown">{{ ui.t.inventoryUnknownScope }}</option>
-              <option v-for="project in projects" :key="project.id" :value="project.id">
-                {{ project.name }} · {{ project.root }}
-              </option>
-            </select>
+            <DeckSelect
+              v-if="page !== 'skills' || skillOrigin !== 'Project'"
+              v-model="origin"
+              :label="ui.t.source"
+              :title="origin ? ui.t.inventoryOrigins[origin] : ui.t.inventoryOrdinary"
+              :options="[
+                { value: null, label: ui.t.inventoryOrdinary },
+                ...origins.map(option => ({ value: option, label: ui.t.inventoryOrigins[option] })),
+              ]"
+            />
+            <DeckSelect
+              v-if="!workspace"
+              v-model="scope"
+              :label="ui.t.inventoryScope"
+              :options="[
+                { value: '', label: ui.t.inventoryAllScopes },
+                { value: 'User', label: ui.t.inventoryUserScope },
+                { value: 'Unknown', label: ui.t.inventoryUnknownScope },
+                ...projects.map(project => ({ value: project.id, label: `${project.name} · ${project.root}`, title: `${project.name} · ${project.root}` })),
+              ]"
+            />
           </div>
           <div class="filter-bar">
             <template v-if="!catalogView">

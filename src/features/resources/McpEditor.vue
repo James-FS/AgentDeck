@@ -4,6 +4,7 @@ import { usePreferences } from '../../app/preferences'
 import { protectDraft } from '../../app/desktop'
 import { operationError } from '../../app/translations'
 import { commands, type Edit, type Error_Serialize, type Issue_Serialize, type Meta } from '../../generated/bindings'
+import DeckSelect from '../../shared/DeckSelect.vue'
 
 const props = defineProps<{ bindingId: string; target: string }>()
 const emit = defineEmits<{ close: []; saved: [id: string, bindingId: string] }>()
@@ -132,7 +133,14 @@ async function save(config: Meta, edit: Edit) {
       <fieldset :disabled="busy || !!pending" class="editor">
         <label>
           {{ ui.t.mcpEditMode }}
-          <select v-model="mode" :aria-label="ui.t.mcpEditMode"><option value="raw">{{ ui.t.mcpRaw }}</option><option value="field">{{ ui.t.mcpField }}</option></select>
+          <DeckSelect
+            v-model="mode"
+            :label="ui.t.mcpEditMode"
+            :options="[
+              { value: 'raw', label: ui.t.mcpRaw },
+              { value: 'field', label: ui.t.mcpField },
+            ]"
+          />
         </label>
         <template v-if="mode === 'raw'">
           <label class="source">{{ ui.t.mcpRawContents }} · {{ meta.format.toUpperCase() }}
@@ -143,9 +151,12 @@ async function save(config: Meta, edit: Edit) {
         <template v-else>
           <p>{{ ui.t.mcpExistingField }}</p>
           <label>{{ ui.t.mcpField }}
-            <select v-model="field" :aria-label="ui.t.mcpField" @change="value = ''">
-              <option v-for="key in fields" :key="key" :value="key">{{ ui.t.mcpFields[key] }}</option>
-            </select>
+            <DeckSelect
+              v-model="field"
+              :label="ui.t.mcpField"
+              :options="fields.map(key => ({ value: key, label: ui.t.mcpFields[key] }))"
+              @change="value = ''"
+            />
           </label>
           <label v-if="field === 'Enabled'"><input v-model="enabled" type="checkbox" @change="touchedEnabled = true"> {{ ui.t.mcpFields.Enabled }}</label>
           <label v-else class="editor">{{ ui.t.mcpValue }}
@@ -182,7 +193,7 @@ p, li { margin-block: 8px; font-size: var(--meta) }
 code { font: var(--small)/1.5 Consolas, monospace; user-select: all }
 .editor { display: flex; align-items: end; flex-wrap: wrap; gap: var(--s-3); margin-block: var(--s-4); padding-block: var(--s-4); border-block: 1px solid var(--line); min-width: 0 }
 .editor :is(.source, p) { flex-basis: 100% }
-.editor :is(label, select) { min-width: 0; max-width: 100% }
+.editor :is(label, select, .deck-select-trigger) { min-width: 0; max-width: 100% }
 .editor label:has(input[type=checkbox]) { display: flex; align-items: center; min-height: 30px }
 .editor label { display: grid; gap: 4px; font-size: var(--small); color: var(--quiet) }
 textarea { width: 100%; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: var(--meta)/1.5 Consolas, monospace }

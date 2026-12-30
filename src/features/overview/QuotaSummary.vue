@@ -3,8 +3,16 @@ import { computed } from 'vue'
 import type { QuotaSummary_Serialize } from '../../generated/bindings'
 import { instanceLabel } from '../../shared/display'
 import { usePreferences } from '../../app/preferences'
+import { quotaKey } from '../usage/quotaDisplay'
 
-const props = withDefaults(defineProps<{ quotas: QuotaSummary_Serialize[]; heading?: boolean; interactive?: boolean }>(), { heading: true })
+const props = withDefaults(defineProps<{
+  quotas: QuotaSummary_Serialize[]
+  heading?: boolean
+  interactive?: boolean
+  preserveOrder?: boolean
+  offlineKeys?: ReadonlySet<string>
+  emptyText?: string
+}>(), { heading: true, preserveOrder: false })
 const emit = defineEmits<{ details:[] }>()
 const ui = usePreferences()
 const t = computed(() => ui.t.usageUi)
@@ -12,8 +20,20 @@ const percent = computed(() => new Intl.NumberFormat(ui.locale, { style:'percent
 const date = computed(() => new Intl.DateTimeFormat(ui.locale, {
   month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
 }))
-const ordered = computed(() => [...props.quotas].sort((a, b) => Number(!!b.state.snapshot) - Number(!!a.state.snapshot)))
+const ordered = computed(() => props.preserveOrder
+  ? props.quotas
+  : [...props.quotas].sort((a, b) => Number(!!b.state.snapshot) - Number(!!a.state.snapshot)))
 const utcTime = (ms: number) => new Date(ms).toISOString()
+function entryKey(quota: QuotaSummary_Serialize) {
+  return quotaKey(quota.instance_id, quota.account_id)
+}
+function isOffline(quota: QuotaSummary_Serialize) {
+  return !!props.offlineKeys?.has(entryKey(quota))
+}
+function statusLabel(quota: QuotaSummary_Serialize) {
+  if (isOffline(quota)) return t.value.quotaOffline
+  return ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status
+}
 function period(ms: number) {
   const unit = ms % 86400000 === 0 ? 'day' : ms % 3600000 === 0 ? 'hour' : 'minute'
   const duration = { day:86400000, hour:3600000, minute:60000 }
@@ -26,14 +46,17 @@ function period(ms: number) {
     <h2>{{ t.quota }}</h2>
     <slot/>
   </div>
-  <p v-if="!quotas.length">{{ ui.t.desktop.noRecord }}</p>
-  <p v-else-if="quotas.every(q => !q.state.snapshot && q.status === 'Unavailable')">{{ t.quotaNoSnapshot }}</p>
+  <div v-if="!quotas.length" class="quota-empty">
+    <p>{{ emptyText ?? ui.t.desktop.noRecord }}</p>
+    <slot name="empty"/>
+  </div>
+  <p v-else-if="!preserveOrder && quotas.every(q => !q.state.snapshot && q.status === 'Unavailable')">{{ t.quotaNoSnapshot }}</p>
   <template v-else>
-    <section v-for="quota in ordered" :key="quota.instance_id + ':' + quota.account_id"
-      class="quota-row" :class="{ stale: quota.status === 'Expired' }">
+    <section v-for="quota in ordered" :key="entryKey(quota)"
+      class="quota-row" :class="{ stale: quota.status === 'Expired', offline: isOffline(quota) }">
       <component :is="interactive ? 'button' : 'div'" class="identity" @click="interactive && emit('details')">
         <strong :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
-        <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' }">{{ ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status }}</span>
+        <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' && !isOffline(quota) }">{{ statusLabel(quota) }}</span>
       </component>
       <template v-if="quota.state.snapshot">
         <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window"
@@ -47,13 +70,13 @@ function period(ms: number) {
             </time>
           </div>
           <div v-if="window.used_ratio !== null" class="meter" aria-hidden="true">
-            <i :style="{ width: window.used_ratio * 100 + '%' }"/>
+            <i :style="{ width: Math.min(100, Math.max(0, window.used_ratio * 100)) + '%' }"/>
           </div>
         </div>
         <details class="quota-times">
-          <summary>{{ quota.state.snapshot.source === 'Local' ? t.unverifiedSource : t.quotaSources.Official }}
-            · {{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaDetails }}</summary>
+          <summary>{{ quota.state.snapshot.source === 'Local' ? t.unverifiedSource + ' · ' : '' }}{{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaSourceDetails }}</summary>
           <div v-if="quota.state.snapshot.source === 'Local'">{{ t.localQuotaScope }}</div>
+          <div v-else>{{ t.quotaSources.Official }}</div>
           <div>{{ t.quotaSnapshot }} · {{ quota.state.snapshot.fetched_at_ms === null ? ui.t.desktop.unknown : utcTime(quota.state.snapshot.fetched_at_ms) }}</div>
           <div v-if="quota.state.snapshot.expires_at_ms !== null">{{ t.quotaExpires }} · {{ utcTime(quota.state.snapshot.expires_at_ms) }}</div>
           <template v-for="(window,index) in quota.state.snapshot.windows" :key="index">
@@ -61,6 +84,7 @@ function period(ms: number) {
           </template>
         </details>
       </template>
+      <p v-else class="quota-missing">{{ isOffline(quota) ? t.quotaOffline : t.quotaNoSnapshot }}</p>
     </section>
   </template>
 </template>
@@ -90,4 +114,7 @@ button.identity:hover strong { color:var(--accent); text-decoration:underline }
 @media (forced-colors: active) { .meter i { forced-color-adjust: none; background: Highlight } }
 .quota-times { margin-top:6px }
 .quota-times summary { padding:4px 0; font:inherit }
+.quota-empty { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding-block:6px; font-size:var(--small); color:var(--quiet) }
+.quota-empty p { margin:0 }
+.quota-missing { margin:4px 0 0; font-size:var(--small); color:var(--quiet) }
 </style>

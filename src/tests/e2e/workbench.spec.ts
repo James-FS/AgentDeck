@@ -57,6 +57,11 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             case 'show_monitor': return
             case 'configure_panel': return (args as unknown as {pinned:boolean|null}).pinned === true
             case 'open_main_window': document.body.dataset.opened = (args as unknown as {route:string}).route; return
+            case 'get_overview_quotas': return [{ instance_id: instance.id, status: 'Available', account_id: null, state: {
+              authorized: false, status: 'Available',
+              snapshot: { source: 'Local', fetched_at_ms: today.end_ms, expires_at_ms: null,
+                windows: [{ period_ms: 18000000, used_ratio: 0.4, reset_at_ms: null }] },
+            } }]
             case 'get_tray_summary':
             case 'get_overview_summary': return {
               trend, today, local_day: today.bucket, resources: { skills: 2, plugins: 1, mcp: 1, managed: 1, abnormal: 0 },
@@ -428,7 +433,8 @@ test('collapsed criteria stay removable and invalid dates remain editable', asyn
   await end.press('Escape')
   await expect(start).toBeVisible()
   await start.fill('2026-12-20T12:00')
-  await page.getByLabel('Agent',{exact:true}).selectOption('codex:sample')
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
+  await page.getByRole('option', { name: 'Codex', exact: true }).click()
   await page.getByLabel('Model',{exact:true}).fill('sample-model')
   await page.getByLabel('Model',{exact:true}).press('Escape')
   await expect(page.locator('.filter-toggle')).toBeFocused()
@@ -438,23 +444,22 @@ test('collapsed criteria stay removable and invalid dates remain editable', asyn
   const href = await page.locator('.period-sessions').getAttribute('href')
   expect(new URLSearchParams(href!.split('?')[1]).get('agent')).toBe('codex:sample')
   await page.locator('.clear-filters').click()
-  await expect(page.locator('.date-range')).toContainText('2026-12-20 12:00')
+  await expect(page.locator('.date-range')).toContainText('20:00')
+  await expect(page.locator('.date-range')).toHaveAttribute('title', /2026-12-20 12:00/)
   await page.locator('.date-range').click()
   await expect(start).toBeFocused()
 })
 
-test('short windows jump between trend and details and expose metric explanations by keyboard', async ({ page }) => {
+test('short windows keep details reachable, return to trend and expose metric explanations by keyboard', async ({ page }) => {
   await page.setViewportSize({ width:800, height:600 })
   await desktop(page,'en','dark')
   await page.goto('/#/analytics')
-  await page.getByRole('button',{name:'Jump to details'}).press('Enter')
-  await expect(page.locator('.inspector')).toBeFocused()
   const row = page.locator('table.metrics tbody tr').first()
+  await row.locator('a').focus()
   await expect(row.locator('th')).toBeInViewport({ratio:1})
   const rect = await row.evaluate(el => el.getBoundingClientRect())
   expect(rect.top).toBeGreaterThanOrEqual(await page.locator('main > header').evaluate(el => el.getBoundingClientRect().bottom))
   expect(rect.bottom).toBeLessThanOrEqual(await page.locator('main').evaluate(el => el.getBoundingClientRect().bottom))
-  await row.locator('a').focus()
   await expect(row.locator('a')).toBeInViewport({ratio:1})
   await expect(row.locator('th')).toBeInViewport({ratio:1})
   expect(await page.locator('main').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
@@ -513,6 +518,54 @@ test('long trends keep a ten-digit peak and the selected detail in view across p
   await expect(page.locator('.period-sessions')).toBeFocused()
   await expect(selected).toHaveAttribute('data-bucket', day!)
   await aligned()
+})
+
+test('distribution merges ranking and table, shows 3 complete rows at 1280×800, and restores expansion and sort on return', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await desktop(page, 'zh', 'light')
+  await page.addInitScript(() => {
+    const api = (window as Window & { __TAURI_INTERNALS__: { invoke: (command: string, args: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__
+    const orig = api.invoke
+    const base = {
+      models: [], instance_id: 'codex:sample', project_id: 'D:\\sample\\tools', account_id: null,
+      start_ms: 1798268400000, end_ms: 1798268410000, cache_write: null, reasoning: 120,
+      measured_tps: null, estimated_tps: null, unavailable: 5, avg_ttft_ms: null, avg_request_ms: null,
+      measured_samples: 0, estimated_samples: 0, ttft_samples: 0, duration_samples: 0,
+      turn_samples: 0, turn_ttft_samples: 0, avg_turn_ms: null, avg_turn_ttft_ms: null, turn_tps: null,
+      complete_tokens: 5,
+    }
+    const models = [
+      { ...base, bucket: 'gpt-5-codex-very-long-model-identifier-01', requests: 12, input_uncached: 4000, cache_read: 6000, output_total: 2500, cache_samples: 12, cache_input: 10000, cache_hits: 6000 },
+      { ...base, bucket: 'claude-sonnet-4', requests: 8, input_uncached: 2000, cache_read: 1000, output_total: 1200, cache_samples: 8, cache_input: 3000, cache_hits: 1000 },
+      { ...base, bucket: 'deepseek-r1', requests: 5, input_uncached: 800, cache_read: 400, output_total: 600, cache_samples: 5, cache_input: 1200, cache_hits: 400 },
+      { ...base, bucket: null, requests: 2, input_uncached: null, cache_read: 0, output_total: 300, cache_samples: 0, cache_input: null, cache_hits: null },
+    ]
+    api.invoke = async (command: string, args: Record<string, unknown>) => {
+      if (command === 'get_usage_summary' && (args.query as { dimension: string }).dimension === 'Model') return models
+      if (command === 'get_quota' || command === 'refresh_quota') throw Error('Unexpected quota call on analytics')
+      return orig(command, args)
+    }
+  })
+  await page.goto('/#/analytics')
+  await page.getByRole('button', { name: '分布', exact: true }).click()
+  await expect(page.locator('.ranking')).toHaveCount(0)
+  const rows = page.locator('table.comparison tbody tr.summary-row')
+  await expect(rows).toHaveCount(4)
+  const limit = await page.locator('main').evaluate(el => el.getBoundingClientRect().bottom)
+  expect(await rows.nth(2).evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(limit)
+  await expect(rows.nth(2)).toBeInViewport({ ratio: 1 })
+  // Expand first row, toggle sort to ascending, drill into sessions, then return
+  await rows.first().click()
+  await expect(page.locator('.detail-row')).toHaveCount(1)
+  await page.getByRole('button', { name: /切换排序 · 总 Token/ }).click()
+  await expect(rows.first()).toContainText('未知模型')
+  const openLink = rows.first().locator('a.row-action')
+  await openLink.click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  await page.locator('a.origin').click()
+  await expect(page.locator('table.comparison')).toBeVisible()
+  await expect(page.locator('.detail-row')).toHaveCount(1)
+  await expect(rows.first()).toContainText('未知模型')
 })
 
 test('session filters release space and switching metrics keeps the controls in view', async ({ page }) => {
@@ -736,7 +789,7 @@ test('the same tray panel pins, collapses and opens usage, monitor and quota det
   await expect(page.locator('.pop-kpi')).toContainText('2,720')
   await expect(page.locator('.pulse')).toContainText('425 ms')
   await expect(page.locator('.popover input')).toHaveCount(0)
-  for (const [element,route] of [['.pop-kpi','analytics'],['.pulse','monitor'],['.quota-link','analytics#quota'],['button.identity','analytics#quota']]) {
+  for (const [element,route] of [['.pop-kpi','analytics'],['.pulse','monitor'],['.quota-link','settings#quota'],['button.identity','settings#quota']]) {
     await page.locator(element).first().click()
     await expect(page.locator('body')).toHaveAttribute('data-opened',route)
   }

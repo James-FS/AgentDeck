@@ -7,12 +7,18 @@ import { commands, type DesktopError } from '../../generated/bindings'
 import { usePreferences } from '../../app/preferences'
 import { instanceLabel } from '../../shared/display'
 import { useMonitor } from '../usage/useMonitor'
+import { selectOverviewQuotas, useQuotaDisplay } from '../usage/quotaDisplay'
 import { summaryTokens, useSummary } from './useSummary'
 import QuotaSummary from './QuotaSummary.vue'
 
 const props = defineProps<{eventError:boolean}>()
 const ui = usePreferences()
+const quotaDisplay = useQuotaDisplay()
 const { summary, quotas, error, quotaError, loading, read } = useSummary(true)
+const visibleQuotaEntries = computed(() => selectOverviewQuotas(quotas.value, quotaDisplay))
+const visibleQuotas = computed(() => visibleQuotaEntries.value.map(entry => entry.quota))
+const offlineQuotaKeys = computed(() => new Set(visibleQuotaEntries.value.filter(entry => entry.offline).map(entry => entry.key)))
+const quotaEmptyText = computed(() => quotaDisplay.mode === 'custom' ? ui.t.usageUi.quotaEmptyCustom : ui.t.usageUi.quotaEmptyAuto)
 const { t, windowData, turn, format, fault, status, paused, metric, now } = useMonitor()
 metric.value = 'output'
 const pinned = ref(false)
@@ -28,7 +34,7 @@ const peak = computed(() => Math.max(1,...windowData.value.bars.map(v => v ?? 0)
 const today = computed(() => summary.value?.today ? summaryTokens(summary.value.today) : null)
 const compact = computed(() => new Intl.NumberFormat(ui.locale,{ notation:'compact',maximumFractionDigits:1 }))
 const quota = computed(() => {
-  const item = quotas.value.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.used_ratio !== null && w.period_ms))
+  const item = visibleQuotas.value.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.used_ratio !== null && w.period_ms))
   const interval = item?.state.snapshot?.windows.find(w => w.used_ratio !== null && w.period_ms)
   if (!item || !interval) return
   const period = interval.period_ms!
@@ -79,7 +85,7 @@ onUnmounted(() => {
   unlisten?.()
 })
 
-async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'analytics#quota'|'monitor') {
+async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'settings#quota'|'analytics#quota'|'monitor') {
   busy.value = true
   actionError.value = undefined
   try {
@@ -137,8 +143,8 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'analy
           <small v-else>{{ t.noTurn }}</small>
         </button>
         <div v-if="summary" class="pop-quota" tabindex="0" role="region" :aria-label="ui.t.usageUi.quota">
-          <QuotaSummary :quotas="quotas" interactive @details="run('analytics#quota')">
-            <button class="quota-link" @click="run('analytics#quota')">{{ ui.t.layout.quotaSourcesLink }} <ArrowUpRight :size="13"/></button>
+          <QuotaSummary :quotas="visibleQuotas" interactive preserve-order :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText" @details="run('settings#quota')">
+            <button class="quota-link" @click="run('settings#quota')">{{ ui.t.layout.quotaSourcesLink }} <ArrowUpRight :size="13"/></button>
           </QuotaSummary>
         </div>
       </div>
