@@ -1,51 +1,143 @@
-//! Offline staging harness for the native multi-WebView decision, not a product
-//! service. Built only for Windows Debug with the exn-native-proof feature.
-use super::{DesktopError, desktop};
-use serde::Deserialize;
+//! Offline opt-in Windows fixture. No product extension network or file API.
+use super::{DesktopError, Installed, Registry, desktop};
+use serde::{Deserialize, Serialize};
+use std::{io, sync::Mutex};
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,
     webview::{NewWindowResponse, PermissionResponse, WebviewBuilder},
 };
 
 const LABEL: &str = "extension-native-proof";
+const ID: &str = "fixtures.text";
+const BYTES: &[u8] = include_bytes!("../../../extensions/native-proof/sample.adext");
 
+#[derive(Default)]
+struct Grant {
+    digest: Option<String>,
+    generation: u64,
+}
+pub(super) struct ProofRecord {
+    digest: String,
+    grant: Mutex<Grant>,
+}
+impl ProofRecord {
+    pub(super) fn register(overlays: &[Installed]) -> io::Result<Self> {
+        let p: serde_json::Value = serde_json::from_slice(BYTES)?;
+        let m = &p["manifest"];
+        if m["id"] != ID
+            || m["apiVersion"] != "1.1"
+            || m["permissions"].as_object().is_none_or(|s| !s.is_empty())
+            || m["contributes"]["views"]["text"]["surface"] != "panel"
+            || m["contributes"]["views"]["text"]["entry"] != "index.html"
+            || m["main"] != "main.js"
+            || p["files"]["main.js"].as_str().is_none()
+            || p["files"]["index.html"].as_str().is_none()
+            || overlays.iter().any(|e| e.package.manifest.id == ID)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid or duplicate offline panel",
+            ));
+        }
+        Ok(Self {
+            digest: crate::resources::digest(BYTES),
+            grant: Mutex::default(),
+        })
+    }
+    fn accepts(&self, id: &str, g: &Grant, digest: &str) -> bool {
+        id == ID && self.digest == digest && g.digest.as_deref() == Some(digest)
+    }
+}
 #[derive(Deserialize)]
 pub(crate) enum FixtureAction {
-    Open,
+    Grant,
+    Revoke,
     Close,
+    Open,
     Exists,
+    ShowPopover,
+    ClosePopover,
 }
-
+#[derive(Serialize)]
+pub(crate) struct FixtureInfo {
+    id: &'static str,
+    digest: String,
+}
+fn root(app: &AppHandle, view: &Webview) -> Result<(), DesktopError> {
+    if !desktop::isolated() || view.label() != "main" || app.state::<Registry>().1.is_none() {
+        return Err(DesktopError::Unsupported);
+    }
+    Ok(())
+}
+#[tauri::command]
+pub(crate) fn exn_fixture_manifest(
+    app: AppHandle,
+    webview: Webview,
+) -> Result<FixtureInfo, DesktopError> {
+    root(&app, &webview)?;
+    let registry = app.state::<Registry>();
+    let proof = registry.1.as_ref().ok_or(DesktopError::Unsupported)?;
+    Ok(FixtureInfo {
+        id: ID,
+        digest: proof.digest.clone(),
+    })
+}
+/// No arguments, no application data, no side effects.
+#[tauri::command]
+pub(crate) fn exn_offline_canary() -> &'static str {
+    "exn-constant"
+}
 #[tauri::command]
 pub(crate) async fn exn_fixture(
     app: AppHandle,
     webview: Webview,
     action: FixtureAction,
 ) -> Result<bool, DesktopError> {
-    if !desktop::isolated() || webview.label() != "main" {
-        return Err(DesktopError::Unsupported);
-    }
+    root(&app, &webview)?;
     tauri::async_runtime::spawn_blocking(move || run(&app, action))
         .await
         .map_err(|_| DesktopError::Window)?
 }
-
 fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
+    let registry = app.state::<Registry>();
+    let r = registry.1.as_ref().ok_or(DesktopError::Unsupported)?;
+    let mut g = r.grant.lock().map_err(|_| DesktopError::Busy)?;
     let current = app.get_webview(LABEL);
     match action {
+        FixtureAction::Grant => {
+            g.digest = Some(r.digest.clone());
+            Ok(true)
+        }
+        FixtureAction::ShowPopover => {
+            desktop::proof_popover(app)?;
+            Ok(true)
+        }
+        FixtureAction::ClosePopover => {
+            if let Some(w) = app.get_webview_window("popover") {
+                w.destroy()?
+            }
+            Ok(false)
+        }
         FixtureAction::Exists => Ok(current.is_some()),
-        FixtureAction::Close => {
-            if let Some(view) = current {
-                view.close()?;
+        FixtureAction::Close | FixtureAction::Revoke => {
+            if matches!(action, FixtureAction::Revoke) {
+                g.digest = None
+            }
+            g.generation = g.generation.checked_add(1).ok_or(DesktopError::Window)?;
+            if let Some(v) = current {
+                v.close()?
             }
             Ok(false)
         }
         FixtureAction::Open => {
+            if !r.accepts(ID, &g, &r.digest) {
+                return Err(DesktopError::Unsupported);
+            }
             if current.is_some() {
                 return Ok(true);
             }
             let parent = app.get_window("main").ok_or(DesktopError::Window)?;
-            let expected = app
+            let mut target = app
                 .config()
                 .build
                 .dev_url
@@ -53,12 +145,16 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
                 .ok_or(DesktopError::Window)?
                 .join("exn-proof.html")
                 .map_err(|_| DesktopError::Window)?;
-            let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("exn-proof.html".into()))
+            if target.scheme() != "http" || target.host_str() != Some("localhost") {
+                return Err(DesktopError::Unsupported);
+            }
+            target.set_fragment(Some(&format!("{}.{}", r.digest, g.generation)));
+            let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(target.clone()))
                 .disable_drag_drop_handler()
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .on_download(|_, _| false)
-                .on_navigation(move |url| url == &expected || url.as_str() == "about:srcdoc");
+                .on_navigation(move |u| u == &target || u.as_str() == "about:srcdoc");
             parent.add_child(
                 builder,
                 LogicalPosition::new(200., 60.),
@@ -66,5 +162,25 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
             )?;
             Ok(true)
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn grant_is_specific_to_registered_identity_and_exact_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let duplicate = super::super::BUILTIN.replace("agentdeck.chestnut", ID);
+        let overlay = Installed::load(tmp.path(), duplicate.as_bytes()).unwrap();
+        assert!(ProofRecord::register(&[overlay]).is_err());
+        let r = ProofRecord::register(&[]).unwrap();
+        let g = Grant {
+            digest: Some(r.digest.clone()),
+            generation: 1,
+        };
+        assert!(r.accepts(ID, &g, &r.digest));
+        assert!(!r.accepts("agentdeck.chestnut", &g, &r.digest));
+        assert!(!r.accepts(ID, &g, &crate::resources::digest(b"changed fixture")));
+        assert!(!r.accepts(ID, &Grant::default(), &r.digest));
     }
 }

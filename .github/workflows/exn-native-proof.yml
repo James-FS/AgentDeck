@@ -38,6 +38,8 @@ jobs:
         working-directory: src-tauri
         run: |
           $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'work/exn-native-target'
+          cargo test --locked --features exn-native-proof grant_is_specific_to_registered_identity_and_exact_bytes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --features exn-native-proof
       - name: Exercise native WebView2 child, Worker cleanup and Chestnut coexistence
         run: node extensions/native-proof/test.mjs

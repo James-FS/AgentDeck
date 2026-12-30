@@ -114,7 +114,11 @@ struct Installed {
     changing: AtomicBool,
 }
 
-pub(crate) struct Registry(Vec<Installed>);
+pub(crate) struct Registry(
+    Vec<Installed>,
+    #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+    Option<panel_fixture::ProofRecord>,
+);
 
 fn valid_name(value: &str) -> bool {
     !value.is_empty()
@@ -263,7 +267,20 @@ impl Registry {
             }
             entries
         };
-        Ok(Self(entries))
+        Self::from_entries(entries)
+    }
+    fn from_entries(entries: Vec<Installed>) -> io::Result<Self> {
+        #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+        let proof = if desktop::isolated() {
+            Some(panel_fixture::ProofRecord::register(&entries)?)
+        } else {
+            None
+        };
+        Ok(Self(
+            entries,
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            proof,
+        ))
     }
     pub(crate) fn list(&self) -> Vec<ExtensionInfo> {
         self.0.iter().map(Installed::info).collect()
@@ -405,7 +422,9 @@ pub(crate) fn authorized(message: &tauri::ipc::InvokeMessage<tauri::Wry>) -> boo
 
 fn allowed(label: &str, command: &str) -> bool {
     // An embedded child never inherits the main document's application commands.
-    if label == "extension-native-proof" {
+    if label == "extension-native-proof"
+        || (!matches!(label, "main" | "popover") && !label.starts_with(PREFIX))
+    {
         return false;
     }
     if command == "manage_extension" {
@@ -462,13 +481,18 @@ mod tests {
         assert!(allowed("main", "manage_extension"));
         assert!(!allowed("popover", "manage_extension"));
         pkg.set_enabled(true).unwrap();
-        let registry = Registry(vec![load()]);
+        let registry = Registry::from_entries(vec![load()]).unwrap();
         assert!(registry.owner(&id).is_ok());
         assert!(registry.owner("main").is_err());
         let other = Installed::load(root.path(), format!("{BUILTIN} ").as_bytes()).unwrap();
         assert!(!other.enabled.load(Ordering::Acquire));
         pkg.set_enabled(false).unwrap();
-        assert!(Registry(vec![load()]).owner(&id).is_err());
+        assert!(
+            Registry::from_entries(vec![load()])
+                .unwrap()
+                .owner(&id)
+                .is_err()
+        );
     }
     #[test]
     fn invalid_extensions_cannot_register_unknown_powers_or_out_of_bounds_surfaces() {

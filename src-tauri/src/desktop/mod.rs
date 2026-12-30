@@ -445,19 +445,36 @@ fn tray_startup() {
     assert!(show_main(true, false));
     assert!(show_main(false, true));
 }
+#[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+pub(crate) fn proof_popover(app: &AppHandle) -> Result<(), DesktopError> {
+    if !isolated() {
+        return Err(DesktopError::Unsupported);
+    }
+    tray::panel(app, true)?;
+    Ok(())
+}
 pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let cycle = std::env::args().any(|v| v == "--cycle");
     let silent = std::env::args().any(|v| v == "--silent");
     let invoke = api.invoke_handler();
     #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
-    let fixture: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool =
-        tauri::generate_handler![crate::extensions::panel_fixture::exn_fixture];
+    let fixture: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        crate::extensions::panel_fixture::exn_fixture,
+        crate::extensions::panel_fixture::exn_offline_canary,
+        crate::extensions::panel_fixture::exn_fixture_manifest
+    ];
     let app = tauri::Builder::default()
         .manage(commands::DocumentSelectionState::default())
         .invoke_handler(move |call| {
             #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
-            if call.message.command() == "exn_fixture" {
-                if isolated() && call.message.webview_ref().label() == "main" {
+            if matches!(
+                call.message.command(),
+                "exn_fixture" | "exn_offline_canary" | "exn_fixture_manifest"
+            ) {
+                if isolated()
+                    && call.message.webview_ref().label() == "main"
+                    && crate::extensions::authorized(&call.message)
+                {
                     return fixture(call);
                 }
                 call.resolver.reject(DesktopError::Unsupported);
@@ -471,11 +488,19 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
             }
         })
         .setup(move |app| {
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            if isolated() {
+                eprintln!("EXN: native setup reached");
+            }
             api.mount_events(app)?;
             let dir = commands::data_dir(app.handle())
                 .map_err(|_| std::io::Error::other("app data directory unavailable"))?;
             crate::storage::prepare_directory(&dir)?;
             app.manage(crate::extensions::Registry::load(&dir)?);
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            if isolated() {
+                eprintln!("EXN: registry ready");
+            }
             crate::extensions::listen(app.handle());
             let paused = dir.join("collection.paused").try_exists()?;
             let tray = tray::install(app.handle(), paused).map_err(|e| {
@@ -502,6 +527,10 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
             worker.configure();
             if show {
                 tray::open(app.handle(), None)?;
+                #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+                if isolated() {
+                    eprintln!("EXN: main window created");
+                }
             }
             Ok(())
         })

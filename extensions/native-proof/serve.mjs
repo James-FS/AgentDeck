@@ -7,7 +7,7 @@ export async function fixtureServer(vite) {
   const routes = new Map([
     ['/exn-proof.html',['text/html',await fixture('shell.html')]],
     ['/exn-proof.js',['text/javascript',(await fixture('shell.js')).replace("'./exn-fixture.json'","'./exn-fixture.js'")]],
-    ['/exn-fixture.js',['text/javascript','export default '+JSON.stringify(JSON.parse(await fixture('sample.adext')))]],
+    ['/exn-fixture.js',['text/javascript','export default '+JSON.stringify(await fixture('sample.adext'))]],
   ])
   const config = JSON.parse(await readFile(resolve(root,'src-tauri/tauri.conf.json'),'utf8'))
   const url = new URL(config.build.devUrl)

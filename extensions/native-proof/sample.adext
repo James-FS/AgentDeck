@@ -23,7 +23,7 @@
     "permissions": {}
   },
   "files": {
-    "main.js": "export default { commands:{async open(ctx){await ctx.views.open('text',{capabilities:Object.keys(ctx)})}}, async onRequest(_ctx,_view,input){return [...new Set(input.split('\\n'))].join('\\n')} }",
+    "main.js": "export default { commands:{async open(ctx){await ctx.views.open('text',{capabilities:Object.keys(ctx)})}}, async onRequest(_ctx,_view,input){if(input?.kind==='deferred-proof'){await new Promise(done=>setTimeout(done,1500));return 'finished'} return [...new Set(input.split('\\n'))].join('\\n')} }",
     "index.html": "<label>Lines<textarea id=\"lines\"></textarea></label><button id=\"dedup\">Unique lines</button><pre id=\"result\"></pre><script type=\"module\">const api=await window.agentdeck; const out=document.querySelector('#result');out.dataset.capabilities=api.initial.capabilities.join(',');document.querySelector('button').onclick=async()=>{out.textContent=await api.request(document.querySelector('textarea').value)}</script>"
   }
 }

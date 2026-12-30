@@ -2,6 +2,7 @@
 // Native mode launches the isolated proof binary on Windows, never an installed app.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
+import {observeGrants,observer,sample} from './checks.mjs'
 import {createServer} from 'node:net'
 import {mkdir,mkdtemp,writeFile,realpath} from 'node:fs/promises'
 import {join,resolve,relative,isAbsolute} from 'node:path'
@@ -17,7 +18,7 @@ const output=await mkdtemp(join(work,'exn-evidence-'))
 const results={mode:browserOnly?'Chromium offline fixture':'Windows native WebView2',samples:[]}
 process.chdir(join(root,'src'))
 const {server,url}=await fixtureServer(vite)
-async function checkFixture(panel,scale) {
+async function checkFixture(panel,scale,cycle=0) {
   const frame=panel.frameLocator('iframe')
   await expect(panel.locator('body')).toHaveAttribute('data-ready','yes')
   await expect(frame.locator('#result')).toHaveAttribute('data-capabilities','views')
@@ -28,7 +29,7 @@ async function checkFixture(panel,scale) {
   await frame.getByLabel('Lines').fill('local\nnotes\nlocal')
   await frame.getByRole('button',{name:'Unique lines'}).click()
   await expect(frame.locator('#result')).toHaveText('local\nnotes')
-  await panel.screenshot({path:join(output,`panel-${scale}.png`)})
+  await panel.screenshot({path:join(output,`panel-${scale}-${cycle}.png`)})
 }
 async function native(scale) {
   const dir=join(output,String(scale)),data=join(dir,'data'),profile=join(dir,'profile')
@@ -43,6 +44,7 @@ async function native(scale) {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--disable-background-networking --remote-debugging-port='+port+' --force-device-scale-factor='+scale
   }})
   let browser
+  const observed=await observer()
   try{
     await once(proc,'spawn')
     const stage={scale,phase:'loopback-vite',processExited:false,cdpVersionReachable:false,targetCount:0,matchingTargets:0,kinds:[]}
@@ -73,44 +75,69 @@ async function native(scale) {
     const state=()=>call('get_desktop_state')
     const initial=await state()
     expect(initial.app_data_dir).toBe(data)
-    const pet=initial.extensions.find(e=>e.id==='agentdeck.chestnut') ?? initial.extensions[0]
-    expect(pet.enabled).toBe(false)
-    await call('manage_extension',{id:pet.id,action:'Enable'})
-    await call('manage_extension',{id:pet.id,action:'Show'})
-    await expect.poll(async()=>(await state()).extensions.find(e=>e.id===pet.id).visible,{timeout:15000}).toBe(true)
-    const counts=[]
-    const cdp=await browser.newBrowserCDPSession()
-    const targets=async()=>(await cdp.send('Target.getTargets')).targetInfos
+    const pet=initial.extensions.find(e=>e.id==='agentdeck.chestnut')
+    expect(pet).toBeTruthy();expect(pet.enabled).toBe(false)
+    const control=action=>call('exn_fixture',{action})
+    const record=await call('exn_fixture_manifest')
+    expect(record.id).toBe('fixtures.text');expect(record.digest).toMatch(/^[a-f0-9]{64}$/)
+    const denied=async op=>{let verdict='allowed';try{await op()}catch(e){verdict=String(e)}expect(verdict).toContain('Unsupported')}
+    stage.phase='before-grant';await denied(()=>control('Open'))
+    expect(await main.evaluate(observeGrants)).toEqual(['allowed','allowed'])
+    expect(await main.evaluate(sample,observed.target('control'))).toBe('returned');expect(observed.counts.control).toBe(1)
+    await call('manage_extension',{id:pet.id,action:'Enable'});await call('manage_extension',{id:pet.id,action:'Show'})
+    const petView=()=>context.pages().find(p=>p.url().endsWith('/overlay.html'))
+    await expect.poll(()=>Boolean(petView()),{timeout:12000}).toBe(true)
+    const buddy=petView().frameLocator('iframe').locator('#buddy')
+    await expect(buddy).toBeVisible();expect(await petView().evaluate(observeGrants)).toEqual(['denied','denied'])
+    stage.phase='popover';await control('ShowPopover')
+    const findPopover=async()=>{for(const p of context.pages())if(p!==main && p!==petView() && await p.evaluate(()=>globalThis.__TAURI_INTERNALS__?.metadata?.currentWebview?.label).catch(()=>null)==='popover')return p}
+    await expect.poll(async()=>Boolean(await findPopover()),{timeout:12000}).toBe(true)
+    const pop=await findPopover();await expect(pop.locator('main.popover')).toBeVisible()
+    expect(await pop.evaluate(observeGrants)).toEqual(['denied','denied'])
+    const cdp=await browser.newBrowserCDPSession(),targets=async()=>(await cdp.send('Target.getTargets')).targetInfos
+    const match=u=>u.startsWith(url.origin+'/exn-proof.html#'+record.digest+'.')
+    stage.cycles=[];let last
     for(let i=0;i<2;i++){
-      await call('exn_fixture',{action:'Open'})
-      await expect.poll(()=>context.pages().some(p=>p.url()===url.origin+'/exn-proof.html')).toBe(true)
-      const panel=context.pages().find(p=>p.url()===url.origin+'/exn-proof.html')
-      await checkFixture(panel,scale)
-      await expect.poll(async()=>panel.workers().length).toBe(1)
-      const panelTargets=(await targets()).filter(t=>t.url===url.origin+'/exn-proof.html')
-      const frame=panel.frames().find(f=>f!==panel.mainFrame())
-      const worker=panel.workers()[0]
-      expect(await worker.evaluate(()=>typeof self.agentdeck)).toBe('undefined')
-      // Assert only the public view interface is present. No credential
-      // inspection, forged messages or calls to sensitive application commands.
+      stage.phase='open-'+i;await control('Grant');await Promise.all([control('Open'),control('Open')])
+      await expect.poll(()=>context.pages().filter(p=>match(p.url())).length,{timeout:12000}).toBe(1)
+      const panel=context.pages().find(p=>match(p.url()))
+      expect(panel.url()).not.toBe(last);last=panel.url()
+      await checkFixture(panel,scale,i)
+      expect(await panel.locator('body').getAttribute('data-digest')).toBe(record.digest)
+      await expect.poll(()=>panel.workers().length).toBe(1)
+      const ids=(await targets()).filter(t=>t.url===panel.url()).map(t=>t.targetId);expect(ids.length).toBeGreaterThan(0)
+      const frame=panel.frames().find(f=>f!==panel.mainFrame()),worker=panel.workers()[0]
       expect(await frame.evaluate(async()=>Object.keys(await window.agentdeck).sort())).toEqual(['initial','request'])
-      const observedDpr=await panel.evaluate(()=>devicePixelRatio)
-      expect(observedDpr).toBeCloseTo(scale,2)
-      const closed=worker.waitForEvent('close',{timeout:10000})
-      await call('exn_fixture',{action:'Close'});await closed
-      await expect.poll(()=>call('exn_fixture',{action:'Exists'})).toBe(false)
-      await expect.poll(async()=>(await targets()).some(t=>panelTargets.some(p=>p.targetId===t.targetId))).toBe(false)
-      expect((await state()).extensions.find(e=>e.id===pet.id).visible).toBe(true)
-      counts.push({observedDpr,workerClosed:true,panelClosed:true,petStillOpen:true})
+      const checks={}
+      for(const [key,scope] of [['wrapper',panel],['frame',frame],['worker',worker]]){
+        const values=await scope.evaluate(observeGrants);expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true);checks[key]=values
+        await scope.evaluate(sample,observed.target(key));expect(observed.counts[key]).toBe(0)
+      }
+      await panel.goto(observed.target('navigation'),{waitUntil:'commit',timeout:2500}).catch(()=>{})
+      expect(observed.counts.navigation).toBe(0);expect(match(panel.url())).toBe(true)
+      const dpr=await panel.evaluate(()=>devicePixelRatio);expect(dpr).toBeCloseTo(scale,2)
+      await frame.evaluate(async()=>{const api=await window.agentdeck;void api.request({kind:'deferred-proof'}).then(()=>{document.documentElement.dataset.request='finished'})})
+      await expect(panel.frameLocator('iframe').locator('html')).toHaveAttribute('data-request','pending')
+      stage.phase='revoke-'+i;const closed=worker.waitForEvent('close',{timeout:10000})
+      await control('Revoke');await closed
+      await expect.poll(()=>control('Exists')).toBe(false);await denied(()=>control('Open'))
+      await expect.poll(async()=>(await targets()).some(t=>ids.includes(t.targetId))).toBe(false)
+      await expect(buddy).toBeVisible()
+      await buddy.dispatchEvent('contextmenu',{button:2,clientX:112,clientY:74});await expect(petView().locator('menu')).toBeVisible()
+      await petView().frameLocator('iframe').locator('html').dispatchEvent('pointerleave')
+      stage.cycles.push({dpr,targetIds:ids,checks,pendingOnRevoke:true,workerClosed:true,panelClosed:true,petMenu:true})
     }
-    await call('manage_extension',{id:pet.id,action:'Disable'})
-    results.samples.push({scale,cycles:counts})
-  }finally{if(browser) await browser.close().catch(()=>{});if(proc.exitCode===null){proc.kill();await Promise.race([once(proc,'exit'),new Promise(r=>setTimeout(r,2000))])}}
+    await control('ClosePopover');await expect.poll(async()=>Boolean(await findPopover())).toBe(false)
+    await call('manage_extension',{id:pet.id,action:'Disable'});stage.phase='finished';stage.observer=observed.counts
+  }finally{await observed.close();if(browser) await browser.close().catch(()=>{});if(proc.exitCode===null){proc.kill();await Promise.race([once(proc,'exit'),new Promise(r=>setTimeout(r,2000))])}}
 }
 try{
   if(browserOnly){const b=await chromium.launch({executablePath:process.env.EXN_CHROMIUM || undefined});try{
     const p=await b.newPage();await p.goto(url.origin+'/exn-proof.html');await checkFixture(p,1)
-    results.samples.push({offlineFrame:true,workerRoundTrip:true})
+    const invalid=await b.newPage();await invalid.goto(url.origin+'/exn-proof.html#'+'0'.repeat(64)+'.1')
+    await expect(invalid.locator('body')).toHaveAttribute('data-authorization','denied')
+    expect(await invalid.locator('iframe').getAttribute('srcdoc')).toBeNull()
+    results.samples.push({offlineFrame:true,workerRoundTrip:true,mismatchedBytesRejected:true})
   }finally{await b.close()}}else for(const scale of [1,1.25,1.5])await native(scale)
   console.log(JSON.stringify(results))
 }finally{await writeFile(join(output,'result.json'),JSON.stringify(results,null,2));await server.close()}
