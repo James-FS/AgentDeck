@@ -3,6 +3,7 @@ use crate::{library, resources};
 use notify::{EventKind, RecursiveMode, Watcher, event::ModifyKind};
 use std::{
     collections::BTreeSet,
+    path::Path,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
@@ -126,7 +127,7 @@ struct Batch {
 }
 // For registered projects only, resource discovery reads the documented
 // client configuration/skill roots (not source code or compiled output).
-fn below(path: &PathBuf, root: &PathBuf) -> bool {
+fn below(path: &Path, root: &Path) -> bool {
     // The common notification keeps the watch root's spelling. Only perform
     // Windows ordinal path comparisons for a possible case/spelling alias.
     if path.starts_with(root) {
@@ -140,7 +141,7 @@ fn below(path: &PathBuf, root: &PathBuf) -> bool {
     #[cfg(not(windows))]
     false
 }
-fn project_resource(path: &PathBuf, project: &PathBuf) -> bool {
+fn project_resource(path: &Path, project: &Path) -> bool {
     resources::same_entry(path, project).unwrap_or(true)
         || [".agents", ".codex", ".claude", ".dsh", ".mcp.json"]
             .iter()
