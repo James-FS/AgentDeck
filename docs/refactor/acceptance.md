@@ -764,3 +764,7 @@ Windows x64，Node.js 24.22.3，Rust 1.100.1。隔离副本 `work/neutral-ui-123
 **总览后台通知合并复验（F9、F28、F29、F31）。** Windows 隔离副本 `work/overview-refresh-queue-1230` 通过前端构建、单元测试 140/140、端到端 78/78。延迟 IPC 验证同一查询未返回时，4 次通知只启动 1 次查询，返回后补查 1 次。旧版在相同场景发出 4 次请求。验证手动刷新和切换维度立即执行，旧结果和旧范围的待执行请求失效。Edge 三档 DPR 的 12 对同场景截图像素一致，沿用原调试后端的 WebView2 三档各通过 11 页。实机仍为上一预览版。[端到端日志](../../work/overview-refresh-queue-1230/e2e.log) · [旧版对照](../../work/overview-refresh-queue-1230/baseline-e2e.log) · [WebView2](../../work/overview-refresh-queue-1230/webview.log)
 
 **总览后台通知合并实机启动。** 2026-12-30 15:43（UTC+8）按用户授权启动基于当前工作树的 Release 预览版。构建前复制并核对 211 个输入，包含 26 个「栗子」专属输入。隔离副本 `work/overview-refresh-queue-live-1230` 通过 `npm.cmd ci`、`npm.cmd run build`、`npm.cmd test`（140/140）、`npm.cmd run test:e2e -- --config playwright.live-check.config.ts --workers=2`（78/78）、`cargo.exe build --offline --locked --release --features custom-protocol -j 5` 和版本自检。链接提示 LNK4099。原生窗口可见，用户在进入总览前按 Esc 停止了界面操作。16:21 复核进程路径、单实例响应和文件摘要，构建输入与工作树一致；总览加载与请求合并仍待在最新实例核对。[端到端日志](../../work/overview-refresh-queue-live-1230/e2e.log) · [版本自检](../../work/overview-refresh-queue-live-1230/verify-preview.log)
+
+### EXN-05：门禁前离线阅读包验收
+
+独立的零权限 `extensions/news/news.adext` 未注册到发行版。在两套合成 Chromium 流程中验证中英、宽窄与明暗模式、七源状态、纯文本摘要、外部打开拒绝/成功、稍后读、焦点返回、来源显隐与排序、清除确认及取消；实际打包的 Worker 空授权无资讯。打包可重复；本项不验收七源生产联网、宿主落盘、系统实际外链或 Windows 原生布局。
