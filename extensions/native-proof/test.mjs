@@ -34,10 +34,35 @@ async function checkFixture(panel,scale,cycle=0) {
     csp:el.srcdoc.includes("connect-src 'none'") && el.srcdoc.includes("frame-src 'none'")}))
   expect(framePolicy).toEqual({flags:'allow-scripts',csp:true})
   expect(await frame.locator('#lines').evaluate(()=>window.origin)).toBe('null')
-  await frame.getByLabel('Lines').fill('local\nnotes\nlocal')
-  await frame.getByRole('button',{name:'Unique lines'}).click()
-  await expect(frame.locator('#result')).toHaveText('local\nnotes')
-  await panel.screenshot({path:join(output,`panel-${scale}-${cycle}.png`)})
+  const evidence={scale,cycle,phase:'normal-worker',normalWorker:false,typed:false,trusted:false,rendered:false}
+  results.samples.push(evidence)
+  const area=frame.getByLabel('Lines'),button=frame.getByRole('button',{name:'Unique lines'}),out=frame.locator('#result')
+  try {
+    const active=panel.frames().find(f=>f!==panel.mainFrame())
+    // A normal, package-declared in-memory request separates Worker delivery from
+    // OS input. It must pass in addition to a genuine UI activation, never instead.
+    evidence.normalWorker=await active.evaluate(async()=>{
+      const api=await window.agentdeck
+      return Promise.race([api.request('one\ntwo\none').then(v=>v==='one\ntwo'),new Promise(r=>setTimeout(()=>r(false),3000))])
+    })
+    expect(evidence.normalWorker).toBe(true)
+    for(const mode of ['keyboard','mouse']){
+      evidence.phase=mode+'-input'
+      const from=mode==='mouse'?'local\nnotes\nlocal':'alpha\nbeta\nalpha'
+      const to=mode==='mouse'?'local\nnotes':'alpha\nbeta'
+      await area.fill(from)
+      await expect(area).toHaveValue(from);evidence.typed=true
+      evidence.phase=mode+'-activate'
+      if(mode==='keyboard'){await button.focus();await button.press('Enter')}else{await button.click()}
+      await expect(out).toHaveAttribute('data-clicked','trusted');evidence.trusted=true
+      await expect(out).toHaveText(to);evidence.rendered=true
+    }
+    evidence.phase='complete'
+  } finally {
+    evidence.resultFlags=await out.evaluate(el=>({clicked:el.dataset.clicked??null,
+      phase:el.dataset.phase??null,inputLength:Number(el.dataset.length??-1),outputLength:el.textContent.length})).catch(()=>null)
+    await panel.screenshot({path:join(output,`panel-${scale}-${cycle}.png`),timeout:3500}).catch(()=>{})
+  }
 }
 async function native(scale) {
   const dir=join(output,String(scale)),data=join(dir,'data'),profile=join(dir,'profile')
@@ -47,7 +72,7 @@ async function native(scale) {
   const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const {port}=probe.address()
   await new Promise(r=>probe.close(r));const endpoint='http://127.0.0.1:'+port
   const proc=spawn(exe,[],{windowsHide:true,stdio:['ignore','ignore','inherit'],env:{
-    ...process.env,AGENTDECK_TEST_ROOT:data,AGENTDECK_P0_WEBVIEW:profile,CODEX_HOME:join(dir,'codex'),
+    ...process.env,AGENTDECK_EXN_VISIBLE:'1',AGENTDECK_TEST_ROOT:data,AGENTDECK_P0_WEBVIEW:profile,CODEX_HOME:join(dir,'codex'),
     CLAUDE_CONFIG_DIR:join(dir,'claude'),DSH_HOME:join(dir,'harness'),WEBVIEW2_USER_DATA_FOLDER:profile,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--disable-background-networking --remote-debugging-port='+port+' --force-device-scale-factor='+scale
   }})

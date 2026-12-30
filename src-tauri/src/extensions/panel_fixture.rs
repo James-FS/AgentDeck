@@ -137,6 +137,14 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
                 return Ok(true);
             }
             let parent = app.get_window("main").ok_or(DesktopError::Window)?;
+            // Only an explicitly interactive, isolated test run gets a painted,
+            // focused native parent. Never change ordinary debug/release behavior.
+            let interactive = std::env::var_os("AGENTDECK_EXN_VISIBLE").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
+            if interactive {
+                parent.show()?;
+                parent.set_focus()?;
+            }
             let mut target = app
                 .config()
                 .build
@@ -155,11 +163,14 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .on_download(|_, _| false)
                 .on_navigation(move |u| u == &target || u.as_str() == "about:srcdoc");
-            parent.add_child(
+            let child = parent.add_child(
                 builder,
                 LogicalPosition::new(200., 60.),
                 LogicalSize::new(640., 360.),
             )?;
+            if interactive {
+                child.set_focus()?;
+            }
             Ok(true)
         }
     }
