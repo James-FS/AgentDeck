@@ -73,9 +73,22 @@ def shape(kind, data):
             raise ValueError("plugin-parser-rejected")
         return {"rows": len(rows), "valid": sum(bool(i.get("title") and i.get("id")) for i in rows),
                 "pluginRows": int(checked.stdout.strip())}
+    def html_rows(source):
+        checked = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import {parseHtmlBoard} from './html-boards.mjs';import {readFileSync} from 'node:fs';"
+             "try { const rows=parseHtmlBoard(process.argv[1],readFileSync(0,'utf8'));"
+             "console.log(JSON.stringify({parsedRows:rows.length,titledRows:rows.filter(x=>x.title).length,"
+             "withDailyDelta:rows.filter(x=>x.starsToday!==undefined).length})) }catch {process.exitCode=1}", source],
+            cwd=pathlib.Path(__file__).resolve().parents[1], input=data, text=True,
+            capture_output=True, timeout=5, check=False)
+        if checked.returncode:
+            raise ValueError("plugin-parser-rejected")
+        return json.loads(checked.stdout)
+
     if kind == "github":
-        return {"repositoryRows": len(re.findall(r'<article\b[^>]*class="[^"]*\bBox-row\b', data, re.I))}
-    return {"dayLabel": "日榜" in data, "weekLabel": "周榜" in data,
+        return {**html_rows("github-trending"), "repositoryRows": len(re.findall(r'<article\b[^>]*class="[^"]*\bBox-row\b', data, re.I))}
+    return {**html_rows("ithome"), "dayLabel": "日榜" in data, "weekLabel": "周榜" in data,
             "articleLinksAllBoards": len(re.findall(r'(?:/html/\d+|/0/\d+/\d+)\.htm', data))}
 
 

@@ -29,7 +29,7 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
     const key='item-'+i.source+'-'+i.id,b=button('',()=>select(i,key),key)
     b.className='row'+(isRead(i)?' read':'');b.append(el('span',i.rank,'rank'),el('span',i.title,'title'))
     let change=i.change==='new'?L('新','New'):Number.isInteger(i.change)&&i.change!==0?(i.change>0?'↑':'↓')+Math.abs(i.change):''
-    b.append(el('small',change,'trend'));return b
+    b.append(el('small',change,'trend'));if(Number.isSafeInteger(i.starsToday))b.append(el('small',L('今日新增 ','Stars today: ')+i.starsToday));return b
   }
   function boards(main){const grid=el('div',null,'board-grid');main.append(grid)
     const order=state.data.order.filter(k=>!state.data.hidden.includes(k))

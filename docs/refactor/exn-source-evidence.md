@@ -9,7 +9,7 @@
 |百度 · 实时热搜|[实时榜](https://top.baidu.com/board?tab=realtime)、[官方口径](https://top.baidu.com/board?page=rule&tab=realtime)|robots 404；榜页 503 text/plain，停止。未证实实测可解析；不以搜索页或聚合站替代。|
 |哔哩哔哩 · 热门视频|[候选接口](https://api.bilibili.com/x/web-interface/popular)、[robots](https://api.bilibili.com/robots.txt)、[开放平台文档](https://openhome.bilibili.com/doc)|robots 200 并禁止该请求，未请求热门榜。开放平台列出经授权的服务，未验证匿名热门视频榜接口。|
 |V2EX · 热门主题|[官方接口](https://www.v2ex.com/api/topics/hot.json)、[API 条款及入口](https://www.v2ex.com/p/7v9TEc53)|robots 200；JSON 200，77,894 字节、10/10 项有 ID 和标题。不复制正文、作者或评论；以正整数主题 ID 构造原站链接，回复数独立计数。00:21 将该官方响应通过 stdin 交给本仓库 JS 样板，10 条均解析成功，只输出计数、不落盘原文。仍需宿主安全和用途复核。|
-|IT之家 · 日榜|[移动版官方榜单](https://m.ithome.com/rankm/)、[robots](https://m.ithome.com/robots.txt)|00:15：robots 200，HTML 200，76,079 字节；有独立的日/周榜及热评，多榜共 48 次文章链接匹配（不是日榜 48 条）。[滚动新闻](https://www.ithome.com/list/)另测 HTML 200，仅时间线，已排除。日榜单独分区的稳定解析待实测。|
-|GitHub Trending · 日榜|[日榜](https://github.com/trending)、[robots](https://github.com/robots.txt)、[使用政策](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies)|robots 200；HTML 200，606,374 字节，16 个仓库行。今日增长与总星数分列，缺项不得编造；独立 parser 和用途复核待做。|
+|IT之家 · 日榜|[移动版官方榜单](https://m.ithome.com/rankm/)、[robots](https://m.ithome.com/robots.txt)|00:15：robots 200，HTML 200，76,079 字节；有独立的日/周榜及热评，多榜共 48 次文章链接匹配（不是日榜 48 条）。[滚动新闻](https://www.ithome.com/list/)另测 HTML 200，仅时间线，已排除。00:51 用同仓离线解析器抽出唯一「日榜」分区的 12/12 条有标题文章，未混入周榜、热评、月榜；76,079 字节。|
+|GitHub Trending · 日榜|[日榜](https://github.com/trending)、[robots](https://github.com/robots.txt)、[使用政策](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies)|robots 200；HTML 200，606,374 字节，16 个仓库行。今日增长与总星数分列，缺项不得编造；00:51 用同仓解析器取得 16/16 条仓库、16 条有独立今日新增星数；606,374 字节。缺少每日增量则留空。|
 
-**阶段结论**：V2EX 是最合适的首个匿名 JSON 样板。IT之家、GitHub 有真实官方榜页；不能由 HTTP 200 推断生产接入通过。其余四个来源保持受限/暂不可用，不填充模拟新闻。注册账号、购买授权、添加集中代理或变更范围都要另议。禁止改用未获许可的镜像。当前未交付生产网络、浏览器跳转或本地读写；不能关闭 #9。
+**阶段结论**：V2EX 是最合适的首个匿名 JSON 样板。IT之家和 GitHub 官方日榜解析器已用原站匿名响应验证，分别 12、16 条；不能由 HTTP 200 推断生产接入通过。其余四个来源保持受限/暂不可用，不填充模拟新闻。注册账号、购买授权、添加集中代理或变更范围都要另议。禁止改用未获许可的镜像。当前未交付生产网络、浏览器跳转或本地读写；不能关闭 #9。

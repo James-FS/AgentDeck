@@ -7,7 +7,8 @@ const source=name=>readFile(new URL(name,import.meta.url),'utf8')
 const strip=code=>code.replace(/^import [^\n]+\n/gm,'').replace(/^export (?!default)/gm,'')
 export async function packageText(){
   const model=strip(await source('model.mjs')),session=strip(await source('session.mjs')),reader=strip(await source('reader.mjs'))
-  const main=model+'\n'+session+`
+  const adapters=strip(await source('html-boards.mjs'))
+  const main=adapters+'\n'+model+'\n'+session+`
 let session
 export default {
   commands:{async open(ctx){

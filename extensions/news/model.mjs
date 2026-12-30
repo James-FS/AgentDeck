@@ -28,7 +28,8 @@ function dto(key,i) {
   if(url.protocol!=='https:' || url.username || url.password || url.port)throw Error('shape')
   return {source:key,id:i.id,rank:i.rank,title:text(i.title,300),url:url.href,
     ...(text(i.summary,700)?{summary:text(i.summary,700)}:{}),
-    ...(Number.isSafeInteger(i.replies) && i.replies>=0?{replies:i.replies}:{})}
+    ...(Number.isSafeInteger(i.replies) && i.replies>=0?{replies:i.replies}:{}),
+    ...(key==='github-trending' && Number.isSafeInteger(i.starsToday) && i.starsToday>=0?{starsToday:i.starsToday}:{})}
 }
 const validOrder=keys=>Array.isArray(keys) && keys.length===SOURCES.length &&
   new Set(keys).size===keys.length && keys.every(k=>SOURCES.includes(k))
