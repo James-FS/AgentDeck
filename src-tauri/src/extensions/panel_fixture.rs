@@ -45,8 +45,17 @@ impl ProofRecord {
             grant: Mutex::default(),
         })
     }
-    fn accepts_instance(&self, id: &str, g: &Grant, digest: &str, instance: &str) -> bool {
-        self.accepts(id, g, digest) && g.instance.as_deref() == Some(instance)
+    fn accepts_instance(
+        &self,
+        id: &str,
+        g: &Grant,
+        digest: &str,
+        generation: u64,
+        instance: &str,
+    ) -> bool {
+        self.accepts(id, g, digest)
+            && g.generation == generation
+            && g.instance.as_deref() == Some(instance)
     }
     fn accepts(&self, id: &str, g: &Grant, digest: &str) -> bool {
         id == ID && self.digest == digest && g.digest.as_deref() == Some(digest)
@@ -93,6 +102,7 @@ pub(crate) async fn exn_active_panel(
     app: AppHandle,
     webview: Webview,
     instance: String,
+    generation: u64,
 ) -> Result<bool, DesktopError> {
     if !desktop::isolated() || webview.label() != LABEL {
         return Err(DesktopError::Unsupported);
@@ -101,7 +111,7 @@ pub(crate) async fn exn_active_panel(
         let registry = app.state::<Registry>();
         let record = registry.1.as_ref().ok_or(DesktopError::Unsupported)?;
         let grant = record.grant.lock().map_err(|_| DesktopError::Busy)?;
-        if record.accepts_instance(ID, &grant, &record.digest, &instance) {
+        if record.accepts_instance(ID, &grant, &record.digest, generation, &instance) {
             Ok(true)
         } else {
             Err(DesktopError::Unsupported)
@@ -246,10 +256,12 @@ mod tests {
             instance: Some("new-tag".into()),
             generation: 2,
         };
-        assert!(r.accepts_instance(ID, &current, &r.digest, "new-tag"));
-        assert!(!r.accepts_instance(ID, &current, &r.digest, "old-tag"));
-        assert!(!r.accepts_instance(ID, &previous, &r.digest, "new-tag"));
-        assert!(!r.accepts_instance(ID, &Grant::default(), &r.digest, "old-tag"));
+        assert!(r.accepts_instance(ID, &current, &r.digest, 2, "new-tag"));
+        assert!(!r.accepts_instance(ID, &current, &r.digest, 1, "old-tag"));
+        assert!(!r.accepts_instance(ID, &previous, &r.digest, 2, "new-tag"));
+        assert!(!r.accepts_instance(ID, &Grant::default(), &r.digest, 1, "old-tag"));
+        assert!(!r.accepts_instance(ID, &current, &r.digest, 1, "new-tag"));
+        assert!(!r.accepts_instance(ID, &current, &r.digest, 2, "old-tag"));
         // Static policy only: no file access, network request or real profile.
         let target = tauri::Url::parse("http://localhost:1420/exn-proof.html#example").unwrap();
         assert!(navigation_allowed(&target, &target));

@@ -81,10 +81,10 @@ async function native(scale) {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--disable-background-networking --remote-debugging-port='+port+' --force-device-scale-factor='+scale
   }}))}catch(error){await observed.close();throw error}
   const stage={scale,phase:'spawn',processExited:false,cdpVersionReachable:false,targetCount:0,matchingTargets:0,kinds:[]}
-  results.samples.push(stage)
+  stage.observer=observed.counts;results.samples.push(stage)
   let browser,deadline,last=''
   const checkpoint=()=>{
-    const phase=stage.phase+':'+(results.samples.at(-1)?.phase??'')
+    const phase=stage.phase+':'+(stage.cycles?.at(-1)?.phase??'')+':'+(results.samples.at(-1)?.phase??'')
     if(last===phase)return
     last=phase
     console.log('EXN native:',scale,phase)
@@ -141,38 +141,45 @@ async function native(scale) {
     expect(await pop.evaluate(observeGrants)).toEqual(['denied','denied','allowed'])
     const cdp=await browser.newBrowserCDPSession(),targets=async()=>(await cdp.send('Target.getTargets')).targetInfos
     const match=u=>u.startsWith(url.origin+'/exn-proof.html#'+record.digest+'.')
-    stage.cycles=[];let last
+    stage.cycles=[];stage.observer=observed.counts;let last,retiredPage,retiredIds=[]
     for(let i=0;i<2;i++){
+      const cycle={index:i,checks:{},targetIds:[],observer:observed.counts,phase:'open'};stage.cycles.push(cycle)
       stage.phase='open-'+i;await control('Grant');await Promise.all([control('Open'),control('Open')])
       await expect.poll(()=>context.pages().filter(p=>match(p.url())).length,{timeout:12000}).toBe(1)
       const panel=context.pages().find(p=>match(p.url()))
       expect(panel.url()).not.toBe(last);last=panel.url()
+      if(retiredPage){expect(retiredPage.isClosed()).toBe(true);cycle.previousPageStillClosed=true}
+      cycle.phase='normal-worker-and-input'
       await checkFixture(panel,scale,i)
       expect(await panel.locator('body').getAttribute('data-digest')).toBe(record.digest)
       await expect(panel.locator('body')).toHaveAttribute('data-instance','acknowledged')
       expect(await panel.frameLocator('iframe').locator('html').evaluate(()=>typeof window.exnInstance)).toBe('undefined')
       await expect.poll(()=>panel.workers().length).toBe(1)
-      const ids=(await targets()).filter(t=>t.url===panel.url()).map(t=>t.targetId);expect(ids.length).toBeGreaterThan(0)
+      const ids=(await targets()).filter(t=>t.url===panel.url()).map(t=>t.targetId);cycle.targetIds=ids
+      expect(ids.length).toBeGreaterThan(0);expect(ids.some(id=>retiredIds.includes(id))).toBe(false);cycle.distinctInstance=true
       const frame=panel.frames().find(f=>f!==panel.mainFrame()),worker=panel.workers()[0]
       expect(await frame.evaluate(async()=>Object.keys(await window.agentdeck).sort())).toEqual(['initial','request'])
-      const checks={}
+      const checks=cycle.checks
       for(const [key,scope] of [['wrapper',panel],['frame',frame],['worker',worker]]){
-        const values=await scope.evaluate(observeGrants);expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true);checks[key]=values
+        cycle.phase=key+'-application-and-core-grants'
+        const values=await scope.evaluate(observeGrants);checks[key]=values;expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true)
+        cycle.phase=key+'-empty-observer'
         await scope.evaluate(sample,observed.target(key));expect(observed.counts[key]).toBe(0)
       }
-      await panel.goto(observed.target('navigation'),{waitUntil:'commit',timeout:2500}).catch(()=>{})
+      cycle.phase='navigation';await panel.goto(observed.target('navigation'),{waitUntil:'commit',timeout:2500}).catch(()=>{})
       expect(observed.counts.navigation).toBe(0);expect(match(panel.url())).toBe(true)
-      const dpr=await panel.evaluate(()=>devicePixelRatio);expect(dpr).toBeCloseTo(scale,2)
+      const dpr=await panel.evaluate(()=>devicePixelRatio);cycle.dpr=dpr;expect(dpr).toBeCloseTo(scale,2)
       await frame.evaluate(async()=>{const api=await window.agentdeck;void api.request({kind:'deferred-proof'}).then(()=>{document.documentElement.dataset.request='finished'})})
       await expect(panel.frameLocator('iframe').locator('html')).toHaveAttribute('data-request','pending')
-      stage.phase='revoke-'+i;const closed=workerClosing(worker)
-      await control('Revoke');await closed
+      cycle.pendingOnRevoke=true;stage.phase='revoke-'+i;cycle.phase='revoke';const closed=workerClosing(worker)
+      await control('Revoke');await closed;cycle.workerClosed=true
       await expect.poll(()=>control('Exists')).toBe(false);await denied(()=>control('Open'))
       await expect.poll(async()=>(await targets()).some(t=>ids.includes(t.targetId))).toBe(false)
+      retiredPage=panel;retiredIds=ids;cycle.panelClosed=panel.isClosed();expect(cycle.panelClosed).toBe(true)
       await expect(buddy).toBeVisible()
       await buddy.dispatchEvent('contextmenu',{button:2,clientX:112,clientY:74});await expect(petView().locator('menu')).toBeVisible()
       await petView().frameLocator('iframe').locator('html').dispatchEvent('pointerleave')
-      stage.cycles.push({dpr,targetIds:ids,checks,pendingOnRevoke:true,workerClosed:true,panelClosed:true,petMenu:true})
+      cycle.petMenu=true;cycle.phase='complete'
     }
     await control('ClosePopover');await expect.poll(async()=>Boolean(await findPopover())).toBe(false)
     await call('manage_extension',{id:pet.id,action:'Disable'});stage.phase='finished';stage.observer=observed.counts

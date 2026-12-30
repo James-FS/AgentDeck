@@ -9,7 +9,7 @@ if((globalThis.__TAURI_INTERNALS__ && !grant) || (grant && (!/^[a-f0-9]{64}\.\d+
 if(globalThis.__TAURI_INTERNALS__){
   // Only the trusted wrapper can acknowledge its native instance. Never send its
   // value to an iframe, Worker, IPC result, location, diagnostic or screenshot.
-  if(typeof window.exnInstance!=='string' || !await globalThis.__TAURI_INTERNALS__.invoke('exn_active_panel',{instance:window.exnInstance})){
+  if(typeof window.exnInstance!=='string' || !await globalThis.__TAURI_INTERNALS__.invoke('exn_active_panel',{instance:window.exnInstance,generation:Number(grant.split('.')[1])})){
     document.body.dataset.authorization='denied';throw Error('Inactive offline instance')
   }
   document.body.dataset.instance='acknowledged'
