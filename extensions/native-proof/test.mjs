@@ -45,9 +45,27 @@ async function native(scale) {
   let browser
   try{
     await once(proc,'spawn')
-    await expect.poll(async()=>{if(proc.exitCode!==null)throw Error('debug process exited')
-      return fetch(endpoint+'/json/list').then(r=>r.json()).then(t=>t.some(p=>p.url.startsWith(url.origin+'/'))).catch(()=>false)
-    },{timeout:40000}).toBe(true)
+    const stage={scale,phase:'loopback-vite',processExited:false,cdpVersionReachable:false,targetCount:0,matchingTargets:0,kinds:[]}
+    results.samples.push(stage)
+    expect((await fetch(url.origin+'/index.html',{signal:AbortSignal.timeout(3000)})).status).toBe(200)
+    const metadata=async path=>{
+      if(proc.exitCode!==null){stage.processExited=true;throw Error('isolated app exited: '+proc.exitCode)}
+      try{const r=await fetch(endpoint+path,{signal:AbortSignal.timeout(1200)})
+        if(!r.ok){stage.status=r.status;return null}return await r.json()
+      }catch(e){stage.connection=String(e.cause?.code??e.name).slice(0,40);return null}}
+    stage.phase='webview2-debug-port'
+    await expect.poll(async()=>{const v=await metadata('/json/version')
+      stage.cdpVersionReachable=typeof v?.webSocketDebuggerUrl==='string'
+      if(stage.cdpVersionReachable)stage.browserVersion=String(v.Browser).slice(0,80)
+      return stage.cdpVersionReachable
+    },{timeout:30000,message:'real WebView2 must expose its loopback debugger'}).toBe(true)
+    stage.phase='webview2-app-target'
+    await expect.poll(async()=>{const ts=await metadata('/json/list');if(!Array.isArray(ts))return false
+      stage.targetCount=ts.length;stage.matchingTargets=ts.filter(t=>t.url?.startsWith(url.origin+'/')).length
+      stage.kinds=[...new Set(ts.map(t=>{try{return new URL(t.url).protocol}catch{return 'empty'}}))]
+      return stage.matchingTargets>0
+    },{timeout:15000,message:'native app must load the configured isolated origin'}).toBe(true)
+    stage.phase='native-tests'
     browser=await chromium.connectOverCDP(endpoint)
     const context=browser.contexts()[0],main=context.pages().find(p=>p.url().startsWith(url.origin))
     await main.locator('main').waitFor()
@@ -94,5 +112,5 @@ try{
     const p=await b.newPage();await p.goto(url.origin+'/exn-proof.html');await checkFixture(p,1)
     results.samples.push({offlineFrame:true,workerRoundTrip:true})
   }finally{await b.close()}}else for(const scale of [1,1.25,1.5])await native(scale)
-  await writeFile(join(output,'result.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results))
-}finally{await server.close()}
+  console.log(JSON.stringify(results))
+}finally{await writeFile(join(output,'result.json'),JSON.stringify(results,null,2));await server.close()}

@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   isolated-panel:
-    runs-on: windows-latest
+    # Real WebView2 on a hosted image; no mock and no weakening of browser policy.
+    runs-on: windows-2022
     timeout-minutes: 45
     defaults:
       run:
@@ -29,6 +30,10 @@ jobs:
           cache: npm
           cache-dependency-path: src/package-lock.json
       - run: npm.cmd ci --prefix src
+      - name: Record hosted desktop and Evergreen version
+        run: |
+          $pv = Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -Name pv -ErrorAction SilentlyContinue
+          Write-Host "image=$env:ImageOS version=$env:ImageVersion; interactive=$([Environment]::UserInteractive); session=$((Get-Process -Id $PID).SessionId); WebView2=$pv"
       - name: Build isolated debug application with offline fixture (no release feature)
         working-directory: src-tauri
         run: |

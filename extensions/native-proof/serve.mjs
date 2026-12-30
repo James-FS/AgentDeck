@@ -13,7 +13,7 @@ export async function fixtureServer(vite) {
   const url = new URL(config.build.devUrl)
   if (url.hostname !== 'localhost' || config.identifier !== 'dev.agentdeck.p0') throw Error('Only the isolated local debug app is supported')
   const server = await vite({
-    root:resolve(root,'src'),configFile:resolve(root,'src/vite.config.ts'),configLoader:'runner',
+    root:resolve(root,'src'),cacheDir:resolve(root,'work/exn-vite-cache'),configFile:resolve(root,'src/vite.config.ts'),configLoader:'runner',
     build:{rollupOptions:{input:[resolve(root,'src/index.html'),resolve(root,'src/overlay.html')]}},
     plugins:[{name:'exn-offline-fixture',configureServer(s){s.middlewares.use((req,res,next)=>{
       const route=routes.get(req.url)
