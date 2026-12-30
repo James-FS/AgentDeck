@@ -286,8 +286,9 @@ pub(super) fn whole_session() -> UsageQuery {
 }
 
 pub fn session(db: &Connection, id: String) -> UsageResult<Option<UsageGroup>> {
-    let (source, session): (String, String) =
-        serde_json::from_str(&id).map_err(|_| UsageError::InvalidRange)?;
+    let Ok((source, session)) = serde_json::from_str::<(String, String)>(&id) else {
+        return Ok(None);
+    };
     Ok(groups(db, whole_session(), None, Some((&source, &session)))?.pop())
 }
 

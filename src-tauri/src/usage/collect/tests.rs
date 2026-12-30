@@ -815,8 +815,13 @@ fn codex_turn_history_backfills_once_and_keeps_request_evidence_separate() {
     )
     .unwrap();
     drop(out);
-    for full in [false, false, true] {
-        assert_eq!(refresh(&mut db, full).unwrap().inserted, 0);
+    for (round, full) in [false, false, true].into_iter().enumerate() {
+        let report = refresh(&mut db, full).unwrap();
+        assert_eq!(report.inserted, 0);
+        if round == 0 {
+            // A task_complete can change performance without new requests.
+            assert!(report.existing_records_changed);
+        }
         let row = &summary(&db)[0];
         assert_eq!(
             (

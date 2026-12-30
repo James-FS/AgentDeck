@@ -256,8 +256,17 @@ fn collect_scoped(
         [],
         |r| r.get(0),
     )?;
+    let mut reconciled = false;
     let result = match dirty {
-        Some(paths) => usage::collect::refresh_paths(&mut db, full, Some(paths)),
+        Some(paths) => match usage::collect::refresh_paths(&mut db, full, Some(paths)) {
+            // Identity or checkpoint changed while processing a dirty path:
+            // reconcile ownership and cursors once, not an unbounded retry.
+            Err(usage::UsageError::StaleCursor) => {
+                reconciled = true;
+                usage::collect::refresh(&mut db, full)
+            }
+            other => other,
+        },
         None => usage::collect::refresh(&mut db, full),
     };
     let mut report = match result {
@@ -299,7 +308,10 @@ fn collect_scoped(
         [before],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    let broad = full || report.existing_records_changed || (report.inserted > 0 && start.is_none());
+    let broad = full
+        || reconciled
+        || report.existing_records_changed
+        || (report.inserted > 0 && start.is_none());
     if (broad || start.is_some() || report.quota_updates > 0 || activity_changed)
         && let Err(e) = (UsageUpdated {
             source: if broad {
@@ -308,7 +320,7 @@ fn collect_scoped(
                 source.unwrap_or_else(|| "all".into())
             },
             records_changed: broad || start.is_some(),
-            quota_changed: report.quota_updates > 0,
+            quota_changed: reconciled || report.quota_updates > 0,
             range_start: if broad { None } else { start },
             range_end: if broad { None } else { end },
         })

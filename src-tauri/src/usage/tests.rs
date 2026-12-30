@@ -720,6 +720,7 @@ fn session_detail_uses_composite_identity_and_retains_scoped_summary() {
         VALUES('source','r1','session',1,'a','CodexThread','Unavailable',5),
               ('source','r2','session',2,'b','CodexThread','Unavailable',7),
               ('other','r1','session',1,'a','CodexThread','Unavailable',200)").unwrap();
+    assert!(session(&db, "invalid key".into()).unwrap().is_none());
     let key = serde_json::json!(["source", "session"]).to_string();
     let total = session(&db, key.clone()).unwrap().unwrap();
     assert_eq!((total.requests, total.output_total), (2, Some(12)));

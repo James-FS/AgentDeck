@@ -3,6 +3,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { commands, type DesktopError, type OverviewSummary_Serialize, type QuotaSummary_Serialize, type UsageGroup_Serialize } from '../../generated/bindings'
 import { useDesktop } from '../../app/desktop'
 import { localDayKey } from '../usage/insights'
+import { quotaNeedsExpiryUpdate } from '../usage/quotaDisplay'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 
 export const tokenParts = ['input_uncached', 'cache_read', 'cache_write', 'output_total'] as const
@@ -101,7 +102,18 @@ export function useSummary(tray = false) {
       needsFull = true
       void summaryQueue.refresh(false)
     }, { immediate:true })
-    watch(() => desktop.usageChange, () => summaryQueue.refresh(false))
+    watch(() => desktop.usageChange, change => {
+      const now = new Date()
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime()
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
+      if (change && summary.value?.local_day === localDayKey(now) &&
+          ((change.range_start !== null && change.range_start >= end) ||
+           (change.range_end !== null && change.range_end <= start))) return
+      void summaryQueue.refresh(false)
+    }, { flush:'sync' })
+    watch(() => desktop.usage, () => {
+      if (quotas.value.some(q => quotaNeedsExpiryUpdate(q.state))) void quotaQueue.refresh()
+    })
     watch(() => desktop.quota, () => quotaQueue.refresh())
   }
   return { summary, quotas, error, quotaError, loading, read }

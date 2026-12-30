@@ -6,7 +6,7 @@ import { savedText, usePreferences } from '../../app/preferences'
 import { commands, type Agent, type QuotaError, type QuotaState_Serialize, type QuotaSummary_Serialize } from '../../generated/bindings'
 import { instanceLabel } from '../../shared/display'
 import DeckSelect from '../../shared/DeckSelect.vue'
-import { discoverQuotaOptions, selectOverviewQuotas, useQuotaDisplay, type QuotaOption } from './quotaDisplay'
+import { discoverQuotaOptions, quotaNeedsExpiryUpdate, selectOverviewQuotas, useQuotaDisplay, type QuotaOption } from './quotaDisplay'
 
 const props = withDefaults(defineProps<{ agents: Agent[]; quotas?: QuotaSummary_Serialize[] }>(), { quotas: () => [] })
 const ui = usePreferences()
@@ -93,7 +93,10 @@ watch(() => props.agents, agents => {
 }, { immediate: true })
 watch(() => selected.value?.id,
   () => quotaAction('read'), { immediate: true })
-watch([() => state.quota], () => { if (!quotaBusy.value) void quotaAction('sync') })
+watch(() => state.quota, () => { if (!quotaBusy.value) void quotaAction('sync') })
+watch(() => state.usage, () => {
+  if (!quotaBusy.value && quotaState.value && quotaNeedsExpiryUpdate(quotaState.value)) void quotaAction('sync')
+})
 </script>
 
 <template>

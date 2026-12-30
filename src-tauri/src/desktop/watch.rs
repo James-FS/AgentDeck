@@ -201,7 +201,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
     loop {
         // Bound the debounce under continuous writes, even when notifications
         // arrive faster than the quiet period.
-        let ready = batch.pending()
+        let ready = batch.usage
             && pending_since.is_some_and(|t: Instant| t.elapsed() >= Duration::from_secs(1));
         match if ready {
             None
@@ -314,7 +314,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                 }
             }
         }
-        if batch.pending() {
+        if batch.usage {
             pending_since.get_or_insert_with(Instant::now);
         }
     }
