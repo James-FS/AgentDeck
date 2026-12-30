@@ -449,9 +449,19 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let cycle = std::env::args().any(|v| v == "--cycle");
     let silent = std::env::args().any(|v| v == "--silent");
     let invoke = api.invoke_handler();
+    #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+    let fixture = tauri::generate_handler![crate::extensions::panel_fixture::exn_fixture];
     let app = tauri::Builder::default()
         .manage(commands::DocumentSelectionState::default())
         .invoke_handler(move |call| {
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            if call.message.command() == "exn_fixture" {
+                if isolated() && call.message.webview_ref().label() == "main" {
+                    return fixture(call);
+                }
+                call.resolver.reject(DesktopError::Unsupported);
+                return true;
+            }
             if crate::extensions::authorized(&call.message) {
                 invoke(call)
             } else {

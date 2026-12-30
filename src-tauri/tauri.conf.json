@@ -17,7 +17,7 @@
       "capabilities": [
         {
           "identifier": "main-events",
-          "windows": [
+          "webviews": [
             "main"
           ],
           "permissions": [
@@ -34,7 +34,7 @@
         },
         {
           "identifier": "popover-events",
-          "windows": ["popover"],
+          "webviews": ["popover"],
           "permissions": [
             "core:event:allow-listen",
             "core:event:allow-unlisten",

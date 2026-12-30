@@ -1,6 +1,8 @@
 //! Local overlay packages. Only the shipped package and explicit development
 //! packages in an isolated debug profile participate. No install scripts.
 mod overlay;
+#[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+pub(crate) mod panel_fixture;
 
 use crate::desktop::{self, DesktopError, extension_activity};
 use serde::{Deserialize, Serialize};
@@ -402,6 +404,10 @@ pub(crate) fn authorized(message: &tauri::ipc::InvokeMessage<tauri::Wry>) -> boo
 }
 
 fn allowed(label: &str, command: &str) -> bool {
+    // An embedded child never inherits the main document's application commands.
+    if label == "extension-native-proof" {
+        return false;
+    }
     if command == "manage_extension" {
         return label == "main";
     }
@@ -415,6 +421,32 @@ fn allowed(label: &str, command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn child_view_does_not_inherit_main_or_overlay_grants() {
+        for command in [
+            "probe",
+            "manage_extension",
+            "overlay_source",
+            "overlay_summary",
+        ] {
+            assert!(!allowed("extension-native-proof", command));
+        }
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let grants = config["app"]["security"]["capabilities"]
+            .as_array()
+            .unwrap();
+        for grant in grants {
+            assert!(grant.get("windows").is_none());
+            let views = grant["webviews"].as_array().unwrap();
+            assert!(
+                views
+                    .iter()
+                    .all(|v| matches!(v.as_str(), Some("main" | "popover")))
+            );
+        }
+    }
+
     #[test]
     fn bundled_overlay_is_disabled_until_granted_and_bound_to_its_package() {
         let root = tempfile::tempdir().unwrap();

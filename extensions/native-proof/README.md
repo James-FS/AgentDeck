@@ -1,0 +1,10 @@
+# EXN-01 offline Windows staging fixture
+
+This is a **decision fixture**, not an installable extension platform or an enabled news feature. It only uses the second, synthetic text-deduplication package. No network, storage, application state, native command or shell API is passed to that package. The existing Chestnut package bytes and consent marker stay untouched.
+
+- `exn-native-proof` opts into Tauri's existing unstable multi-WebView API for this experiment. The command exists only in a Windows Debug feature build with an isolated test profile and is callable only by the main WebView. Release and ordinary Debug builds do not expose it.
+- The fixture creates a separate native child WebView inside the main window. Core capabilities target named WebViews, not all children of a window. The native application dispatcher denies the fixture all application commands; the main document never evaluates package code.
+- An opaque frame receives immutable fixture code and a private message port from its own trusted wrapper. A dedicated Worker performs line deduplication. Navigation/downloads/permissions/new windows are restricted and the fixture frame CSP forbids network connections. This is not a production permission grant.
+- Browser mode: `npm ci --prefix src`, install the locked Playwright browser, then `node extensions/native-proof/test.mjs --browser`. This checks the normal offline workflow only, not Windows isolation.
+- Windows mode: the dedicated pull-request workflow builds the debug feature into `work/exn-native-target`, uses a fresh synthetic data directory and WebView2 profile, opens Chestnut, repeatedly opens and closes the child, observes its worker cleanup, and inspects the declared frame/capability contract at three process scale factors. Artifacts are **only** fixture screenshots and measurement JSON, not browser profiles.
+- The CI run does not change system DPI, run the production app, exercise production news networking, or prove arbitrary third-party code safe. Keep the production network bridge closed until EXN-01's independent native security review and remaining acceptance checks are complete.
