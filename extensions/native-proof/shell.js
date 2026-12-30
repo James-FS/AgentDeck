@@ -6,6 +6,14 @@ const grant=location.hash.slice(1)
 if((globalThis.__TAURI_INTERNALS__ && !grant) || (grant && (!/^[a-f0-9]{64}\.\d+$/.test(grant) || grant.split('.')[0]!==digest))){
   document.body.dataset.authorization='denied';throw Error('Offline package not authorized')
 }
+if(globalThis.__TAURI_INTERNALS__){
+  // Only the trusted wrapper can acknowledge its native instance. Never send its
+  // value to an iframe, Worker, IPC result, location, diagnostic or screenshot.
+  if(typeof window.exnInstance!=='string' || !await globalThis.__TAURI_INTERNALS__.invoke('exn_active_panel',{instance:window.exnInstance})){
+    document.body.dataset.authorization='denied';throw Error('Inactive offline instance')
+  }
+  document.body.dataset.instance='acknowledged'
+}
 document.body.dataset.digest=digest
 const pkg=JSON.parse(bytes)
 const frame = document.querySelector('iframe')

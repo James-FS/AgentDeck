@@ -461,11 +461,20 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let fixture: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         crate::extensions::panel_fixture::exn_fixture,
         crate::extensions::panel_fixture::exn_offline_canary,
-        crate::extensions::panel_fixture::exn_fixture_manifest
+        crate::extensions::panel_fixture::exn_fixture_manifest,
+        crate::extensions::panel_fixture::exn_active_panel
     ];
     let app = tauri::Builder::default()
         .manage(commands::DocumentSelectionState::default())
         .invoke_handler(move |call| {
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            if call.message.command() == "exn_active_panel" {
+                if isolated() && call.message.webview_ref().label() == "extension-native-proof" {
+                    return fixture(call);
+                }
+                call.resolver.reject(DesktopError::Unsupported);
+                return true;
+            }
             #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
             if matches!(
                 call.message.command(),

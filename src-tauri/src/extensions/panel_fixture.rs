@@ -15,6 +15,7 @@ const BYTES: &[u8] = include_bytes!("../../../extensions/native-proof/sample.ade
 struct Grant {
     digest: Option<String>,
     generation: u64,
+    instance: Option<String>,
 }
 pub(super) struct ProofRecord {
     digest: String,
@@ -43,6 +44,9 @@ impl ProofRecord {
             digest: crate::resources::digest(BYTES),
             grant: Mutex::default(),
         })
+    }
+    fn accepts_instance(&self, id: &str, g: &Grant, digest: &str, instance: &str) -> bool {
+        self.accepts(id, g, digest) && g.instance.as_deref() == Some(instance)
     }
     fn accepts(&self, id: &str, g: &Grant, digest: &str) -> bool {
         id == ID && self.digest == digest && g.digest.as_deref() == Some(digest)
@@ -81,6 +85,30 @@ pub(crate) fn exn_fixture_manifest(
         id: ID,
         digest: proof.digest.clone(),
     })
+}
+/// Acknowledges this compiled child wrapper, not an operation on user data.
+/// The top-level value comes from the native initializer, never a URL or frame message.
+#[tauri::command]
+pub(crate) async fn exn_active_panel(
+    app: AppHandle,
+    webview: Webview,
+    instance: String,
+) -> Result<bool, DesktopError> {
+    if !desktop::isolated() || webview.label() != LABEL {
+        return Err(DesktopError::Unsupported);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<Registry>();
+        let record = registry.1.as_ref().ok_or(DesktopError::Unsupported)?;
+        let grant = record.grant.lock().map_err(|_| DesktopError::Busy)?;
+        if record.accepts_instance(ID, &grant, &record.digest, &instance) {
+            Ok(true)
+        } else {
+            Err(DesktopError::Unsupported)
+        }
+    })
+    .await
+    .map_err(|_| DesktopError::Window)?
 }
 /// No arguments, no application data, no side effects.
 #[tauri::command]
@@ -123,6 +151,7 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
             if matches!(action, FixtureAction::Revoke) {
                 g.digest = None
             }
+            g.instance = None;
             g.generation = g.generation.checked_add(1).ok_or(DesktopError::Window)?;
             if let Some(v) = current {
                 v.close()?
@@ -157,23 +186,36 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
                 return Err(DesktopError::Unsupported);
             }
             target.set_fragment(Some(&format!("{}.{}", r.digest, g.generation)));
+            use ring::rand::{SecureRandom, SystemRandom};
+            let mut bytes = [0u8; 32];
+            SystemRandom::new()
+                .fill(&mut bytes)
+                .map_err(|_| DesktopError::Window)?;
+            let instance = crate::resources::digest(&bytes);
             let builder = WebviewBuilder::new(LABEL, WebviewUrl::External(target.clone()))
+                .initialization_script(format!(
+                    "if (self === top) Object.defineProperty(window, 'exnInstance', {{value:'{instance}'}})"
+                ))
                 .disable_drag_drop_handler()
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_permission_request(|_, _| PermissionResponse::Deny)
                 .on_download(|_, _| false)
-                .on_navigation(move |u| u == &target || u.as_str() == "about:srcdoc");
+                .on_navigation(move |u| navigation_allowed(&target, u));
             let child = parent.add_child(
                 builder,
                 LogicalPosition::new(200., 60.),
                 LogicalSize::new(640., 360.),
             )?;
+            g.instance = Some(instance);
             if interactive {
                 child.set_focus()?;
             }
             Ok(true)
         }
     }
+}
+fn navigation_allowed(expected: &tauri::Url, actual: &tauri::Url) -> bool {
+    actual == expected || actual.as_str() == "about:srcdoc"
 }
 #[cfg(test)]
 mod tests {
@@ -188,10 +230,42 @@ mod tests {
         let g = Grant {
             digest: Some(r.digest.clone()),
             generation: 1,
+            instance: None,
         };
         assert!(r.accepts(ID, &g, &r.digest));
         assert!(!r.accepts("agentdeck.chestnut", &g, &r.digest));
         assert!(!r.accepts(ID, &g, &crate::resources::digest(b"changed fixture")));
         assert!(!r.accepts(ID, &Grant::default(), &r.digest));
+        let previous = Grant {
+            digest: Some(r.digest.clone()),
+            instance: Some("old-tag".into()),
+            generation: 1,
+        };
+        let current = Grant {
+            digest: Some(r.digest.clone()),
+            instance: Some("new-tag".into()),
+            generation: 2,
+        };
+        assert!(r.accepts_instance(ID, &current, &r.digest, "new-tag"));
+        assert!(!r.accepts_instance(ID, &current, &r.digest, "old-tag"));
+        assert!(!r.accepts_instance(ID, &previous, &r.digest, "new-tag"));
+        assert!(!r.accepts_instance(ID, &Grant::default(), &r.digest, "old-tag"));
+        // Static policy only: no file access, network request or real profile.
+        let target = tauri::Url::parse("http://localhost:1420/exn-proof.html#example").unwrap();
+        assert!(navigation_allowed(&target, &target));
+        assert!(navigation_allowed(
+            &target,
+            &tauri::Url::parse("about:srcdoc").unwrap()
+        ));
+        for other in [
+            "file:///synthetic/nonexistent",
+            "https://example.invalid/fixture",
+            "http://localhost:1420/other",
+        ] {
+            assert!(!navigation_allowed(
+                &target,
+                &tauri::Url::parse(other).unwrap()
+            ));
+        }
     }
 }

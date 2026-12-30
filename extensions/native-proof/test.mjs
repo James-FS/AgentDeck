@@ -127,18 +127,18 @@ async function native(scale) {
     expect(record.id).toBe('fixtures.text');expect(record.digest).toMatch(/^[a-f0-9]{64}$/)
     const denied=async op=>{let verdict='allowed';try{await op()}catch(e){verdict=String(e)}expect(verdict).toContain('Unsupported')}
     stage.phase='before-grant';await denied(()=>control('Open'))
-    expect(await main.evaluate(observeGrants)).toEqual(['allowed','allowed'])
+    expect(await main.evaluate(observeGrants)).toEqual(['allowed','allowed','allowed'])
     expect(await main.evaluate(sample,observed.target('control'))).toBe('returned');expect(observed.counts.control).toBe(1)
     await call('manage_extension',{id:pet.id,action:'Enable'});await call('manage_extension',{id:pet.id,action:'Show'})
     const petView=()=>context.pages().find(p=>p.url().endsWith('/overlay.html'))
     await expect.poll(()=>Boolean(petView()),{timeout:12000}).toBe(true)
     const buddy=petView().frameLocator('iframe').locator('#buddy')
-    await expect(buddy).toBeVisible();expect(await petView().evaluate(observeGrants)).toEqual(['denied','denied'])
+    await expect(buddy).toBeVisible();expect(await petView().evaluate(observeGrants)).toEqual(['denied','denied','denied'])
     stage.phase='popover';await control('ShowPopover')
     const findPopover=async()=>{for(const p of context.pages())if(p!==main && p!==petView() && await p.evaluate(()=>globalThis.__TAURI_INTERNALS__?.metadata?.currentWebview?.label).catch(()=>null)==='popover')return p}
     await expect.poll(async()=>Boolean(await findPopover()),{timeout:12000}).toBe(true)
     const pop=await findPopover();await expect(pop.locator('main.popover')).toBeVisible()
-    expect(await pop.evaluate(observeGrants)).toEqual(['denied','denied'])
+    expect(await pop.evaluate(observeGrants)).toEqual(['denied','denied','allowed'])
     const cdp=await browser.newBrowserCDPSession(),targets=async()=>(await cdp.send('Target.getTargets')).targetInfos
     const match=u=>u.startsWith(url.origin+'/exn-proof.html#'+record.digest+'.')
     stage.cycles=[];let last
@@ -149,6 +149,8 @@ async function native(scale) {
       expect(panel.url()).not.toBe(last);last=panel.url()
       await checkFixture(panel,scale,i)
       expect(await panel.locator('body').getAttribute('data-digest')).toBe(record.digest)
+      await expect(panel.locator('body')).toHaveAttribute('data-instance','acknowledged')
+      expect(await panel.frameLocator('iframe').locator('html').evaluate(()=>typeof window.exnInstance)).toBe('undefined')
       await expect.poll(()=>panel.workers().length).toBe(1)
       const ids=(await targets()).filter(t=>t.url===panel.url()).map(t=>t.targetId);expect(ids.length).toBeGreaterThan(0)
       const frame=panel.frames().find(f=>f!==panel.mainFrame()),worker=panel.workers()[0]

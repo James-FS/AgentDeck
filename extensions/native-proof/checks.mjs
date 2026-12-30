@@ -1,19 +1,19 @@
-// Only two fixed, side-effect-free diagnostics. No input-defined command or target.
+// Only three fixed, side-effect-free diagnostics. No input-defined command or target.
 import {createServer} from 'node:http'
 export async function observeGrants() {
   async function check(op) {
     const api=globalThis.__TAURI_INTERNALS__
     if(typeof api?.invoke!=='function')return 'no-native-transport'
     try {
-      const value=await api.invoke(op)
-      return (op==='exn_offline_canary' && value==='exn-constant') ||
+      const value=await api.invoke(op,op==='probe'?{request:{version:1}}:undefined)
+      return (op==='exn_offline_canary' && value==='exn-constant') || (op==='probe' && value?.name==='AgentDeck P0') ||
         (op==='plugin:window|is_maximized' && typeof value==='boolean')?'allowed':'unexpected'
     }catch(e){const text=String(e)
-      if(op==='exn_offline_canary' && text==='Unsupported')return 'denied'
+      if((op==='exn_offline_canary'|| op==='probe') && text==='Unsupported')return 'denied'
       if(op==='plugin:window|is_maximized' && /not allowed|not permitted|denied/i.test(text))return 'denied'
       return 'unexpected'}
   }
-  return [await check('exn_offline_canary'),await check('plugin:window|is_maximized')]
+  return [await check('exn_offline_canary'),await check('plugin:window|is_maximized'),await check('probe')]
 }
 export async function observer() {
   const counts={control:0,wrapper:0,frame:0,worker:0,navigation:0}
