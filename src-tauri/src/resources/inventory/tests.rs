@@ -500,7 +500,7 @@ fn v2_upgrade_preserves_skill_binding_and_preferences() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))
             .unwrap(),
-        12
+        13
     );
     let current = detail(&db, &old.binding_id).unwrap().entry;
     assert_eq!(current.resource_id, old.resource_id);

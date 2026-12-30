@@ -399,6 +399,7 @@ it('routes data events by scope and keeps the main window and draft when close i
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'get_overview_summary') return summary
+    if (command === 'get_usage_summary') return summary.trend
     if (command === 'get_overview_quotas') return summary.quotas
     if (command === 'set_tray_language') return null
     if (command === 'get_overview_quotas') return []
@@ -409,7 +410,7 @@ it('routes data events by scope and keeps the main window and draft when close i
   const { view, router, store } = await open()
   for (const [event, payload, expected] of [
     ['resources-changed', { source:'library' }, 'get_overview_summary'],
-    ['usage-updated', { source:'watcher', range_start:null, range_end:null,records_changed:true,quota_changed:false }, 'get_overview_summary'],
+    ['usage-updated', { source:'watcher', range_start:null, range_end:null,records_changed:true,quota_changed:false }, 'get_usage_summary'],
     ['usage-updated', { source:'watcher', range_start:null, range_end:null,records_changed:false,quota_changed:true }, 'get_overview_quotas'],
     ['quota-updated', { instance_id:'codex-1', snapshot_at:null, status:'Unavailable' }, 'get_overview_quotas'],
     ['desktop-state-changed', {}, 'get_desktop_state'],

@@ -378,7 +378,7 @@ fn migration_v6() {
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
                 .unwrap(),
-            12
+            13
         );
     }
 }
@@ -710,4 +710,32 @@ fn model_trend_is_filtered_per_bucket_and_includes_unassigned_usage() {
         .is_empty()
     );
     assert!(model_buckets(&db, query()).is_err());
+}
+
+#[test]
+fn session_detail_uses_composite_identity_and_retains_scoped_summary() {
+    let db = storage::open(std::path::Path::new(":memory:")).unwrap();
+    db.execute_batch("INSERT INTO usage_sources VALUES('source','instance'),('other','other-instance');
+        INSERT INTO usage_records(source_key,record_key,session_id,occurred_at_ms,model,semantics,speed_quality,output_total)
+        VALUES('source','r1','session',1,'a','CodexThread','Unavailable',5),
+              ('source','r2','session',2,'b','CodexThread','Unavailable',7),
+              ('other','r1','session',1,'a','CodexThread','Unavailable',200)").unwrap();
+    assert!(session(&db, "invalid key".into()).unwrap().is_none());
+    let key = serde_json::json!(["source", "session"]).to_string();
+    let total = session(&db, key.clone()).unwrap().unwrap();
+    assert_eq!((total.requests, total.output_total), (2, Some(12)));
+    let performance = session_performance(
+        &db,
+        key,
+        Some(UsageQuery {
+            start_ms: 0,
+            end_ms: 2,
+            model: Some("a".into()),
+            ..query()
+        }),
+        0,
+    )
+    .unwrap();
+    assert_eq!(performance.records.len(), 1);
+    assert_eq!(performance.summary.unwrap().output_total, Some(5));
 }

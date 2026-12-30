@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Agent, QuotaSummary_Serialize } from '../../generated/bindings'
+import type { Agent, QuotaSummary_Serialize, QuotaState_Serialize } from '../../generated/bindings'
 
 export type QuotaDisplayMode = 'auto' | 'custom'
 
@@ -41,6 +41,11 @@ export function quotaKey(instanceId: string, accountId: string | null | undefine
 
 export function hasMeasuredWindow(quota: QuotaSummary_Serialize): boolean {
   return !!quota.state.snapshot?.windows.some(window => window.used_ratio !== null)
+}
+
+export function quotaNeedsExpiryUpdate(state:QuotaState_Serialize, now = Date.now()): boolean {
+  const expiry = state.snapshot?.expires_at_ms
+  return state.status !== 'Expired' && expiry != null && expiry <= now
 }
 
 export function hasQuotaSnapshot(quota: QuotaSummary_Serialize): boolean {

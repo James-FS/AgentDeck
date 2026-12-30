@@ -4,7 +4,7 @@ use crate::{
     backup, resources,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Seek},
     path::{Path, PathBuf},
@@ -22,6 +22,8 @@ pub struct RefreshUsage {
     pub quota_updates: u32,
     #[serde(skip)]
     pub activity: live::ActivityMap,
+    #[serde(skip)]
+    pub existing_records_changed: bool,
 }
 
 struct Candidate<'a> {
@@ -128,17 +130,120 @@ fn owner<'a>(
         .min_by(|a, b| (&a.agent.id, &a.path).cmp(&(&b.agent.id, &b.path))))
 }
 
+// A modification to an already owned, single-link JSONL stream can skip
+// discovery of unrelated history. New identities, overlapping roots, links,
+// and Harness generation selection still require the full ownership check.
+fn known_files<'a>(
+    db: &Connection,
+    agents: &'a [resources::Agent],
+    paths: &BTreeSet<PathBuf>,
+) -> UsageResult<Option<BTreeMap<String, Vec<Candidate<'a>>>>> {
+    let mut files = BTreeMap::new();
+    for path in paths {
+        if path.extension().and_then(|s| s.to_str()) != Some("jsonl")
+            || backup::check(path).is_err()
+            || !path.is_file()
+        {
+            return Ok(None);
+        }
+        let mut matching = Vec::new();
+        for agent in agents {
+            let root = Path::new(&agent.root).join(adapter::directory(agent.client));
+            for parent in path.ancestors().skip(1) {
+                if resources::same_entry(parent, &root)? {
+                    matching.push(agent);
+                    break;
+                }
+            }
+        }
+        let [agent] = matching.as_slice() else {
+            return Ok(None);
+        };
+        if agent.client == resources::Client::DeepSeekHarness {
+            return Ok(None);
+        }
+        let Ok(file) = File::open(path) else {
+            return Ok(None);
+        };
+        if !matches!(single_link(&file), Ok(true)) {
+            return Ok(None);
+        }
+        let Ok(id) = physical(&file) else {
+            return Ok(None);
+        };
+        let previous: Option<String> = db
+            .query_row(
+                "SELECT source_key FROM usage_cursors WHERE file_id=?",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if previous.as_deref() != Some(agent.id.as_str()) {
+            return Ok(None);
+        }
+        files.entry(id).or_insert_with(Vec::new).push(Candidate {
+            agent,
+            path: path.clone(),
+            artifact: None,
+        });
+    }
+    Ok(Some(files))
+}
+
+#[cfg(unix)]
+fn single_link(file: &File) -> UsageResult<bool> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.nlink() == 1)
+}
+
+#[cfg(windows)]
+fn single_link(file: &File) -> UsageResult<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // The borrowed handle and writable output structure remain valid.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(info.nNumberOfLinks == 1)
+}
+
 pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {
+    refresh_paths(db, full, None)
+}
+
+pub(crate) fn refresh_paths(
+    db: &mut Connection,
+    full: bool,
+    paths: Option<&BTreeSet<PathBuf>>,
+) -> UsageResult<RefreshUsage> {
     let agents = resources::agents(db).map_err(|_| UsageError::Database)?;
     let mut report = RefreshUsage::default();
-    for (physical_id, entries) in discover(&agents, &mut report)? {
+    let known = if !full {
+        match paths {
+            Some(paths) => known_files(db, &agents, paths)?,
+            None => None,
+        }
+    } else {
+        None
+    };
+    let incremental = known.is_some();
+    let files = match known {
+        Some(files) => files,
+        None => discover(&agents, &mut report)?,
+    };
+    for (physical_id, entries) in files {
         let Some(candidate) = owner(db, &physical_id, &entries)? else {
             report.ambiguous_files += 1;
             continue;
         };
         backup::check(&candidate.path)?;
         let mut file = File::open(&candidate.path)?;
-        if physical(&file)? != physical_id {
+        if physical(&file)? != physical_id
+            || (incremental && !matches!(single_link(&file), Ok(true)))
+        {
             return Err(UsageError::StaleCursor);
         }
         let agent = candidate.agent;
@@ -163,6 +268,7 @@ pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {
                 Ok(batch) => {
                     report.scanned_files += 1;
                     report.inserted += batch.inserted as u32;
+                    report.existing_records_changed |= batch.existing_records_changed;
                 }
                 Err(UsageError::ReadFailed | UsageError::InvalidRecord) => {
                     report.unreadable_sessions += 1
@@ -221,6 +327,7 @@ pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {
         })?;
         report.scanned_files += 1;
         report.inserted += result.inserted as u32;
+        report.existing_records_changed |= result.existing_records_changed;
         report.quota_updates += u32::from(result.quota_changed);
     }
     Ok(report)

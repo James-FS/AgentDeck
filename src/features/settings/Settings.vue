@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { RadioGroupRoot, RadioGroupItem } from 'reka-ui'
 import { themes, languages, usePreferences } from '../../app/preferences'
+import { quotaNeedsExpiryUpdate } from '../usage/quotaDisplay'
 import { useDesktop } from '../../app/desktop'
 import { commands, type Agent, type QuotaSummary_Serialize } from '../../generated/bindings'
 
@@ -79,7 +80,9 @@ if (native) {
       if (current === agentRequest) agentListError.value = t.value.errors.Event
     }
   }, { immediate: true })
-  watch([() => desktop.resources, () => desktop.quota, () => desktop.usage], async () => {
+  watch([() => desktop.resources, () => desktop.quota, () => desktop.usage], async ([resources, quota], [previousResources, previousQuota]) => {
+    if (resources === previousResources && quota === previousQuota &&
+        !quotas.value.some(q => quotaNeedsExpiryUpdate(q.state))) return
     const current = ++quotaSummaryRequest
     try {
       const result = await commands.getOverviewQuotas()

@@ -770,7 +770,7 @@ fn codex_turn_history_backfills_once_and_keeps_request_evidence_separate() {
     )
     .unwrap();
     assert_eq!(refresh(&mut db, false).unwrap().inserted, 3);
-    db.execute_batch("DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output;
+    db.execute_batch("DROP INDEX usage_record_turn; DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output;
         ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed;
         PRAGMA user_version=11;").unwrap();
     drop(db);
@@ -815,8 +815,13 @@ fn codex_turn_history_backfills_once_and_keeps_request_evidence_separate() {
     )
     .unwrap();
     drop(out);
-    for full in [false, false, true] {
-        assert_eq!(refresh(&mut db, full).unwrap().inserted, 0);
+    for (round, full) in [false, false, true].into_iter().enumerate() {
+        let report = refresh(&mut db, full).unwrap();
+        assert_eq!(report.inserted, 0);
+        if round == 0 {
+            // A task_complete can change performance without new requests.
+            assert!(report.existing_records_changed);
+        }
         let row = &summary(&db)[0];
         assert_eq!(
             (
@@ -895,4 +900,40 @@ fn live_events_follow_codex_activity_before_usage_and_after_abort() {
         live::Phase::Aborted
     );
     assert!(refresh(&mut db, false).unwrap().activity.is_empty());
+}
+
+#[test]
+fn known_append_scans_only_dirty_stream_and_rotation_falls_back() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = crate::storage::open(&dir.path().join("db")).unwrap();
+    let path = add(&db, dir.path(), Client::ClaudeCode);
+    fs::write(&path, claude(1)).unwrap();
+    for i in 2..102 {
+        fs::write(path.with_file_name(format!("archive-{i}.jsonl")), "").unwrap();
+    }
+    let initial = refresh(&mut db, false).unwrap();
+    assert_eq!(initial.scanned_files, 101);
+    assert_eq!(initial.inserted, 1);
+    let dirty = BTreeSet::from([path.clone()]);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(claude(2).as_bytes())
+        .unwrap();
+    let append = refresh_paths(&mut db, false, Some(&dirty)).unwrap();
+    assert_eq!((append.scanned_files, append.inserted), (1, 1));
+    assert_eq!(summary(&db)[0].requests, 2);
+    // A different physical stream at the old pathname must not inherit the old
+    // cursor, even when presented as a generic Modify event.
+    fs::rename(&path, path.with_file_name("rotated.jsonl")).unwrap();
+    fs::write(&path, claude(3)).unwrap();
+    let rotated = refresh_paths(&mut db, false, Some(&dirty)).unwrap();
+    assert_eq!((rotated.scanned_files, rotated.inserted), (102, 1));
+    assert_eq!(summary(&db)[0].requests, 3);
+    fs::hard_link(&path, path.with_file_name("alias.jsonl")).unwrap();
+    let hardlink = refresh_paths(&mut db, false, Some(&dirty)).unwrap();
+    assert!(hardlink.scanned_files > 1);
+    assert_eq!(summary(&db)[0].requests, 3);
 }

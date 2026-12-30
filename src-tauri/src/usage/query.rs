@@ -148,7 +148,7 @@ pub fn groups(
     db: &Connection,
     q: UsageQuery,
     page: Option<u32>,
-    session: Option<String>,
+    session: Option<(&str, &str)>,
 ) -> UsageResult<Vec<UsageGroup>> {
     if q.start_ms >= q.end_ms {
         return Err(UsageError::InvalidRange);
@@ -167,6 +167,14 @@ pub fn groups(
         (Some(_), _) => "max(occurred_at_ms) DESC, 1",
         _ => "1",
     };
+    // A selected session has a known composite key. Keep the predicates
+    // sargable so its summary and performance evidence use usage_session
+    // rather than evaluating a JSON expression over the historical time range.
+    let session_filter = if session.is_some() {
+        "AND source_key = ?10 AND session_id = ?13"
+    } else {
+        "AND ?10 IS NULL AND ?13 IS NULL"
+    };
     // The ratio must use the same rows on both sides. A missing cache-write
     // counter is only optional for clients with an inclusive prompt counter.
     let sql = format!(
@@ -179,7 +187,7 @@ pub fn groups(
                     THEN input_uncached + cache_read
             END AS full_input
             {FILTERED}
-              AND (?10 IS NULL OR json_array(source_key,session_id) = ?10)
+              {session_filter}
         ), complete_turns AS (
             SELECT grp, t.duration_ms, t.first_ms, sum(s.output_total) AS output
             FROM scoped s JOIN usage_turns t USING(source_key,session_id,turn_id)
@@ -216,9 +224,10 @@ pub fn groups(
         q.account_id,
         q.utc_offset_minutes,
         q.weekday_hour,
-        session,
+        session.map(|(source, _)| source),
         if page.is_some() { 50 } else { -1 },
         page.unwrap_or_default(),
+        session.map(|(_, id)| id),
     ])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
@@ -277,7 +286,10 @@ pub(super) fn whole_session() -> UsageQuery {
 }
 
 pub fn session(db: &Connection, id: String) -> UsageResult<Option<UsageGroup>> {
-    Ok(groups(db, whole_session(), None, Some(id))?.pop())
+    let Ok((source, session)) = serde_json::from_str::<(String, String)>(&id) else {
+        return Ok(None);
+    };
+    Ok(groups(db, whole_session(), None, Some((&source, &session)))?.pop())
 }
 
 #[derive(Debug, PartialEq, Serialize, Type)]
@@ -402,8 +414,7 @@ pub fn session_performance(
         )?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    let key = serde_json::to_string(&(source, session)).map_err(|_| UsageError::InvalidRange)?;
-    let summary = groups(&tx, query, None, Some(key))?.pop();
+    let summary = groups(&tx, query, None, Some((&source, &session)))?.pop();
     tx.commit()?;
     let next = (records.len() > PAGE as usize)
         .then(|| offset.checked_add(PAGE))

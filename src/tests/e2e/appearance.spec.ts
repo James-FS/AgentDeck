@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 12))
   await page.addInitScript(() => {
     localStorage.setItem('ui.language', 'en')
     const trend = [0, 400, null, 800, 1200, 600, 1000].map((output, index) => ({
@@ -25,7 +26,7 @@ test.beforeEach(async ({ page }) => {
           callbacks.set(id, callback)
           return id
         },
-        invoke: async (command:string, args: {event:string, handler:number, query?:{dimension:string}}) => {
+        invoke: async (command:string, args: {event:string, handler:number, query?:{dimension:string,start_ms?:number,end_ms?:number}}) => {
           if (command === 'plugin:event|listen') {
             window.addEventListener(args.event, event => callbacks.get(args.handler)!({
               event:args.event, payload: (event as CustomEvent).detail ?? {
@@ -61,6 +62,15 @@ test.beforeEach(async ({ page }) => {
             }
             case 'get_usage_summary': {
               const state = document.documentElement.dataset
+              const start = new Date(2026, 11, 20).getTime()
+              const end = new Date(2026, 11, 27).getTime()
+              if (args.query?.dimension === 'LocalDay' && args.query.start_ms === start && args.query.end_ms === end) {
+                state.trendReads = String(Number(state.trendReads ?? 0) + 1)
+                const result = structuredClone(trend.filter((_,i) => i !== 5))
+                result[result.length - 1].output_total = Number(state.todayTotal ?? today.output_total)
+                if (state.holdSummary) await new Promise<void>(resolve => window.addEventListener('release-summary', () => resolve(), {once:true}))
+                return result
+              }
               state.usageReads = String(Number(state.usageReads ?? 0) + 1)
               if (state.holdBreakdown === 'true' || state.holdBreakdown === args.query?.dimension) {
                 state.breakdownPending = 'true'
@@ -98,7 +108,8 @@ test('background bursts leave one follow-up per in-flight summary, quota and bre
     Object.assign(document.documentElement.dataset,{holdSummary:'true',holdQuotas:'true',holdBreakdown:'true'})
   })
   for (let i = 0; i < 4; i++) await burst()
-  await expect(html).toHaveAttribute('data-summary-reads', String(summary + 1))
+  await expect(html).toHaveAttribute('data-summary-reads', String(summary))
+  await expect(html).toHaveAttribute('data-trend-reads','1')
   await expect(html).toHaveAttribute('data-usage-reads', String(usage + 1))
   await expect(html).toHaveAttribute('data-quota-reads','1')
   await expect(list).toContainText('fixture')
@@ -116,7 +127,8 @@ test('background bursts leave one follow-up per in-flight summary, quota and bre
   await expect(page.locator('.hero-link')).toContainText('1,250')
   await expect(page.locator('.quota-row').first()).toContainText('42%')
   await expect(list).toContainText('follow-up')
-  await expect(html).toHaveAttribute('data-summary-reads', String(summary + 2))
+  await expect(html).toHaveAttribute('data-summary-reads', String(summary))
+  await expect(html).toHaveAttribute('data-trend-reads','2')
   await expect(html).toHaveAttribute('data-usage-reads', String(usage + 2))
   await expect(html).toHaveAttribute('data-quota-reads','2')
 })
@@ -132,7 +144,8 @@ test('manual refresh and dimension changes supersede queued background work imme
     Object.assign(document.documentElement.dataset,{holdSummary:'true',holdBreakdown:'Model'})
     window.dispatchEvent(new Event('usage-updated'))
   })
-  await expect(html).toHaveAttribute('data-summary-reads', String(summary + 1))
+  await expect(html).toHaveAttribute('data-summary-reads', String(summary))
+  await expect(html).toHaveAttribute('data-trend-reads','1')
   await expect(html).toHaveAttribute('data-usage-reads', String(usage + 1))
   await page.evaluate(async () => {
     window.dispatchEvent(new Event('usage-updated'))
@@ -156,7 +169,8 @@ test('manual refresh and dimension changes supersede queued background work imme
   })
   await expect(page.locator('.hero-link')).toContainText('1,500')
   await expect(list).toContainText('new-scope')
-  await expect(html).toHaveAttribute('data-summary-reads', String(summary + 2))
+  await expect(html).toHaveAttribute('data-summary-reads', String(summary + 1))
+  await expect(html).toHaveAttribute('data-trend-reads','1')
   await expect(html).toHaveAttribute('data-usage-reads', String(usage + 3))
 })
 
@@ -181,6 +195,8 @@ test('quota events and out-of-range usage events leave the selected breakdown al
     }}))
   })
   await expect(page.locator('.hero-link')).toContainText('1,200')
+  await expect(html).toHaveAttribute('data-summary-reads', summaryReads!)
+  await expect(html).toHaveAttribute('data-trend-reads','1')
   await expect(html).toHaveAttribute('data-usage-reads', usageReads!)
   await expect(list).toBeVisible()
 })

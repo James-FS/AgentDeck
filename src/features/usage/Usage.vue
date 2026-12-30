@@ -18,6 +18,7 @@ import {
   bucketStart, cacheStats, clipBucket, formatLocalRange, localPeriod, localTimezoneLabel,
   percent, periodLabel, sumKnown, timeWindow, utcInput, useInsightView, vDrill,
 } from './insights'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import {
@@ -348,25 +349,32 @@ async function restoreScroll() {
     scroller.scrollTop = viewState.analyticsScrollTop
   }
 }
-async function read(pageOffset = 0, keepSelection = false): Promise<void> {
-  const preferredSession = keepSelection ? sessionId.value || restoreSession : null
-  const preferredHeatCell = keepSelection ? heatCell.value || restoreHeatCell : ''
+type ReadRequest = { pageOffset: number; keepSelection: boolean; background: boolean }
+const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background }: ReadRequest, isCurrent) => {
+  let preferredSession = keepSelection ? sessionId.value || restoreSession : null
+  let preferredHeatCell = keepSelection ? heatCell.value || restoreHeatCell : ''
   const request = ++revision
-  resetDetail()
-  offset.value = pageOffset
+  if (!background) {
+    resetDetail()
+    offset.value = pageOffset
+    rows.value = []
+    loadedDimension.value = undefined
+    more.value = false
+  }
   error.value = undefined
-  rows.value = []
-  loadedDimension.value = undefined
-  more.value = false
   if (!validRange.value) {
     loading.value = false
     error.value = 'InvalidRange'
     return
   }
   const criteria = query.value
-  loading.value = true
+  if (!background) loading.value = true
   const result = await (page === 'analytics' ? commands.getUsageSummary(criteria) : commands.listSessions(criteria, pageOffset))
-  if (request !== revision) return
+  if (!isCurrent() || request !== revision) return
+  if (background) {
+    preferredSession = sessionId.value || restoreSession
+    preferredHeatCell = heatCell.value || restoreHeatCell
+  }
   loading.value = false
   if (result.status === 'error') error.value = result.error
   else {
@@ -381,7 +389,8 @@ async function read(pageOffset = 0, keepSelection = false): Promise<void> {
       const match = rows.value.find(row => row.bucket === preferredSession)
       const target = match?.bucket ?? (origin.value === 'monitor' ? preferredSession : rows.value[0]?.bucket)
       localStorage.removeItem(key + '.session')
-      if (target) void openSession(target)
+      if (target) void openSession(target, background && target === sessionId.value)
+      else if (background) resetDetail()
     }
     if (preferredHeatCell && dimension.value === 'Heatmap') {
       heatCell.value = rows.value.find(row => row.bucket === preferredHeatCell)?.bucket ?? rows.value[0]?.bucket ?? ''
@@ -390,6 +399,9 @@ async function read(pageOffset = 0, keepSelection = false): Promise<void> {
     restoreHeatCell = ''
     void restoreScroll()
   }
+})
+function read(pageOffset = 0, keepSelection = false): Promise<void> {
+  return readQueue.start({ pageOffset, keepSelection, background:false })
 }
 
 function stepSession(event: KeyboardEvent, delta: number) {
@@ -401,16 +413,16 @@ function stepSession(event: KeyboardEvent, delta: number) {
     next.click()
   }
 }
-async function openSession(id: string) {
+async function openSession(id: string, background = false) {
   const request = ++detailRevision
   sessionId.value = id
-  session.value = undefined
+  if (!background) session.value = undefined
   error.value = undefined
   missing.value = false
   const result = await commands.getSession(id)
   if (request !== detailRevision) return
   if (result.status === 'error') error.value = result.error
-  else if (result.data === null) missing.value = true
+  else if (result.data === null) { session.value = undefined; missing.value = true }
   else {
     session.value = result.data
     localStorage.setItem(key + '.session', id)
@@ -538,7 +550,14 @@ if (desktop) {
     void read()
   })
   void read(Object.keys(route.query).length ? 0 : offset.value, true)
-  watch(() => state.usage, () => { if (!busy.value && !action.value) void read(offset.value, true) })
+  watch(() => state.usageChange, change => {
+    if (!change || busy.value || action.value) return
+    // Whole-session details may span dates outside the visible list filters.
+    // Refresh them on any relevant record change, even outside the list scope.
+    if (page !== 'sessions' && ((change.range_start !== null && change.range_start >= bounds.value.end_ms) ||
+      (change.range_end !== null && change.range_end <= bounds.value.start_ms))) return
+    void readQueue.refresh({ pageOffset:offset.value, keepSelection:true, background:true })
+  }, { flush:'sync' })
   watch(() => state.resources, loadOptions, { immediate: true })
 }
 </script>
@@ -871,7 +890,7 @@ if (desktop) {
           :sessions="page === 'sessions'"
           :title="page === 'sessions' ? t.sessionDetail : selectedHeatRow ? words.selectedSlot + ' · ' + label(selectedHeatRow) : t.dimensions[dimension]"/>
         <SessionPerformance v-if="page === 'sessions' && metricView === 'performance' && sessionId && session"
-          :key="sessionId" :session-id="sessionId" :query="query" :refresh="state.usage"/>
+          :key="sessionId" :session-id="sessionId" :query="query" :refresh="state.usageChange"/>
       </div>
     </div>
     <RecentPerformance v-if="page === 'sessions' && metricView === 'performance'"/>
