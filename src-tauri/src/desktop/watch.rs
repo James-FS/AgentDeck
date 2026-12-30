@@ -127,8 +127,18 @@ struct Batch {
 // For registered projects only, resource discovery reads the documented
 // client configuration/skill roots (not source code or compiled output).
 fn below(path: &PathBuf, root: &PathBuf) -> bool {
-    path.ancestors()
-        .any(|parent| resources::same_entry(parent, root).unwrap_or(true))
+    // The common notification keeps the watch root's spelling. Only perform
+    // Windows ordinal path comparisons for a possible case/spelling alias.
+    if path.starts_with(root) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        path.ancestors()
+            .any(|parent| resources::same_entry(parent, root).unwrap_or(false))
+    }
+    #[cfg(not(windows))]
+    false
 }
 fn project_resource(path: &PathBuf, project: &PathBuf) -> bool {
     resources::same_entry(path, project).unwrap_or(true)

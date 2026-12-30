@@ -162,11 +162,15 @@ fn known_files<'a>(
         if agent.client == resources::Client::DeepSeekHarness {
             return Ok(None);
         }
-        let file = File::open(path)?;
-        if !single_link(&file)? {
+        let Ok(file) = File::open(path) else {
+            return Ok(None);
+        };
+        if !matches!(single_link(&file), Ok(true)) {
             return Ok(None);
         }
-        let id = physical(&file)?;
+        let Ok(id) = physical(&file) else {
+            return Ok(None);
+        };
         let previous: Option<String> = db
             .query_row(
                 "SELECT source_key FROM usage_cursors WHERE file_id=?",
@@ -237,7 +241,9 @@ pub(crate) fn refresh_paths(
         };
         backup::check(&candidate.path)?;
         let mut file = File::open(&candidate.path)?;
-        if physical(&file)? != physical_id || (incremental && !single_link(&file)?) {
+        if physical(&file)? != physical_id
+            || (incremental && !matches!(single_link(&file), Ok(true)))
+        {
             return Err(UsageError::StaleCursor);
         }
         let agent = candidate.agent;

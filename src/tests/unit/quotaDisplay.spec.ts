@@ -10,6 +10,7 @@ import {
   parseQuotaDisplayPrefs,
   QUOTA_DISPLAY_STORAGE_KEY,
   quotaKey,
+  quotaNeedsExpiryUpdate,
   selectOverviewQuotas,
   useQuotaDisplay,
 } from '../../features/usage/quotaDisplay'
@@ -213,4 +214,12 @@ it('persists custom pins and order in QuotaControls without triggering quota IPC
   expect(store.items).toEqual([])
   expect(calls).not.toHaveBeenCalled()
   view.unmount()
+})
+
+it('rereads an observed quota only once its snapshot crosses expiry', () => {
+  const available = makeQuota('a',null,'Available',[{used_ratio:0}])
+  expect(quotaNeedsExpiryUpdate(available.state, now)).toBe(false)
+  expect(quotaNeedsExpiryUpdate(available.state, now + 60_000)).toBe(true)
+  expect(quotaNeedsExpiryUpdate(makeQuota('a',null,'Expired',[{used_ratio:0}]).state, now)).toBe(false)
+  expect(quotaNeedsExpiryUpdate(makeQuota('a',null,'Unavailable').state, now)).toBe(false)
 })
