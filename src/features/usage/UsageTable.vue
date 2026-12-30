@@ -225,7 +225,7 @@ const sortable = computed(() => [
 .metrics a { display:inline-flex; align-items:center; gap:3px }
 .metrics td { white-space:nowrap }
 .metrics td strong { font-weight:600 }
-.metrics td i { display:block; height:3px; margin:3px 0 0 auto; background:var(--solid); border-radius:3px }
+.metrics td i { display:block; height:3px; margin:3px 0 0 auto; background:var(--plot); border-radius:3px }
 .metrics small { display:block }
 .metrics.emptyTiming .perf,.metrics:not(.performance) .perf,.metrics:not(.tokens) .token { display:none }
 .session, .session :is(tbody,tr) { display:block; position:relative }

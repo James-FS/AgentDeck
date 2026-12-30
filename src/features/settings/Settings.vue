@@ -7,12 +7,15 @@ import { themes, languages, usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
 import { commands, type Agent } from '../../generated/bindings'
 
-import { Activity, ArrowUpRight, Database, Folder, Gauge, Languages, Monitor, Moon, Package, Palette, RefreshCw, Sun } from 'lucide-vue-next'
+import { Activity, ArrowUpRight, Database, Folder, Gauge, Languages, Monitor, Moon, Package, Palette, Puzzle, RefreshCw, Sun } from 'lucide-vue-next'
+import LocalExtensions from '../extensions/LocalExtensions.vue'
+import { useExtensions } from '../extensions/useExtensions'
 import AppUpdate from './AppUpdate.vue'
 import DataPackages from './DataPackages.vue'
 import QuotaControls from '../usage/QuotaControls.vue'
 
 const ui = usePreferences()
+const { labels: extensionLabels } = useExtensions()
 const desktop = useDesktop()
 const native = isTauri()
 const route = useRoute()
@@ -25,6 +28,7 @@ const quotaListError = ref('')
 const themeIcons = { system: Monitor, light: Sun, dark: Moon }
 const links = computed(() => [
   ['appearance', t.value.appearance, Palette], ['general', t.value.general, Languages],
+  ['extensions', extensionLabels.value.label, Puzzle],
   ['paths', t.value.paths, Folder], ['background', t.value.background, Activity],
   ['quota', ui.t.usageUi.quota, Gauge], ['maintenance', t.value.maintenance, Database],
   ['packages', t.value.packages, Package], ['version', t.value.updaters, RefreshCw],
@@ -38,9 +42,12 @@ function reveal(id: string) {
   currentSection.value = id
 }
 const listeners = new AbortController()
+watch(() => route.hash, value => {
+  if (native && value === '#extensions') reveal('extensions')
+})
 onMounted(() => {
   if (!native) return
-  if (route.hash === '#background') reveal('background')
+  if (route.hash === '#extensions' || route.hash === '#background') reveal(route.hash.slice(1))
   const main = layout.value!.parentElement!
   const sections = [...links.value].reverse().map(([id]) => layout.value!.querySelector<HTMLElement>('#' + id)!)
   main.addEventListener('scroll', () => {
@@ -152,6 +159,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 
       </section>
       <template v-if="native">
+        <LocalExtensions />
         <section id="paths" tabindex="-1" class="setting">
           <h2>{{ t.paths }}</h2>
           <code class="data-path" v-if="state">{{ state.app_data_dir }}</code>

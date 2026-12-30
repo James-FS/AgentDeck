@@ -80,7 +80,7 @@ $env:TAURI_CONFIG = $null
 Write-Host "Packaging run: $run"
 Assert-NoSourceTarget $PSScriptRoot
 $frontendRoot = Join-Path $repo 'src'
-$frontendInputs = @('app', 'features', 'generated', 'shared', 'index.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts')
+$frontendInputs = @('app', 'features', 'generated', 'shared', 'index.html', 'overlay.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts')
 $backendInputs = @('src', 'icons', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml', 'tauri.conf.json')
 $setupInput = 'packaging\setup.cpp'
 $packagingInputs = @('packaging.ps1', $setupInput)

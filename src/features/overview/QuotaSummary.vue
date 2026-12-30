@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { QuotaSummary_Serialize } from '../../generated/bindings'
-import { clientOf, instanceLabel } from '../../shared/display'
+import { instanceLabel } from '../../shared/display'
 import { usePreferences } from '../../app/preferences'
 
 const props = withDefaults(defineProps<{ quotas: QuotaSummary_Serialize[]; heading?: boolean; interactive?: boolean }>(), { heading: true })
@@ -30,13 +30,14 @@ function period(ms: number) {
   <p v-else-if="quotas.every(q => !q.state.snapshot && q.status === 'Unavailable')">{{ t.quotaNoSnapshot }}</p>
   <template v-else>
     <section v-for="quota in ordered" :key="quota.instance_id + ':' + quota.account_id"
-      class="quota-row" :data-client="clientOf(quota.instance_id)">
+      class="quota-row" :class="{ stale: quota.status === 'Expired' }">
       <component :is="interactive ? 'button' : 'div'" class="identity" @click="interactive && emit('details')">
-        <strong class="agent-mark" :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
+        <strong :title="quota.instance_id">{{ instanceLabel(quota.instance_id) }}<template v-if="quota.account_id"> · {{ quota.account_id }}</template></strong>
         <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' }">{{ ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status }}</span>
       </component>
       <template v-if="quota.state.snapshot">
-        <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window">
+        <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window"
+          :class="{ high: quota.status === 'Available' && window.used_ratio !== null && window.used_ratio >= .9 }">
           <div class="window-line">
             <span><template v-if="window.period_ms !== null">{{ period(window.period_ms) }} · </template>{{ t.quotaUsedShort }}
               <b>{{ window.used_ratio === null ? ui.t.desktop.unknown : percent.format(window.used_ratio) }}</b>
@@ -50,7 +51,8 @@ function period(ms: number) {
           </div>
         </div>
         <details class="quota-times">
-          <summary>{{ quota.state.snapshot.source === 'Local' ? t.unverifiedSource : t.quotaSources.Official }} · {{ t.quotaDetails }}</summary>
+          <summary>{{ quota.state.snapshot.source === 'Local' ? t.unverifiedSource : t.quotaSources.Official }}
+            · {{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaDetails }}</summary>
           <div v-if="quota.state.snapshot.source === 'Local'">{{ t.localQuotaScope }}</div>
           <div>{{ t.quotaSnapshot }} · {{ quota.state.snapshot.fetched_at_ms === null ? ui.t.desktop.unknown : utcTime(quota.state.snapshot.fetched_at_ms) }}</div>
           <div v-if="quota.state.snapshot.expires_at_ms !== null">{{ t.quotaExpires }} · {{ utcTime(quota.state.snapshot.expires_at_ms) }}</div>
@@ -73,16 +75,19 @@ function period(ms: number) {
 .quota-row button.identity { display:flex; width:100%; border:0; border-radius:0; padding:0; min-height:24px; background:transparent; text-align:left }
 button.identity:hover strong { color:var(--accent); text-decoration:underline }
 .identity strong, .window-line b { color:var(--ink) }
-.identity strong { min-width: 0; max-width: 100%; font-weight: 550 }
+.identity strong { min-width: 0; max-width: 100%; font-size:var(--meta); font-weight:600 }
 .identity .quota-state { font-size: var(--small); font-weight: 500; color: var(--quiet) }
 .identity .quota-state.available { color: var(--accent) }
 .identity .expired { color: var(--warn); font-weight: 600 }
-.window { margin-top: 7px }
+.window { margin-top: 11px }
+.stale:not(:has(.quota-times[open])) .window { display:none }
 .window-line, .quota-times { font-size: var(--small); color: var(--quiet) }
 .window-line b { font-size: inherit; letter-spacing: 0; font-weight: 600 }
-.meter { background: var(--hover); height: 4px; margin-top: 4px; border-radius: 2px; overflow: hidden }
-.meter i { display:block; height:100%; background:var(--agent-color,var(--solid)) }
+.meter { background:var(--track); height:5px; margin-top:6px; border-radius:4px; overflow:hidden }
+.meter i { display:block; height:100%; border-radius:inherit; background:light-dark(#515156,#c5c5ca) }
+.high .window-line b { color:var(--warn) }
+.high .meter i { background:var(--warn) }
 @media (forced-colors: active) { .meter i { forced-color-adjust: none; background: Highlight } }
-.quota-times { margin-top:4px }
+.quota-times { margin-top:6px }
 .quota-times summary { padding:4px 0; font:inherit }
 </style>

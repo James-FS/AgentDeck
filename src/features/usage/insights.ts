@@ -13,6 +13,7 @@ type ChartMode = typeof chartModes[number]
 export const useInsightView = defineStore('insight-view', {
   state: () => ({
     overview: 'total' as ChartMode,
+    overviewLine: true,
     overviewDay: '',
     overviewEnd: '',
     analytics: 'total' as ChartMode,

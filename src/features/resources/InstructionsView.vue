@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
-import { RefreshCw, Search } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { usePreferences } from '../../app/preferences'
 import { shortPath } from '../../shared/display'
 import { commands, type Agent, type DocumentText_Serialize as DocumentText, type InstructionCandidate_Serialize as InstructionCandidate, type InstructionQuery_Deserialize as InstructionQuery, type InstructionScan_Serialize as InstructionScan } from '../../generated/bindings'
@@ -152,7 +153,7 @@ onMounted(async () => {
       <div v-else class="instruction-grid">
         <section class="instruction-list">
           <div class="instruction-controls search-controls">
-            <label><Search :size="14" aria-hidden="true"/><input v-model="search" type="search" :aria-label="t.search" :placeholder="t.search"></label>
+            <SearchField v-model="search" :label="t.search"/>
             <select v-model="scope" :aria-label="ui.t.inventoryScope">
               <option value="All">{{ ui.t.inventoryAllScopes }}</option>
               <option v-for="(label, key) in t.scopes" :key="key" :value="key">{{ label }}</option>
@@ -204,8 +205,8 @@ onMounted(async () => {
 <style scoped>
 .instructions-view { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s-3); font-size: var(--meta) }
 .instruction-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) }
-.instruction-controls label { display: grid; min-width: 0; max-width: 100%; gap: var(--s-1); color: var(--quiet); font-size: var(--small) }
-.instruction-controls :is(input, select) { max-width: 100%; min-width: 0; height: 30px; font-size: var(--meta); text-overflow: ellipsis }
+.instruction-controls label:not(.search-field) { display: grid; min-width: 0; max-width: 100%; gap: var(--s-1); color: var(--quiet); font-size: var(--small) }
+.instruction-controls select, .instruction-controls label:not(.search-field) input { max-width: 100%; min-width: 0; height: 30px; font-size: var(--meta); text-overflow: ellipsis }
 .instruction-controls > label:first-child { flex: 1 1 240px; max-width: min(440px, 100%) }
 .inspection-start { display: grid; justify-items: start; gap: 8px; padding-block: var(--s-5); border-top: 1px solid var(--line) }
 .inspection-start h2 { margin: 0; font-size: var(--title) }
@@ -222,9 +223,7 @@ onMounted(async () => {
 .instruction-list button[aria-pressed=true] { background: var(--active); color: var(--accent) }
 .instruction-list code, .instruction-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .search-controls { margin-bottom: var(--s-2) }
-.search-controls label:first-child { display: flex; align-items: center; flex: 1 1 140px; padding-left: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface) }
-.search-controls label:focus-within { border-color: var(--accent) }
-.search-controls input { height: 28px; width: 100%; padding-inline: 4px; border: 0 }
+.search-controls .search-field { flex: 1 1 140px }
 .search-controls select { flex: 1 1 104px }
 .instruction-detail { display: grid; align-content: start; min-width: 0; gap: var(--s-2); border-inline-start: 1px solid var(--line); padding: var(--s-4) 0 var(--s-4) var(--s-5); overflow-wrap: anywhere }
 .instruction-detail h2 { font-size: var(--title); font-weight: 600 }

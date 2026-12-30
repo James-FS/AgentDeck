@@ -157,5 +157,5 @@ article > section { margin-top: var(--s-4); padding-top: var(--s-4); border-top:
 dl { margin-block: var(--s-3); grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) }
 pre { font: var(--meta)/1.55 Consolas, monospace; border-inline-start: 2px solid; white-space: pre-wrap; overflow-wrap: anywhere }
 .removed { background: var(--danger-soft); border-color: var(--danger) }
-.added { background: var(--active); border-color: var(--accent) }
+.added { background: var(--positive); border-color: var(--signal) }
 </style>

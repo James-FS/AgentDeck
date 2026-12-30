@@ -5,6 +5,7 @@ mod backup;
 mod commands;
 mod datapackage;
 mod desktop;
+mod extensions;
 #[cfg(windows)]
 mod https;
 mod library;

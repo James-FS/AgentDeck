@@ -8,7 +8,8 @@ import { commands, type Agent, type Detail_Serialize, type Filter_Deserialize,
   type Group, type SkillBodyExcerpt, type Failure, type Client, type Binding, type Error_Serialize, type LibraryError } from '../../generated/bindings'
 import { savedText, usePreferences } from '../../app/preferences'
 import { libraryError, operationError } from '../../app/translations'
-import { Archive, ArrowLeft, ChevronDown, FileText, GitCompare, Pencil, Plus, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
+import { Archive, ArrowLeft, ChevronDown, FileText, GitCompare, Pencil, Plus, RefreshCw, Star, Tag } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { instanceLabel, shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import { protectDraft, useDesktop } from '../../app/desktop'
@@ -409,11 +410,8 @@ void discover('open')
       </header>
       <fieldset class="filters" :disabled="busy || dirty">
         <div class="search-row">
-          <label class="search-box"><Search :size="14" aria-hidden="true"/>
-            <input v-model="filter.keyword" :placeholder="bodyMode ? t.bodyMode : ui.t.search" :aria-label="bodyMode ? t.bodyMode : ui.t.search"
-              @keyup.enter="submitBodySearch">
-            <button v-if="filter.keyword" class="clear-search" :aria-label="ui.t.clear" @click="clearSearch"><X :size="14"/></button>
-          </label>
+          <SearchField v-model="filter.keyword" class="search-box" :label="bodyMode ? t.bodyMode : ui.t.search"
+            @submit="submitBodySearch" @clear="clearSearch"/>
           <button class="mode-toggle" :aria-label="t.bodyMode" :aria-pressed="bodyMode" :title="t.bodyMode" @click="bodyMode = !bodyMode; bodyKeyword = ''">
             <FileText :size="14" aria-hidden="true"/><span>{{ t.bodyMode }}</span>
           </button>
@@ -714,7 +712,7 @@ void discover('open')
 .add-menu button:hover { background: var(--hover) }
 
 .notice { margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); font-size: var(--meta) }
-.notice.ok { background: var(--active); color: var(--accent); margin-inline: var(--s-5) }
+.notice.ok { background: var(--positive); color: var(--signal); margin-inline: var(--s-5) }
 .notice.err { background: var(--danger-soft); color: var(--danger) }
 .notice.info { background: var(--panel); color: var(--quiet) }
 

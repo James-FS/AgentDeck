@@ -1,3 +1,4 @@
+pub(crate) mod extension_activity;
 mod startup;
 pub mod summary;
 mod tray;
@@ -61,6 +62,8 @@ pub struct ScanProgress {
 #[derive(Serialize, Deserialize, Type, Clone, Event)]
 pub struct UsageUpdated {
     pub source: String,
+    pub records_changed: bool,
+    pub quota_changed: bool,
     #[specta(type=Option<f64>)]
     pub range_start: Option<i64>,
     #[specta(type=Option<f64>)]
@@ -81,6 +84,7 @@ pub struct DesktopAction {
 pub struct DesktopStateChanged {}
 #[derive(Serialize, Type)]
 pub struct DesktopState {
+    extensions: Vec<crate::extensions::ExtensionInfo>,
     collection_paused: bool,
     autostart_enabled: Option<bool>,
     autostart_supported: bool,
@@ -123,7 +127,7 @@ fn now() -> i64 {
         .unwrap()
         .as_millis() as i64
 }
-fn isolated() -> bool {
+pub(crate) fn isolated() -> bool {
     cfg!(debug_assertions) && std::env::var_os("AGENTDECK_TEST_ROOT").is_some()
 }
 pub fn state(app: &AppHandle) -> DesktopState {
@@ -131,6 +135,7 @@ pub fn state(app: &AppHandle) -> DesktopState {
     let enabled = d.startup.enabled();
     let a = d.activity.lock().unwrap();
     DesktopState {
+        extensions: app.state::<crate::extensions::Registry>().list(),
         collection_paused: a.paused,
         autostart_enabled: enabled.ok(),
         autostart_error: enabled.err(),
@@ -146,7 +151,7 @@ pub fn state(app: &AppHandle) -> DesktopState {
         last_usage_refresh_at: a.usage,
     }
 }
-fn changed(app: &AppHandle) {
+pub(crate) fn changed(app: &AppHandle) {
     if let Err(e) = (DesktopStateChanged {}).emit(app) {
         eprintln!("desktop event: {e}")
     }
@@ -260,6 +265,8 @@ pub fn collect(
     for row in stmt.query_map([before], |r| {
         Ok(UsageUpdated {
             source: r.get(0)?,
+            records_changed: true,
+            quota_changed: false,
             range_start: r.get(1)?,
             range_end: r.get(2)?,
         })
@@ -268,9 +275,11 @@ pub fn collect(
             eprintln!("usage event: {e}")
         }
     }
-    if report.inserted == 0
+    if (report.inserted == 0 || report.quota_updates > 0)
         && let Err(e) = (UsageUpdated {
             source: "all".into(),
+            records_changed: full && report.inserted == 0,
+            quota_changed: report.quota_updates > 0,
             range_start: None,
             range_end: None,
         })
@@ -387,14 +396,24 @@ fn tray_startup() {
 pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
     let cycle = std::env::args().any(|v| v == "--cycle");
     let silent = std::env::args().any(|v| v == "--silent");
+    let invoke = api.invoke_handler();
     let app = tauri::Builder::default()
         .manage(commands::DocumentSelectionState::default())
-        .invoke_handler(api.invoke_handler())
+        .invoke_handler(move |call| {
+            if crate::extensions::authorized(&call.message) {
+                invoke(call)
+            } else {
+                call.resolver.reject(DesktopError::Unsupported);
+                true
+            }
+        })
         .setup(move |app| {
             api.mount_events(app)?;
             let dir = commands::data_dir(app.handle())
                 .map_err(|_| std::io::Error::other("app data directory unavailable"))?;
             crate::storage::prepare_directory(&dir)?;
+            app.manage(crate::extensions::Registry::load(&dir)?);
+            crate::extensions::listen(app.handle());
             let paused = dir.join("collection.paused").try_exists()?;
             let tray = tray::install(app.handle(), paused).map_err(|e| {
                 eprintln!("tray setup: {e}");

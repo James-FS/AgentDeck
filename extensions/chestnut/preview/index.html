@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>栗子 · 桌宠预览</title>
+<style>
+/* PLAYER_STYLE */
+:root{font:14px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#203631;background:#f2f5f1;color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:auto;overflow:auto;min-height:100%}
+body{display:grid;place-items:center;min-height:100vh;padding:32px 20px;background:transparent;color-scheme:light}
+main{width:min(720px,100%);min-width:0}
+header,footer,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:22px}
+.name{display:flex;gap:12px;align-items:center}
+h1{font-size:24px;letter-spacing:1px;margin:0}
+p{margin:0;color:#63776f;font-size:13px}
+header small{font-size:12px;padding:4px 9px;background:#e0eae3;border-radius:5px;color:#365d50}
+.stage{position:relative;height:clamp(300px,48vh,440px);border-radius:16px;border:1px solid #cbd9cf;
+ background:radial-gradient(#2b5f471c 1px, transparent 1.2px) center / 18px 18px,#fbfdf9}
+.stage.dark{color-scheme:dark;background:radial-gradient(#d7ffef1c 1px,transparent 1.2px) center / 18px 18px,#182923;border-color:#263e36}
+.stage>button:not(#buddy){position:absolute;top:14px;right:14px;padding:6px 10px;font-size:12px}
+.stage>small{position:absolute;left:18px;top:19px;color:#61746c;letter-spacing:1px}
+.dark>small{color:#c6d5cc}
+#buddy{cursor:pointer;transform:translate(-50%, -50%) scale(var(--scale,1));transform-origin:center}
+#hint{bottom:calc(50% + 56px)}
+.stage.large{--scale:2}
+.stage.large #hint{bottom:calc(50% + 91px)}
+button{font:inherit;font-size:13px;color:#253e34;background:#fff;border:1px solid #ccdad3;padding:8px 15px;border-radius:7px;cursor:pointer}
+button:hover{background:#e6efe9}
+button[aria-pressed=true]{color:#fff;background:#146446;border-color:#146446}
+button:focus-visible{outline:3px solid #48ac82;outline-offset:3px}
+footer{justify-content:space-between;padding:16px 1px 0}
+.actions{gap:6px}
+#note{margin-top:13px;line-height:1.6}
+@media(max-width:540px){h1{font-size:21px} .stage{min-height:338px} footer{gap:10px} button{padding-inline:12px}}
+</style>
+</head>
+<body>
+<main>
+  <header><div class="name"><h1>栗子</h1><p>AgentDeck 桌宠</p></div><small>本地预览 · 模拟数据</small></header>
+  <section class="stage" aria-label="动作预览">
+    <small id="caption" aria-live="polite">待机</small>
+    <button id="theme">深色背景</button>
+    <button id="buddy" aria-describedby="hint"><span id="sprite"></span></button>
+    <div id="hint" role="status" hidden><strong></strong><span></span></div>
+  </section>
+  <footer>
+    <div class="actions" role="group" aria-label="模拟状态">
+      <button data-action="idle" aria-pressed="true">待机</button>
+      <button data-action="active">开始任务</button>
+      <button data-action="complete">完成</button>
+      <button data-action="abort">中止</button>
+      <button data-action="paused">暂停采集</button>
+      <button data-action="tap">招手</button>
+    </div>
+    <button id="zoom">放大 2×</button>
+  </footer>
+  <p id="note">悬停查看今日用量，单击和栗子打招呼。任务完成后会跳起来，再回到待机。</p>
+</main>
+<script type="module">
+/* PLAYER */
+const $ = s => document.querySelector(s)
+const stage = $('.stage')
+let now = Date.now()
+let data = {asOfMs:now,localDay:'demo',today:{state:'known',tokens:94600},task:'quiet',collection:'ready',lastCompletedAtMs:null}
+const events = new Map()
+mount({locale:'zh',request:async()=>data,on:(name,fn)=>events.set(name,fn)})
+const labels = {idle:'待机',work:'执行中',celebrate:'庆祝',wave:'招手',sleep:'打盹'}
+new MutationObserver(()=> {
+  $('#caption').textContent = labels[$('#buddy').dataset.pose]
+}).observe($('#buddy'),{attributes:true,attributeFilter:['data-pose']})
+$('.actions').addEventListener('click',event=>{
+  const action = event.target.dataset.action
+  if(!action)return
+  if(action==='tap'){ $('#buddy').click();return }
+  document.querySelectorAll('[data-action]').forEach(button=>button.setAttribute('aria-pressed',
+    String(button.dataset.action===action)))
+  now = Math.max(now+2,Date.now())
+  data = {...data,asOfMs:now,task:action==='active'?'active':'quiet',collection:action==='paused'?'paused':'ready'}
+  if(action==='complete'){
+    data.lastCompletedAtMs=now-1
+    data.today={state:'known',tokens:data.today.tokens+324}
+  }
+  events.get('activity.summaryChanged')()
+})
+$('#theme').onclick=()=>$('#theme').textContent=stage.classList.toggle('dark')?'浅色背景':'深色背景'
+$('#zoom').onclick=()=>$('#zoom').textContent=stage.classList.toggle('large')?'还原尺寸':'放大 2×'
+</script>
+</body>
+</html>

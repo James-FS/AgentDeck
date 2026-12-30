@@ -12,7 +12,7 @@ import QuotaSummary from './QuotaSummary.vue'
 
 const props = defineProps<{eventError:boolean}>()
 const ui = usePreferences()
-const { summary, error, loading, read } = useSummary(true)
+const { summary, quotas, error, quotaError, loading, read } = useSummary(true)
 const { t, windowData, turn, format, fault, status, paused, metric, now } = useMonitor()
 metric.value = 'output'
 const pinned = ref(false)
@@ -21,14 +21,14 @@ const autoHidden = ref(false)
 const actionError = ref<DesktopError>()
 const busy = ref(false)
 const problem = computed(() => {
-  const code = actionError.value ?? error.value
+  const code = actionError.value ?? error.value ?? quotaError.value
   return code ? ui.t.desktop.errors[code] : props.eventError ? ui.t.desktop.errors.Event : fault.value
 })
 const peak = computed(() => Math.max(1,...windowData.value.bars.map(v => v ?? 0)))
 const today = computed(() => summary.value?.today ? summaryTokens(summary.value.today) : null)
 const compact = computed(() => new Intl.NumberFormat(ui.locale,{ notation:'compact',maximumFractionDigits:1 }))
 const quota = computed(() => {
-  const item = summary.value?.quotas.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.used_ratio !== null && w.period_ms))
+  const item = quotas.value.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.used_ratio !== null && w.period_ms))
   const interval = item?.state.snapshot?.windows.find(w => w.used_ratio !== null && w.period_ms)
   if (!item || !interval) return
   const period = interval.period_ms!
@@ -137,7 +137,7 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'analy
           <small v-else>{{ t.noTurn }}</small>
         </button>
         <div v-if="summary" class="pop-quota" tabindex="0" role="region" :aria-label="ui.t.usageUi.quota">
-          <QuotaSummary :quotas="summary.quotas" interactive @details="run('analytics#quota')">
+          <QuotaSummary :quotas="quotas" interactive @details="run('analytics#quota')">
             <button class="quota-link" @click="run('analytics#quota')">{{ ui.t.layout.quotaSourcesLink }} <ArrowUpRight :size="13"/></button>
           </QuotaSummary>
         </div>
@@ -155,7 +155,7 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'analy
 :global(html:has(.popover)) { background:transparent; overflow:hidden }
 .popover { height:100vh; display:flex; flex-direction:column; overflow:hidden; color:var(--ink); background:color-mix(in srgb,var(--surface) var(--opacity),transparent); border:1px solid var(--line-strong); border-radius:9px; font-size:var(--meta) }
 .top,.drag,.row,.pop-kpi,.pop-actions,.pop-actions small,.popover button { display:flex; align-items:center }
-.top { flex:none; height:43px; padding:0 8px 0 14px; gap:2px; border-bottom:1px solid var(--line) }
+.top { flex:none; height:45px; padding:0 10px 0 15px; gap:6px; border-bottom:1px solid var(--line) }
 .drag { flex:1; min-width:0; height:100%; gap:8px; user-select:none }
 .pinned .drag { cursor:move }
 .deck-mark { width:19px; height:19px }
@@ -166,19 +166,19 @@ h1 { font-size:var(--body); letter-spacing:0 }
 .mini .top { height:100%; padding:0 5px 0 10px; border:0 }
 .mini .drag { font-size:var(--small); gap:7px; white-space:nowrap }
 .mini .drag span,.short-rate { overflow:hidden; text-overflow:ellipsis }
-.short-rate { color:var(--accent); font-weight:650 }
+.short-rate { color:var(--ink); font-weight:650 }
 .pop-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow:auto; padding:0 16px }
 .pop-body > button { flex:none; width:100%; border-bottom:1px solid var(--line); padding:11px 0; text-align:left }
 .pop-kpi,.row { justify-content:space-between; width:100%; gap:6px }
 .pop-kpi span:last-child { text-align:right }
-.pop-kpi strong { display:block; font-size:25px; font-weight:650; line-height:1.3; letter-spacing:-.03em }
+.pop-kpi strong { display:block; font-size:28px; font-weight:700; line-height:1.24; letter-spacing:-.04em; color:var(--accent) }
 .pop-kpi span:last-child strong { font-size:20px; line-height:32px; font-weight:600 }
 .pop-kpi:hover strong,.pulse:hover .row:first-child,.quota-link:hover { color:var(--accent) }
 .pulse { flex-direction:column; gap:6px }
-.row strong { color:var(--accent); font-size:18px; font-weight:650 }
+.row strong { color:var(--ink); font-size:18px; font-weight:650 }
 .row small { font-weight:400 }
 .bars { display:flex; position:relative; width:100%; height:36px; gap:2px; align-items:end; border-bottom:1px solid var(--line) }
-.bars i { flex:1; background:var(--solid); border-radius:1px }
+.bars i { flex:1; background:var(--plot); border-radius:2px 2px 0 0 }
 .bars span { position:absolute; inset:0; display:grid; place-items:center; color:var(--quiet); font-size:var(--small) }
 .detail { font-size:var(--small); color:var(--quiet); flex-wrap:wrap }
 .detail b { font-weight:550; color:var(--ink) }
@@ -186,13 +186,15 @@ h1 { font-size:var(--body); letter-spacing:0 }
 .pop-quota :deep(.quota-heading) { margin-bottom:0 }
 .pop-quota :deep(.quota-row) { padding-block:6px }
 .quota-link { gap:3px; font-size:var(--small); color:var(--quiet); min-height:24px }
-.pop-actions { flex:none; gap:5px; padding:8px 10px 8px 15px; border-top:1px solid var(--line) }
+.pop-actions { flex:none; gap:8px; padding:9px 12px 9px 15px; border-top:1px solid var(--line) }
 .pop-actions small { margin-right:auto; gap:6px; min-width:0 }
-.dot { width:6px; height:6px; flex:none; border-radius:50%; background:var(--solid) }
+.dot { width:6px; height:6px; flex:none; border-radius:50%; background:var(--plot) }
 .dot.off { background:var(--quiet) }
 .dot.bad { background:var(--danger) }
-.pop-actions button { gap:5px; min-height:29px; padding:4px 8px; border-radius:5px; font-size:var(--small) }
-.pop-actions button.open { color:var(--accent); background:var(--active); font-weight:600 }
+.pop-actions button { gap:5px; min-height:30px; padding:4px 10px; border-radius:var(--r-sm); font-size:var(--small) }
+.pop-actions button.open { color:var(--on-solid); background:var(--solid); font-weight:600 }
+.pop-actions button.open:hover { background:var(--accent) }
+.pop-actions button.open:focus-visible,.top button[aria-pressed=true]:focus-visible { outline-offset:1px }
 [role=alert] { padding:6px 0; color:var(--danger); font-size:var(--small) }
 @media(prefers-reduced-transparency:reduce),(forced-colors:active) { .popover { background:var(--surface) } }
 </style>

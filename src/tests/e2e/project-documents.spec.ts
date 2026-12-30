@@ -73,7 +73,7 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
               editable: command === 'read_project_document', template_tracking: null,
               text: '# Local design\n\n**Only local content**\n\n- First\n- Second\n\n[Reference](https://example.test/ref)\n\n![remote image](https://example.test/img)\n\n<img src="https://example.test/raw" onerror="window.xss=true">',
             }
-            case 'get_desktop_state': return { paused: true, autostart: false, refreshing: false, tray_ready: true }
+            case 'get_desktop_state': return { extensions: [], paused: true, autostart: false, refreshing: false, tray_ready: true }
             default: return command.startsWith('plugin:event|') ? 1 : null
           }
         },

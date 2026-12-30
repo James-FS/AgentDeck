@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import { ChartColumn, ChartLine } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
 import { commands, type UsageQuery_Deserialize as Query, type ModelBucket_Serialize as ModelBucket, type UsageGroup_Serialize as Group } from '../../generated/bindings'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { tokenParts, summaryTokens } from '../overview/useSummary'
 import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView } from './insights'
 
@@ -31,19 +33,39 @@ watch(layer, value => emit('legend', value.series))
 function seriesName(id: string) {
   return id === '*' ? t.value.others : id || t.value.unknown
 }
-watch([mode, () => props.query, () => props.rows], async ([view,query],_,onCleanup) => {
+const modelQueue = useRefreshQueue(async (query: Query, isCurrent) => {
   error.value = ''
-  loading.value = view === 'byModel' && props.rows.length > 0
-  mix.value = []
-  if (!loading.value) return
-  let active = true
-  onCleanup(() => { active = false })
-  const result = await commands.getTrendModels(query)
-  if (!active) return
-  loading.value = false
-  if (result.status === 'ok') mix.value = result.data
-  else error.value = ui.t.usageUi.errors[result.error]
+  try {
+    const result = await commands.getTrendModels(query)
+    if (!isCurrent()) return
+    if (result.status === 'ok') mix.value = result.data
+    else error.value = ui.t.usageUi.errors[result.error]
+  } catch (failure) {
+    console.error(failure)
+    if (isCurrent()) error.value = ui.t.usageUi.errors.ReadFailed
+  } finally {
+    if (isCurrent()) loading.value = false
+  }
+})
+watch([mode, () => props.query, () => props.rows], ([view, query, rows], [previousView, previousQuery, previousRows]) => {
+  if (view !== 'byModel' || !rows.length) {
+    modelQueue.cancel()
+    error.value = ''
+    loading.value = false
+    mix.value = []
+    return
+  }
+  if (section !== 'overview' || view !== previousView || query !== previousQuery || !previousRows?.length) {
+    loading.value = true
+    mix.value = []
+    return modelQueue.start(query)
+  }
+  return modelQueue.refresh(query)
 }, { immediate:true })
+function refreshModels() {
+  if (mode.value === 'byModel' && props.rows.length) return modelQueue.start(props.query)
+}
+defineExpose({ refreshModels })
 const number = computed(() => new Intl.NumberFormat(ui.locale))
 type Segment = {
   label: string
@@ -91,6 +113,29 @@ const points = computed(() => {
 const selectedPoint = computed(() => points.value.find(point => point.key === selected.value))
 const peak = computed(() => Math.max(0, ...points.value.map(p => p.value ?? 0)))
 const top = computed(() => points.value.findIndex(p => p.value === peak.value))
+const canPlotLine = computed(() => section === 'overview' && mode.value === 'total')
+const line = computed(() => canPlotLine.value && viewState.overviewLine)
+const fade = useId()
+function height(value: number) {
+  if (!value) return 0
+  return (cacheOnly.value ? value : value / peak.value) * 100
+}
+// One unit per day, with marks at slot centers. Never interpolate across missing readings.
+const curves = computed(() => {
+  const strokes: string[] = []
+  const areas: string[] = []
+  for (let i = 1; i < points.value.length; i++) {
+    const from = points.value[i - 1].value
+    const to = points.value[i].value
+    if (from === null || to === null) continue
+    const y1 = 100 - height(from)
+    const y2 = 100 - height(to)
+    const arc = `M${i - .5} ${y1} C${i - .12} ${y1} ${i + .12} ${y2} ${i + .5} ${y2}`
+    strokes.push(arc)
+    areas.push(arc + ` V100 H${i - .5} Z`)
+  }
+  return { stroke: strokes.join(' '), fill: areas.join(' ') }
+})
 const timeline = ref<HTMLElement>()
 function moveSelection(event: KeyboardEvent, index: number) {
   const last = props.dates.length - 1
@@ -116,6 +161,10 @@ function tick(key: string, index: number) {
     <div class="chart-heading">
       <h2>{{ title }}</h2>
       <slot/>
+      <div v-if="canPlotLine" class="segmented pair plot-choice">
+        <button :title="t.lineChart" :aria-label="t.lineChart" :aria-pressed="line" @click="viewState.overviewLine = true"><ChartLine :size="15" aria-hidden="true"/></button>
+        <button :title="t.barChart" :aria-label="t.barChart" :aria-pressed="!line" @click="viewState.overviewLine = false"><ChartColumn :size="15" aria-hidden="true"/></button>
+      </div>
       <div class="segmented">
         <button v-for="option in chartModes" :key="option" :aria-pressed="mode === option"
           @click="mode = option">{{ t[option] }}</button>
@@ -130,7 +179,17 @@ function tick(key: string, index: number) {
     <small v-if="cacheOnly" class="chart-key">{{ t.cacheScale }}</small>
     <p v-if="loading" class="empty-state" role="status">{{ ui.t.usageUi.read }}</p>
     <p v-else-if="error" class="empty-state" role="alert">{{ error }}</p>
-    <div v-else ref="timeline" class="timeline" :class="{ dense: points.length > 8 }" role="group" :aria-label="title">
+    <div v-else ref="timeline" class="timeline" :class="{ dense: points.length > 8, line }" role="group" :aria-label="title">
+      <svg v-if="line && curves.stroke" class="curve" :viewBox="'0 0 ' + points.length + ' 100'" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient :id="fade" x1="0" x2="0" y1="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity=".22"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+          </linearGradient>
+        </defs>
+        <path :d="curves.fill" :fill="'url(#' + fade + ')'"/>
+        <path :d="curves.stroke" vector-effect="non-scaling-stroke" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
       <span v-if="!rows.length" class="chart-empty">{{ ui.t.usageUi.noData }}</span>
       <div v-for="({key, row, value, readout}, index) in points" :key="key" class="slot">
         <button type="button" :tabindex="selected === key ? 0 : -1" :aria-pressed="selected === key"
@@ -142,7 +201,10 @@ function tick(key: string, index: number) {
             :style="{ '--center': (index + .5) / points.length * 100 + 'cqw' }">
             {{ t.peak }}{{ key === current ? '' : ' · ' + (cacheOnly ? percent(peak) : number.format(peak)) }}
           </span>
-          <span v-if="row && value" class="column" :style="{height:(cacheOnly ? value * 100 : value / peak * 100) + '%'}">
+          <span v-if="line && value !== null" class="point-marker" :style="{bottom:height(value) + '%'}">
+            <span v-if="value === 0" class="zero">0</span>
+          </span>
+          <span v-else-if="row && value" class="column" :style="{height:height(value) + '%'}">
             <template v-if="mode === 'byModel'">
               <i v-for="id in layer.series" :key="id" :data-series="seriesColor(id,layer.series)" :style="{flexGrow:layer.amounts.get(key)?.get(id) ?? 0}"/>
             </template>
@@ -168,20 +230,26 @@ function tick(key: string, index: number) {
 .chart-key { font-size:var(--small); color:var(--quiet); margin-top:8px; gap:4px 14px }
 .chart-key span { max-width:min(215px,46%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .chart-key span::before { content:""; display:inline-block; width:7px; height:7px; background:var(--part); border-radius:50%; margin-inline-end:5px }
-.timeline { position:relative; isolation:isolate; display:flex; align-items:end; justify-content:space-around; height:164px; gap:6px; padding-top:32px; margin:0 0 28px; border-bottom:1px solid var(--line) }
-.timeline::before { content:""; position:absolute; inset:32px 0 0; z-index:-1; background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 33.33%) }
+.timeline { --headroom:32px; position:relative; isolation:isolate; display:flex; align-items:end; height:164px; gap:6px; padding-top:var(--headroom); margin:0 0 28px; border-bottom:1px solid var(--line) }
+.timeline::before { content:""; position:absolute; inset:var(--headroom) 0 0; z-index:-1; background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 33.33%) }
+.plot-choice button { padding-inline:7px }
+.timeline.line { gap:0 }
+.curve { position:absolute; inset:var(--headroom) 0 0; width:100%; height:calc(100% - var(--headroom)); pointer-events:none; color:var(--plot) }
+.point-marker { position:relative; flex:none; width:6px; height:6px; transform:translateY(50%); border-radius:50%; background:var(--plot) }
+.point-marker .zero { position:absolute; bottom:100%; left:50%; transform:translateX(-50%) }
+.chart-point:is([aria-pressed=true],:hover,:focus-visible) .point-marker { width:9px; height:9px; box-shadow:0 0 0 2px var(--surface) }
 .chart-empty { pointer-events:none; position:absolute; inset: 48% auto auto 50%; transform:translate(-50%,-50%); color:var(--quiet); background:var(--surface); padding:4px 12px; font-size:var(--meta); z-index:1 }
 .slot { flex:1; min-width:0; height:100%; text-align:center }
 .timeline .chart-point { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; width:100%; height:100%; min-height:0; padding:0; border:0; background:transparent; color:inherit; border-radius:4px 4px 0 0 }
 .timeline .chart-point:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--active) 55%,transparent) }
 .dense .chart-point[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent) }
 .tick { position:absolute; top:100%; margin-top:4px; padding:2px 5px; border-radius:4px; color:var(--quiet); font-size:var(--small); font-weight:450; white-space:nowrap }
-[aria-pressed=true] .tick { color:var(--accent); background:var(--active); font-weight:600; text-decoration:underline; text-underline-offset:2px }
+[aria-pressed=true] .tick { color:var(--accent); font-weight:700; text-decoration:underline; text-underline-offset:3px }
 .column { display:flex; flex-direction:column-reverse; width:min(60%,52px); flex:none; min-height:2px; overflow:hidden; border-radius:3px 3px 0 0 }
 .dense .column { width:72% }
 .column i { background:var(--part) }
-.column .solid { flex:1; background:light-dark(#9ebcb6, #52736e) }
-.chart-point[aria-pressed=true] .solid { background:var(--solid) }
+.column .solid { flex:1; background:var(--plot-soft) }
+.chart-point[aria-pressed=true] .solid { background:var(--plot) }
 .absent { width:4px; height:4px; margin-bottom:4px; border-radius:50%; background:var(--quiet) }
 .peak-value,.zero { font-size:var(--small); color:var(--quiet); font-weight:500; white-space:nowrap; margin-bottom:4px }
 .peak-value {
@@ -195,6 +263,8 @@ function tick(key: string, index: number) {
 .timeline:has(.chart-point:is(:hover,:focus-visible)) .peak-value { visibility:hidden }
 .timeline:has(.chart-point:hover) .chart-point:not(:hover) .chart-readout { display:none }
 @media (forced-colors:active) {
+  .curve { color:CanvasText }
+  .point-marker { background:CanvasText; forced-color-adjust:none }
   .column { border: 1px solid ButtonText }
   .chart-point[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-2px }
 }
@@ -209,7 +279,7 @@ function tick(key: string, index: number) {
 @container (max-width:460px) {
   .peak-value { display:none }
   .chart-heading { gap:6px }
-  .timeline { padding-top:56px; height:180px }
+  .timeline { --headroom:56px; height:180px }
   .dense .tick { display:none }
   .dense .slot:is(:first-child,:last-child) .tick { display:block }
 }

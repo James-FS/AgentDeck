@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RefreshCw, Search, X } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { clientOf, instanceLabel } from '../../shared/display'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
@@ -704,11 +705,7 @@ if (desktop) {
         <button class="ghost list-refresh" :disabled="busy || !!pending" @click="run(() => load())"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
       <fieldset class="filters library-filters" :disabled="busy || !!pending">
-        <label class="library-search">
-          <Search :size="14" aria-hidden="true"/>
-          <input v-model="keyword" :aria-label="words.searchLibrary" :placeholder="words.searchLibrary">
-          <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14" aria-hidden="true"/></button>
-        </label>
+        <SearchField v-model="keyword" class="library-search" :label="words.searchLibrary"/>
         <details><summary>{{ t.root }}</summary>
           <p v-if="snapshot">{{ t.root }} · {{ snapshot.root }}</p>
           <form @submit.prevent="run(updateRoot)">

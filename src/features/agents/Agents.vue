@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, Folder, FolderOpen, Plus, Search } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, ChevronRight, Ellipsis, Folder, FolderOpen, Plus } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { dismissMenu } from '../../shared/menu'
 import Inventory from '../resources/Inventory.vue'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
@@ -221,10 +222,7 @@ if (native) {
   </header>
   <header v-else class="directory-heading" data-tauri-drag-region="deep">
     <h1>{{ ui.t[page] }} <small v-if="native && !loading">{{ matching.length }}</small></h1>
-    <label v-if="native" class="directory-search">
-      <Search :size="14" aria-hidden="true"/>
-      <input v-model="filter" type="search" :aria-label="ui.t.layout.searchDirectory[page]" :placeholder="ui.t.layout.searchDirectory[page]">
-    </label>
+    <SearchField v-if="native" v-model="filter" class="directory-search" :label="ui.t.layout.searchDirectory[page]"/>
     <button v-if="native && (page === 'clients' ? agents.length : projects.length)" class="toolbar-button" :aria-expanded="enrollOpen" :class="{ primary: !enrollOpen }" @click="enrollOpen = !enrollOpen">
       <Plus :size="14" aria-hidden="true"/>{{ ui.t.desktop.register }}
     </button>
@@ -333,21 +331,7 @@ if (native) {
 
 <style scoped>
 .directory-heading h1 small { margin-left: 4px; font-weight: 450 }
-.directory-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 120px;
-  max-width: 280px;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--quiet);
-}
-.directory-search:focus-within { border-color: var(--accent); outline: 2px solid var(--active); outline-offset: -1px }
-.directory-search input { width: 100%; min-width: 0; outline: none; color: var(--ink); font-size: var(--meta); background: transparent }
+.directory-search { flex: 1 1 120px; max-width: 280px }
 .agent-page { max-width: 1400px; padding: var(--s-3) var(--gutter) var(--s-6); container-type: inline-size }
 .workspace-heading { justify-content: flex-start; flex-wrap: nowrap; gap: var(--s-2) }
 .workspace-heading h1 { min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px }

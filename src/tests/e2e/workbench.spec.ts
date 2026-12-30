@@ -38,6 +38,9 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             case 'plugin:window|is_maximized': return false
             case 'set_tray_language': return
             case 'get_desktop_state': return {
+              extensions: [{id:'sample.clock', name:'时钟', name_en:'Clock', version:'0.1.0', title:'显示时钟',
+                title_en:'Show Clock', enabled:false, visible:false, failed:false, activity:false, icon:null,
+                description:'桌面时钟',description_en:'A clock for your desktop.'}],
               collection_paused: false, tray_ready: true, watcher_sources: [instance.root],
               app_data_dir: 'D:\\sample\\data', last_scan_at: 1798272000000, last_usage_refresh_at: 1798272060000,
             }
@@ -194,6 +197,28 @@ test('sidebar status shows both timestamps on demand without resizing content', 
     await page.locator('.overview-header h1').click()
     await expect(details).toBeHidden()
   }
+})
+
+test('repeating an extension lookup returns to the permission controls', async ({ page }) => {
+  await desktop(page, 'zh', 'light')
+  await page.setViewportSize({ width:1024, height:660 })
+  await page.goto('/#/overview')
+  const section = page.locator('#extensions')
+  const jump = async () => {
+    await page.keyboard.press('Control+k')
+    const input = page.getByRole('dialog').getByRole('combobox')
+    await input.fill('时钟')
+    await expect(page.getByRole('dialog').getByRole('option').first()).toContainText('显示时钟')
+    await input.press('Enter')
+    await expect(section).toBeInViewport()
+    await expect(section).toBeFocused()
+    await expect(section.getByRole('button', { name:'启用并显示' })).toBeInViewport()
+  }
+  await expect(page.locator('main')).toBeVisible()
+  await jump()
+  await page.locator('main').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect(section).not.toBeInViewport()
+  await jump()
 })
 
 test('command menu restores focus and the keyboard can move across resource rows', async ({ page }) => {

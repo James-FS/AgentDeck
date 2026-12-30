@@ -63,7 +63,7 @@ async function openWidget() {
       <section class="plot">
         <div class="heading-line">
           <h2>{{ t.total }}</h2>
-          <div class="segmented" role="group" :aria-label="t.total">
+          <div class="segmented pair" role="group" :aria-label="t.total">
             <button :aria-pressed="metric==='tokens'" @click="metric='tokens'">{{ t.all }}</button>
             <button :aria-pressed="metric==='output'" @click="metric='output'">{{ t.emitted }}</button>
           </div>
@@ -116,20 +116,21 @@ async function openWidget() {
 <style scoped>
 .monitor { max-width:none; padding:20px var(--gutter); font-size:var(--meta) }
 .live-state { display:flex; gap:6px; align-items:center; margin-right:8px }
-.live-state::before { content:""; background:var(--solid); width:7px; height:7px; border-radius:50% }
+.live-state::before { content:""; background:var(--plot); width:7px; height:7px; border-radius:50% }
 .live-state.quiet::before { background:var(--quiet) }
 .readings { display:grid; grid-template-columns:1fr 1fr 2.2fr; gap:16px; padding-bottom:20px; border-bottom:1px solid var(--line) }
 .readings strong { display:block; font-size:var(--kpi); font-weight:600; margin:4px 0; white-space:nowrap }
 .readings small { font-weight:400; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .readings strong small { display:inline }
 .readings > div { min-width:0 }
-.readings > div:first-child strong { color:var(--accent) }
+.readings > div:first-child strong { color:var(--accent); font-size:clamp(28px,2.6vw,36px); font-weight:700; letter-spacing:-.04em; line-height:1.25 }
+.readings > div:first-child strong small { color:var(--quiet); letter-spacing:0 }
 .turn { padding-left:22px; border-left:1px solid var(--line) }
 .turn .heading-line { justify-content:space-between }
 .timing { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap }
 .turn p { padding-top:12px }
 .plot { padding:16px 0; border-bottom:1px solid var(--line) }
-.heading-line h2 { margin:0 auto 0 0 }
+.heading-line h2 { margin:0 auto 0 0; font-size:var(--body); font-weight:600; color:var(--ink) }
 .caption,.axis { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; font-size:var(--small); color:var(--quiet) }
 .caption { padding-block:10px }
 .caption strong { color:var(--ink); font-weight:500 }
@@ -137,7 +138,8 @@ async function openWidget() {
 .bars::before,.bars::after { content:""; position:absolute; inset:25% 0; border-block:1px solid var(--line); pointer-events:none }
 .bars::after { inset:50% 0 auto; border-bottom:none }
 .bars div { flex:1; display:flex; align-items:flex-end; padding:0 2px; z-index:1 }
-.bars i { width:100%; min-height:2px; border-radius:2px 2px 0 0; background:var(--solid) }
+.bars i { width:100%; min-height:2px; border-radius:3px 3px 0 0; background:color-mix(in srgb,var(--plot) 76%,var(--surface)) }
+.bars .cursor i { background:var(--plot) }
 .bars .cursor { background:var(--active) }
 .bars p { position:absolute; inset:0; display:grid; place-items:center; color:var(--quiet); z-index:2; pointer-events:none }
 .axis { padding-top:6px }
@@ -151,7 +153,7 @@ th { font-weight:500; background:var(--panel); color:var(--quiet); font-size:var
 td a { display:flex; gap:6px; align-items:center; color:var(--accent) }
 td span { overflow:hidden; text-overflow:ellipsis }
 td a:hover { text-decoration:underline }
-.active { color:var(--accent); font-weight:600 }
+.active { color:var(--signal); font-weight:600 }
 [role=alert] { color:var(--danger); margin-bottom:12px }
 @media(max-width:1120px) {
   .readings { grid-template-columns:1fr 1fr; gap:12px }

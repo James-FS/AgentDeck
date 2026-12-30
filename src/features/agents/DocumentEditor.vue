@@ -122,6 +122,6 @@ textarea { width: 100%; color: var(--ink); padding: var(--s-3); line-height: 1.6
 .document-diff :is(p, pre) { margin: 0 }
 pre { padding: var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere }
 .removed { border-left: 2px solid var(--danger); background: var(--danger-soft); color: var(--danger) }
-.added { border-left: 2px solid var(--accent); background: var(--active); color: var(--accent) }
+.added { border-left: 2px solid var(--signal); background: var(--positive); color: var(--signal) }
 .editor-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) }
 </style>

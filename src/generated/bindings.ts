@@ -7,6 +7,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	probe: (request: Request, options?: InvokeOptions) => typedError<Status, ProbeError>(__TAURI_INVOKE("probe", { request }, options)),
+	manageExtension: (id: string, action: ExtensionAction, options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("manage_extension", { id, action }, options)),
+	overlaySource: (options?: InvokeOptions) => typedError<OverlaySource, DesktopError>(__TAURI_INVOKE("overlay_source", undefined, options)),
+	overlaySummary: (options?: InvokeOptions) => typedError<ActivitySummary_Serialize, DesktopError>(__TAURI_INVOKE("overlay_summary", undefined, options)),
+	configureOverlay: (request: PlacementRequest, scale: number | null, options?: InvokeOptions) => typedError<Placement, DesktopError>(__TAURI_INVOKE("configure_overlay", { request, scale }, options)),
+	overlayPointer: (action: OverlayPointer, scale: number | null, options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("overlay_pointer", { action, scale }, options)),
 	checkAppUpdate: (options?: InvokeOptions) => typedError<UpdateCheck, UpdateError>(__TAURI_INVOKE("check_app_update", undefined, options)),
 	previewAppUpdate: (options?: InvokeOptions) => typedError<AppUpdatePreview_Serialize, UpdateError>(__TAURI_INVOKE("preview_app_update", undefined, options)),
 	confirmAppUpdate: (revision: string, options?: InvokeOptions) => typedError<StagedUpdate_Serialize, UpdateError>(__TAURI_INVOKE("confirm_app_update", { revision }, options)),
@@ -18,6 +23,7 @@ export const commands = {
 	setCollectionPaused: (paused: boolean, options?: InvokeOptions) => typedError<DesktopState_Serialize, DesktopError>(__TAURI_INVOKE("set_collection_paused", { paused }, options)),
 	setAutostart: (enabled: boolean, options?: InvokeOptions) => typedError<DesktopState_Serialize, DesktopError>(__TAURI_INVOKE("set_autostart", { enabled }, options)),
 	getOverviewSummary: (options?: InvokeOptions) => typedError<OverviewSummary_Serialize, DesktopError>(__TAURI_INVOKE("get_overview_summary", undefined, options)),
+	getOverviewQuotas: (options?: InvokeOptions) => typedError<QuotaSummary_Serialize[], DesktopError>(__TAURI_INVOKE("get_overview_quotas", undefined, options)),
 	getTraySummary: (options?: InvokeOptions) => typedError<OverviewSummary_Serialize, DesktopError>(__TAURI_INVOKE("get_tray_summary", undefined, options)),
 	globalSearch: (query: string, limit: number | null, options?: InvokeOptions) => typedError<SearchHit[], DesktopError>(__TAURI_INVOKE("global_search", { query, limit }, options)),
 	setTrayLanguage: (language: string, options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("set_tray_language", { language }, options)),
@@ -173,6 +179,32 @@ export type Activity = {
 	phase: Phase,
 	at: number | null,
 };
+
+export type ActivityCollection = "ready" | "paused" | "unavailable";
+
+export type ActivitySummary = ActivitySummary_Serialize | ActivitySummary_Deserialize;
+
+export type ActivitySummary_Deserialize = {
+	asOfMs: number | null,
+	localDay: string,
+	today: TodayTokens,
+	collection: ActivityCollection,
+	task: ActivityTask,
+	lastCompletedAtMs?: number | null,
+	nextChangeMs: number | null,
+};
+
+export type ActivitySummary_Serialize = {
+	asOfMs: number | null,
+	localDay: string,
+	today: TodayTokens,
+	collection: ActivityCollection,
+	task: ActivityTask,
+	lastCompletedAtMs: number | null,
+	nextChangeMs: number | null,
+};
+
+export type ActivityTask = "active" | "unconfirmed" | "quiet";
 
 export type Agent = {
 	client: Client,
@@ -358,6 +390,7 @@ export type DesktopState = DesktopState_Serialize | DesktopState_Deserialize;
 export type DesktopStateChanged = Record<string, never>;
 
 export type DesktopState_Deserialize = {
+	extensions: ExtensionInfo_Deserialize[],
 	collection_paused: boolean,
 	autostart_enabled?: boolean | null,
 	autostart_supported: boolean,
@@ -374,6 +407,7 @@ export type DesktopState_Deserialize = {
 };
 
 export type DesktopState_Serialize = {
+	extensions: ExtensionInfo_Serialize[],
 	collection_paused: boolean,
 	autostart_enabled: boolean | null,
 	autostart_supported: boolean,
@@ -529,6 +563,42 @@ export type Error_Serialize = "Database" | "UnsupportedOperation" | "UnsafeTarge
 	current_version: string | null,
 } }) & { CleanupFailed?: never; Conflict?: never; ExternalConflict?: never; IndexFailed?: never } | ({ IndexFailed: string }) & { CleanupFailed?: never; Conflict?: never; ExternalConflict?: never; VerificationFailed?: never } | ({ CleanupFailed: string }) & { Conflict?: never; ExternalConflict?: never; IndexFailed?: never; VerificationFailed?: never };
 
+export type ExtensionAction = "Enable" | "Disable" | "Show" | "Hide";
+
+export type ExtensionInfo = ExtensionInfo_Serialize | ExtensionInfo_Deserialize;
+
+export type ExtensionInfo_Deserialize = {
+	id: string,
+	name: string,
+	name_en: string,
+	description: string,
+	description_en: string,
+	icon?: string | null,
+	version: string,
+	title: string,
+	title_en: string,
+	activity: boolean,
+	enabled: boolean,
+	visible: boolean,
+	failed: boolean,
+};
+
+export type ExtensionInfo_Serialize = {
+	id: string,
+	name: string,
+	name_en: string,
+	description: string,
+	description_en: string,
+	icon: string | null,
+	version: string,
+	title: string,
+	title_en: string,
+	activity: boolean,
+	enabled: boolean,
+	visible: boolean,
+	failed: boolean,
+};
+
 export type Failure = {
 	kind: IndexError,
 	context: string,
@@ -600,6 +670,13 @@ export type Group = {
 };
 
 export type HealthIssue = ({ SourceMissing: string }) & { BrokenLink?: never; InvalidReference?: never; TargetDrift?: never } | ({ BrokenLink: string }) & { InvalidReference?: never; SourceMissing?: never; TargetDrift?: never } | ({ TargetDrift: string }) & { BrokenLink?: never; InvalidReference?: never; SourceMissing?: never } | ({ InvalidReference: string }) & { BrokenLink?: never; SourceMissing?: never; TargetDrift?: never };
+
+export type Hit = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+};
 
 export type ImportPreview = {
 	source: GithubSource,
@@ -1007,6 +1084,17 @@ export type Operation = "Inspect";
 
 export type Origin = "User" | "Custom" | "Project" | "Plugin" | "Builtin" | "CacheOnly" | "Unknown";
 
+export type OverlayPointer = "Enter" | "Leave" | "Drag" | "Hide" | "Failed";
+
+export type OverlaySource = {
+	main: string,
+	page: string,
+	view: string,
+	command: string,
+	hit: Hit,
+	activity: boolean,
+};
+
 export type OverviewSummary = OverviewSummary_Serialize | OverviewSummary_Deserialize;
 
 export type OverviewSummary_Deserialize = {
@@ -1116,6 +1204,17 @@ export type PerformanceRecord_Serialize = {
 };
 
 export type Phase = "Started" | "Completed" | "Aborted";
+
+export type Placement = {
+	x: number,
+	y: number,
+	below: boolean,
+};
+
+export type PlacementRequest = "Default" | { Restore: {
+	x: number,
+	y: number,
+} } | "Moved";
 
 export type PluginCapabilities = {
 	client: Client,
@@ -1551,6 +1650,8 @@ export type TemplateVersion = {
 	version: string,
 };
 
+export type TodayTokens = { state: "known"; tokens: number | null } | { state: "empty" } | { state: "unavailable" };
+
 export type ToggleRequest = {
 	binding_id: string,
 	expected_version: string,
@@ -1691,12 +1792,16 @@ export type UsageUpdated = UsageUpdated_Serialize | UsageUpdated_Deserialize;
 
 export type UsageUpdated_Deserialize = {
 	source: string,
+	records_changed: boolean,
+	quota_changed: boolean,
 	range_start?: number | null,
 	range_end?: number | null,
 };
 
 export type UsageUpdated_Serialize = {
 	source: string,
+	records_changed: boolean,
+	quota_changed: boolean,
 	range_start: number | null,
 	range_end: number | null,
 };

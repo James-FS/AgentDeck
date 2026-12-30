@@ -76,7 +76,7 @@ const entries = computed(() => {
 .ranking strong,.ranking a small { text-align:right; white-space:nowrap; font-weight:600 }
 .ranking a small { color:var(--quiet); font-weight:500 }
 .ranking a div { background:var(--hover); border-radius:4px }
-.ranking i { display:block; min-width:2px; height:5px; border-radius:4px; background:var(--agent-color,var(--solid)) }
+.ranking i { display:block; min-width:2px; height:4px; border-radius:4px; background:var(--plot) }
 .empty-state { padding-block:18px }
 @container(max-width:720px) {
   .ranking a { grid-template-columns:minmax(90px,1.4fr) 1fr auto 70px; gap:6px }

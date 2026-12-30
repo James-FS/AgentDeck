@@ -26,6 +26,7 @@ const nativeWindow = vi.hoisted(() => ({
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => nativeWindow }))
 
 const state: DesktopState_Serialize = {
+  extensions: [],
   collection_paused: false, autostart_enabled: null, autostart_supported: false, autostart_error: null,
   tray_ready: true, tray_reason: null, version: '0.1.0', app_data_dir: '/fixture',
   watcher_sources: ['/fixture/skills'], watcher_error: 'WatchPathMissing', refresh_error: null,
@@ -272,6 +273,54 @@ it('renders the same summary in popover and closes through the popover capabilit
   expect(nativeWindow.destroy).not.toHaveBeenCalled()
 })
 
+it('requires an explicit grant and keeps overlay visibility separate from enabling', async () => {
+  const ext = { id:'sample.clock', name:'时钟', name_en:'Clock', title:'显示时钟',title_en:'Show Clock',
+    description:'桌面时钟', description_en:'A clock for your desktop.', icon:null, version:'1.0.0',activity:false,
+    enabled:false, visible:false, failed:false }
+  const actions: string[] = []
+  mockIPC((cmd,args) => {
+    if (cmd === 'get_desktop_state') return {...state, extensions:[{...ext}]}
+    if (cmd === 'get_overview_summary') return summary
+    if (cmd === 'set_tray_language') return null
+    if (cmd === 'list_agents' || cmd === 'global_search') return []
+    if (cmd === 'manage_extension') {
+      const { id,action } = args as { id:string,action:string }
+      expect(id).toBe('sample.clock')
+      actions.push(action)
+      if (action === 'Enable') ext.enabled = true
+      else if (action === 'Disable') { ext.enabled = false; ext.visible = false }
+      else ext.visible = action === 'Show'
+      return null
+    }
+    throw Error(cmd)
+  },{shouldMockEvents:true})
+  const { view,router,click } = await open()
+  async function search() {
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,cancelable:true}))
+    await flushPromises()
+    const input = view.get('dialog [role=combobox]')
+    await input.setValue('clock')
+    await flushPromises()
+    expect(view.findAll('[role=option]')).toHaveLength(1)
+    expect(view.get('[role=option]').text()).toContain('Show Clock')
+    expect(view.find('dialog [role=status]').exists()).toBe(false)
+    await input.trigger('keydown',{ key:'Enter' })
+    await flushPromises()
+  }
+  await search()
+  expect(router.currentRoute.value.fullPath).toBe('/settings#extensions')
+  expect(actions).toEqual([])
+  expect(view.get('#extensions').text()).not.toContain("today's token count")
+  await click('Enable and show')
+  expect(actions).toEqual(['Enable','Show'])
+  await click('Hide')
+  expect(view.get('#extensions').text()).toContain('Hidden')
+  await search()
+  await click('Disable')
+  expect(actions).toEqual(['Enable','Show','Hide','Show','Disable'])
+  expect(view.get('#extensions').text()).toContain('Disabled')
+})
+
 it('uses Ctrl+K and keyboard results to resolve managed targets through the library', async () => {
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
@@ -337,26 +386,28 @@ it('routes caption actions to the main window and keeps status issues visible', 
   expect(view.get('#collection-details h2').text()).not.toContain('Checking managed library')
 })
 
-it('refreshes on all data events and keeps the main window and draft when close is cancelled', async () => {
+it('routes data events by scope and keeps the main window and draft when close is cancelled', async () => {
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return state
     if (command === 'get_overview_summary') return summary
+    if (command === 'get_overview_quotas') return summary.quotas
     if (command === 'set_tray_language') return null
     if (command === 'list_agents') return []
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
   const { view, router, store } = await open()
-  for (const [event, payload] of [
-    ['resources-changed', { source:'library' }],
-    ['usage-updated', { source:'watcher', range_start:null, range_end:null }],
-    ['quota-updated', { instance_id:'codex-1', snapshot_at:null, status:'Unavailable' }],
-    ['desktop-state-changed', {}],
+  for (const [event, payload, expected] of [
+    ['resources-changed', { source:'library' }, 'get_overview_summary'],
+    ['usage-updated', { source:'watcher', range_start:null, range_end:null,records_changed:true,quota_changed:false }, 'get_overview_summary'],
+    ['usage-updated', { source:'watcher', range_start:null, range_end:null,records_changed:false,quota_changed:true }, 'get_overview_quotas'],
+    ['quota-updated', { instance_id:'codex-1', snapshot_at:null, status:'Unavailable' }, 'get_overview_quotas'],
+    ['desktop-state-changed', {}, 'get_desktop_state'],
   ] as const) {
-    const before = calls.mock.calls.filter(([command]) => command === 'get_overview_summary').length
+    const before = calls.mock.calls.length
     await emit(event, payload)
     await flushPromises()
-    expect(calls.mock.calls.filter(([command]) => command === 'get_overview_summary')).toHaveLength(before + 1)
+    expect(calls.mock.calls.slice(before).map(([command]) => command)).toEqual([expected])
   }
   expect(calls.mock.calls.filter(([command]) => command === 'get_desktop_state')).toHaveLength(2)
   await emit('scan-progress', { task_id:1, stage:'library', progress:0, done:false, error:null })

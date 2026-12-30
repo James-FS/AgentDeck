@@ -6,6 +6,15 @@
 
 规则（AGENTS.md）：区分**通过 / 失败 / 未运行 / 受阻**；记录环境、命令及结果；不能用旧工程测试替代新工程验证；不得削弱断言或隐藏失败；未验证项不得记为通过。
 
+## 首个本地扩展「栗子」 · 2026-12-30
+
+- Windows x64，Node.js 24.22.3。以 `3ed3bf8` 隔离到 `work/chestnut-3ed3bf8-1610/`，副本使用独立端口及合成数据。回写时 HEAD 为 `ed0ef42`，逐文件核对基线。未切换已有客户端、使用真实用户数据或发布版本。[构建及测试入口](../../extensions/chestnut/README.md)
+- 通过 `cargo fmt --check`、`cargo test --offline --locked` 197 项、`cargo clippy --offline --locked --all-targets -- -D warnings`、`cargo run --offline --locked -- --export`、`npm.cmd run build`、`npm.cmd run test` 140 项、`npm.cmd run test:e2e -- --workers=2` 70 项、栗子严格类型检查与 Node 测试 5 项。打包脚本在隔离目录校验安装和解压所得程序相同，162 个输入与项目一致。MSVC 静态库仍有 LNK4099 调试符号警告。
+- Edge 预览检查浅深色、窄窗和减少动效。WebView2 进程级 100%、125%、150% 分别检查 11 页及独立扩展窗口。使用隔离 Debug 和内嵌前端 Debug 两种构建。合成用量 95,000 与总览一致，验证中止、完成、并发、停用、重新打开、时钟权限拒绝及额外 IPC 拒绝。见 `webview-final.log`、`pet-final.log`、`embedded-final-verified.log`。
+- 独立审查曾退回同批完成及中止误庆祝、重复搜索未滚回权限区。追加复测发现右击上缘直接离开、鼠标静止右击后离开的缺陷。修复后独立重跑相关 Rust、Node、Edge 搜索与菜单测试通过。详见 `reviewer/final-*.log` 和 `reviewer/*-after-track.log`。
+- 附加测试曾在模拟 DPR 1.5 的 Edge 子页面上误判移出。空白测试页同样只得到 155 像素高的视口。WebView2 三档实测子页面均为 224 × 232，连续跨越上下边缘通过。隐藏调试窗口重载后曾未收到首个快捷键，等按钮绘制后再发键，保留原断言。见 `check-input-scale2.log`、`preview-interaction.log`。
+- 系统当前 200% 下，隐藏调试窗口实测位置越界校正、气泡翻转、重置、重开位置记忆及关闭主窗口后的右键隐藏。检查 Win32 交互区域、非激活标志及销毁。带着浮窗从设置退出，进程退出码为 0，采样的 9 个相关进程均已结束。见 `position-final.log`、`region.log`、`exit-verified.log`。未更改系统缩放，未做三档系统级实测、真实鼠标跨屏拖动或编辑器点穿验证。调试进程样本不用于 Q1 或发布性能结论。
+
 ## 统一快捷面板 · 2026-12-30
 
 - 隔离工作目录 work/unified-panel-1229/，以合成数据检查旧面板与监控条、合并后的中英文浅深色面板。WebView2 进程级 100%、125%、150% 各检查 12 页，见 ui-webview-pcRikW/。复测置顶、展开、迷你、重复打开、今日用量与趋势跳转、额度定位和关闭。100% 下额外验证设置页偏好同步和自动收起。未改 Windows 系统缩放，未实测跨显示器拖动。
@@ -717,3 +726,33 @@ Windows x64，基线 `c33cf2a`，隔离副本 [shell-ui-20261229](../../work/she
 - 独立审查发现 220px 详情栏的插件对比、MCP 编辑和历史标题叠入窗口按钮区。已限制标题可用宽度并收纳次要信息。另修复最大化状态读取失败时未处理的拒绝和采集读取失败后的过期提示。[窄栏复测](../../work/shell-ui-20261229/reviewer/verify-captions.log)与[异常和草稿检查](../../work/shell-ui-20261229/reviewer/verify-state.log)通过。
 - `cargo.exe fmt --check`、`cargo.exe build --offline --locked -j 5`、[`cargo.exe test --offline --locked -j 5`](../../work/shell-ui-20261229/rust-tests.log) 通过，Rust 186/186。[原生 WebView2](../../work/shell-ui-20261229/third-webview.log) 进程缩放 100%、125%、150% 各 11 页，验证采集弹层、Esc、托盘就绪和关闭取消后草稿保留。100% 另验最大化、还原与标题区双击事件。未改 Windows 全局缩放，未实测拖到屏幕边缘贴靠或最大化按钮悬停布局。
 - [试用版](../../work/shell-ui-20261229/third-release.log) 使用正式标识和目录，`--verify-install 0.1.0` 通过。链接器报告 MSVC 调试符号缺失 LNK4099。前端 83 个源文件、后端与图标等 83 个输入、15 个打包资源分别对照一致。旧版仅驻留托盘，核对路径、无窗口与 WebView 子进程后停止原托盘进程。启动[新程序](../../work/shell-ui-20261229/preview/AgentDeck.exe)并确认原本机用量总览、采集时间弹层、最小化和恢复。未发布或提交。
+
+## P7-UI 黑白工作台与液态玻璃 · 2026-12-30
+
+Windows x64，Node.js 24.22.3，Rust 1.100.1。隔离副本 `work/neutral-ui-1230` 使用合成数据、独立用户目录和构建目录。Edge 使用模拟 IPC，WebView2 使用隔离调试后端。测试端口 58790、58791 只配置在副本中。
+
+- `npm.cmd ci --offline --no-audit`、[`npm.cmd run build`](../../work/neutral-ui-1230/final-build.log)、[`npm.cmd test`](../../work/neutral-ui-1230/final-unit.log) 140/140、[`npm.cmd run test:e2e -- --workers=2`](../../work/neutral-ui-1230/final-e2e.log) 74/74 通过。首轮待处理项的可访问名称回归已从界面修正，保留原断言。[新增 4 项用例](../../src/tests/e2e/appearance.spec.ts)覆盖材质与焦点、弹层阴影、断线与零值、过期快照。
+- `cargo.exe fmt --check`、[`cargo.exe test --offline --locked -j 4`](../../work/neutral-ui-1230/integrated-rust.log) 197/197、[`cargo.exe clippy --offline --locked --all-targets -j 4 -- -D warnings`](../../work/neutral-ui-1230/integrated-clippy.log) 和 `cargo.exe build --offline --locked -j 4` 通过。
+- [Edge 改前改后对照](../../work/neutral-ui-1230/review.html)覆盖 14 页各 12 种场景及普通、迷你托盘共 24 组，[384 张图片](../../work/neutral-ui-1230/verify-gallery.log)和 [63 组补充检查](../../work/neutral-ui-1230/finalChecks/checks.json)通过。独立复核通过 [84 组常规](../../work/neutral-ui-1230/reviewer/review-data.json)、[57 组边界](../../work/neutral-ui-1230/reviewer/stress-data.json)及 [16 组弹层复测](../../work/neutral-ui-1230/reviewer/layers-data.json)。覆盖强制颜色、降低透明度、两种材质、键盘与焦点返回。
+- [WebView2](../../work/neutral-ui-1230/native-final.log) 进程缩放 100%、125%、150% 各验 12 页及两种托盘尺寸。初次集成复用了未包含扩展模块的旧调试产物，重建应用后[通过](../../work/neutral-ui-1230/native-recheck.log)。追加联调时随机调试端口被 Node 拒绝，隔离脚本改用空闲高端口后[三档复测通过](../../work/neutral-ui-1230/verified-peer-native.log)。Ctrl+K 定位「栗子」、权限展示、启用、隐藏、搜索重开、停用与主题同步正常。
+- [本机预览构建](../../work/neutral-ui-1230/verified-preview.log)使用 `cargo.exe build --offline --locked --release --features custom-protocol -j 4`，MSVC 提示缺少调试符号 LNK4099。[版本自检](../../work/neutral-ui-1230/verify-preview.log) `--verify-install 0.1.0` 通过。19 个 UI 文件、37 个并行功能文件、159 个预览输入与 20 个前端产物分别核对一致。未替换运行实例、提交或发布。
+- 未更改 Windows 全局缩放，未跨屏实测，未在真实用户目录运行新版。此次界面验收不覆盖 Q1，P7 仍待签收。
+
+**2026-12-30 08:11（UTC+8）实机试用补记。** 上述隔离验收结束后，用户明确要求用本机数据启动。核对当时没有旧实例后启动[预览程序](../../work/neutral-ui-1230/preview/AgentDeck.exe)，确认总览和用量读数已加载。09:03 复核单实例响应正常，程序摘要与版本自检记录相同。未在实机执行回归测试。参见[桌面交接](handoff-desktop-optimization.md)。
+
+**外观入口调整复验（F9、F13）。** 在 Windows x64 隔离副本 `work/overview-settings-1230` 中执行 `npm.cmd ci`、`npm.cmd run build`、`npm.cmd test`（140/140）与 `npm.cmd run test:e2e -- --workers=2`（74/74），全部通过。外观用例覆盖从设置切换、重载保留、键盘焦点、强制颜色和总览布局。[单元测试](../../work/overview-settings-1230/unit.log) · [端到端测试](../../work/overview-settings-1230/e2e.log)
+
+- Edge 用合成 IPC 对照总览和设置各 12 组，覆盖中英文、浅深主题、两种材质、640–1920 像素窗口和 100%、125%、150% DPR。复核截图确认 640 像素宽时总览顶栏收为一行，刷新按钮与窗口控件保持间隔。[顶栏对照](../../work/overview-settings-1230/overview-header-comparison.png)
+- `cargo.exe build --offline --locked -j 4` 通过，有 LNK4099 调试符号警告。WebView2 隔离调试端口使用 58794，进程级三档缩放各通过 11 页检查，已打开总览与设置截图复核。未调整 Windows 系统缩放，未切换实机预览程序。37 个「栗子」联调输入的摘要与交接记录一致。[WebView2 日志](../../work/overview-settings-1230/webview.log) · [三档截图](../../work/overview-settings-1230/webview-appearance.png)
+
+**外观入口调整实机验收。** 2026-12-30 09:19（UTC+8）按用户授权，从共享工作树复制并验证 209 个构建输入。`npm.cmd ci`、`npm.cmd run build`、`cargo.exe build --offline --locked --release --features custom-protocol -j 4` 与 `--verify-install 0.1.0` 通过，链接器提示 LNK4099。实机程序的前端产物与隔离验证逐文件一致，37 个「栗子」联调输入的摘要与交接记录一致。用户从托盘正常退出旧版后启动新版，核对单实例读到现有数据，窗口停在总览，顶栏只保留刷新业务操作。实机检查只记录界面状态，未保存本机用量截图。[版本自检](../../work/overview-settings-live-1230/verify-preview.log)
+
+**总览占比刷新复验（F9、F28）。** 在 `work/overview-refresh-1230/src` 中运行 `npm.cmd run build`、`npm.cmd test`（140/140）、`npm.cmd run test:e2e -- --workers=2`（75/75），均通过。使用同一模拟 IPC 延迟场景，旧版读取期间占比列表消失，修复后保留原列表和选中状态，同一范围的新结果原地更新。测试覆盖切换日期、切换维度和历史窗口中的后台更新。打开 Edge 三档 DPR 的刷新中截图核对。现有隔离 Debug 后端加载新前端，WebView2 进程缩放 100%、125%、150% 各通过 11 页检查。实机仍运行上一预览版。[改前改后](../../work/overview-refresh-1230/pending-comparison.png) · [端到端测试](../../work/overview-refresh-1230/e2e.log) · [WebView2](../../work/overview-refresh-1230/webview-final.log)
+
+**按通知范围刷新复验（F9、F28、F29、F31）。** Windows 隔离副本 `work/overview-event-scope-1230` 通过前端构建、单元测试 140/140、端到端 76/76、`cargo fmt --check`、Rust 调试构建及 Rust 测试 197/197。后端重新导出的绑定仅增加额度命令及用量通知的两项标记。端到端验证额度通知只取快照、选中日零点前结束的变更不重查占比、选中日内的变更原地更新、切换日期和维度显示读取状态。Edge 三档 DPR 共 12 对截图布局一致，WebView2 进程缩放 100%、125%、150% 各通过 11 页。使用合成数据，未切换实机。[端到端日志](../../work/overview-event-scope-1230/e2e.log) · [界面对照](../../work/overview-event-scope-1230/overview-comparison.png) · [WebView2](../../work/overview-event-scope-1230/webview.log)
+
+**按通知范围刷新实机验收。** 2026-12-30 11:35（UTC+8）完成 Release 构建与 `--verify-install 0.1.0` 自检。209 个构建输入复核一致，26 个「栗子」专属输入与工作树一致，前端产物与隔离验收逐文件一致。旧版从设置正常退出，启动新版单实例沿用现有数据。实机观察到本地额度快照更新时间推进，期间占比列表在 16 次采样中均可见。后台用量观察到 3 种占比读数，18 次采样均保留列表。手动切换模型／客户端和上一周时均出现「正在读取用量」，随后结果正常显示。最终留在今天的模型占比。当前额度实例未授权，未执行官方联网查询。[版本自检](../../work/overview-event-scope-live-1230/verify-preview.log)
+
+**总览后台通知合并复验（F9、F28、F29、F31）。** Windows 隔离副本 `work/overview-refresh-queue-1230` 通过前端构建、单元测试 140/140、端到端 78/78。延迟 IPC 验证同一查询未返回时，4 次通知只启动 1 次查询，返回后补查 1 次。旧版在相同场景发出 4 次请求。验证手动刷新和切换维度立即执行，旧结果和旧范围的待执行请求失效。Edge 三档 DPR 的 12 对同场景截图像素一致，沿用原调试后端的 WebView2 三档各通过 11 页。实机仍为上一预览版。[端到端日志](../../work/overview-refresh-queue-1230/e2e.log) · [旧版对照](../../work/overview-refresh-queue-1230/baseline-e2e.log) · [WebView2](../../work/overview-refresh-queue-1230/webview.log)
+
+**总览后台通知合并实机启动。** 2026-12-30 15:43（UTC+8）按用户授权启动基于当前工作树的 Release 预览版。构建前复制并核对 211 个输入，包含 26 个「栗子」专属输入。隔离副本 `work/overview-refresh-queue-live-1230` 通过 `npm.cmd ci`、`npm.cmd run build`、`npm.cmd test`（140/140）、`npm.cmd run test:e2e -- --config playwright.live-check.config.ts --workers=2`（78/78）、`cargo.exe build --offline --locked --release --features custom-protocol -j 5` 和版本自检。链接提示 LNK4099。原生窗口可见，用户在进入总览前按 Esc 停止了界面操作。16:21 复核进程路径、单实例响应和文件摘要，构建输入与工作树一致；总览加载与请求合并仍待在最新实例核对。[端到端日志](../../work/overview-refresh-queue-live-1230/e2e.log) · [版本自检](../../work/overview-refresh-queue-live-1230/verify-preview.log)

@@ -2,32 +2,37 @@
 
 :root {
   color-scheme: light dark;
-  /* Core surfaces & neutrals (keep #fff / #1b1d20 base for contrast & contract) */
+  /* Window, navigation and controls use neutrals in both themes. */
   --surface: light-dark(#ffffff, #1b1d20);
-  --rail: light-dark(#f2f4f5, #141619);
-  --panel: light-dark(#f7f8f9, #191b1e);
-  --elevated: light-dark(#ffffff, #22252a);
-  --line: light-dark(#e3e6e9, #313439);
-  --line-strong: light-dark(#d4d8dd, #3b4048);
-  --ink: light-dark(#1d2024, #e8eaee);
-  --quiet: light-dark(#596270, #abb3bf);
-  --hover: light-dark(#e9edf0, #292d32);
+  --rail: light-dark(#f4f4f5, #151516);
+  --panel: light-dark(#fafafa, #19191b);
+  --elevated: light-dark(#ffffff, #262629);
+  --line: light-dark(#e7e7e9, #36363a);
+  --line-strong: light-dark(#d9d9dd, #46464b);
+  --ink: light-dark(#18181a, #f2f2f3);
+  --quiet: light-dark(#626268, #b1b1b6);
+  --hover: light-dark(#f1f1f2, #2b2b2f);
+  --accent: light-dark(#09090a, #ffffff);
+  --solid: light-dark(#1b1b1e, #f1f1f2);
+  --on-solid: light-dark(#ffffff, #151517);
+  --active: light-dark(#e7e7ea, #37373c);
+  --active-line: light-dark(#cacace, #54545b);
+  --track: light-dark(#f0f0f2, #303034);
+  --thumb: light-dark(#fff, #48484e);
+  --thumb-shadow: 0 1px 3px light-dark(#14141c18, #0005);
 
-  /* AgentDeck restrained green brand */
-  --accent: light-dark(#226953, #80ceb1);
-  --solid: light-dark(#26745d, #79c8ac);
-  --on-solid: light-dark(#ffffff, #131b19);
-  --active: light-dark(#dceee7, #203e36);
-  --active-line: light-dark(#b7d9cd, #2f5c4f);
-
-  /* Semantic & client identity colors */
+  /* Green encodes measurements and status, independently of selections. */
+  --plot: light-dark(#00966c, #4bd2a3);
+  --plot-soft: light-dark(#a3e1cd, #377b65);
+  --signal: light-dark(#087453, #71dcb5);
+  --positive: light-dark(#e4f6ef, #1e382f);
   --warn: light-dark(#9a5b13, #e6b05e);
   --warn-soft: light-dark(#fdf4e7, #312516);
   --danger: light-dark(#b42b33, #f59096);
   --danger-soft: light-dark(#fbeeed, #341d1f);
-  --codex: light-dark(#3b69a8, #8eb6ee);
-  --claude: light-dark(#b05c35, #eba882);
-  --harness: light-dark(#6652a8, #b5a1ec);
+  --codex: light-dark(#4778b6, #8bb8f0);
+  --claude: light-dark(#bc6c42, #edab87);
+  --harness: light-dark(#8068b4, #bba8e9);
 
   /* Spacing scale (4 / 8 / 12 / 16 / 24 / 32 / 48) */
   --s-1: 4px;
@@ -41,8 +46,8 @@
 
   /* Radius scale */
   --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
+  --r-sm: 8px;
+  --r-md: 10px;
   --r-lg: 12px;
 
   /* Typography scale */
@@ -51,13 +56,13 @@
   --body: 14px;
   --title: 18px;
   --kpi: 22px;
-  --hero: 32px;
+  --hero: 48px;
   --gutter: clamp(16px, 2vw, 28px);
   --bar-height: 52px;
 
   /* Elevation (overlays only) */
-  --shadow-popover: light-dark(0 8px 24px rgba(16, 24, 40, .1), 0 12px 32px rgba(0, 0, 0, .45));
-  --shadow-dialog: light-dark(0 20px 56px rgba(16, 24, 40, .18), 0 24px 64px rgba(0, 0, 0, .6));
+  --shadow-popover: 0 8px 24px light-dark(#14141a1c, #0007);
+  --shadow-dialog: 0 20px 56px light-dark(#14141a30, #0009);
 
   font: var(--body)/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   color: var(--ink);
@@ -96,6 +101,7 @@ kbd { font: var(--small)/1.2 "Segoe UI", sans-serif; font-variant-numeric: tabul
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--rail);
 }
 nav {
   display: flex;
@@ -103,8 +109,6 @@ nav {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0 10px var(--s-2);
-  background: var(--rail);
-  border-right: 1px solid var(--line);
 }
 .brand {
   display: flex;
@@ -114,7 +118,7 @@ nav {
   padding-inline: 6px 0;
   font-size: var(--title);
 }
-.brand strong { font-weight: 650; letter-spacing: -.025em }
+.brand strong { font-weight: 650; letter-spacing: -.035em }
 .deck-mark { flex: none; width: 22px; height: 22px; background: url("./deck.svg") center/contain no-repeat }
 .rail-toggle {
   margin-left: auto;
@@ -150,15 +154,11 @@ nav {
   font-size: var(--small);
   line-height: 1.25;
   color: var(--quiet);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-xs);
 }
 
 nav section { padding-bottom: var(--s-3) }
 nav section:last-child {
   margin-top: auto;
-  border-top: 1px solid var(--line);
   padding-top: var(--s-2);
   padding-bottom: 0;
 }
@@ -180,7 +180,7 @@ nav a {
   border-radius: var(--r-sm);
   font-size: var(--meta);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 450;
 }
 nav a > svg { color: var(--quiet) }
 nav a:hover { background: var(--hover) }
@@ -235,7 +235,12 @@ main > header > h1, .split > section > header > h1 { margin-right: auto }
 header span { font-size: var(--small); color: var(--quiet) }
 
 /* The main canvas reaches the bottom edge. Only the rail owns the status row. */
-.shell > main { grid-column: 2; grid-row: 1 / -1 }
+.shell > main {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  border-radius: var(--r-lg) 0 0 var(--r-lg);
+  box-shadow: 0 0 0 1px var(--line);
+}
 .shell > nav { grid-column: 1; grid-row: 1 }
 .windowed > nav { padding-bottom: 0 }
 .activity-dock {
@@ -243,8 +248,7 @@ header span { font-size: var(--small); color: var(--quiet) }
   grid-row: 2;
   min-width: 0;
   padding: 4px 10px 8px;
-  border-right: 1px solid var(--line);
-  background: var(--rail);
+  border-top: 1px solid var(--line);
 }
 .activity-toggle {
   display: flex;
@@ -260,7 +264,7 @@ header span { font-size: var(--small); color: var(--quiet) }
 }
 .activity-toggle:hover, .activity-dock:has(:popover-open) .activity-toggle { background: var(--hover); color: var(--ink) }
 .activity-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-.status-dot { width: 8px; height: 8px; margin-inline: 4px; border-radius: 50%; background: var(--solid); flex: none }
+.status-dot { width: 6px; height: 6px; margin-inline: 5px; border-radius: 50%; background: var(--plot); flex: none }
 .activity-toggle .disclosure { margin-left: auto }
 .activity-dock:has(:popover-open) .disclosure { transform: rotate(180deg) }
 .activity-dock.fault .activity-toggle { color: var(--warn); background: var(--warn-soft) }
@@ -344,7 +348,11 @@ header span { font-size: var(--small); color: var(--quiet) }
 }
 [data-tauri-drag-region] { user-select: none }
 
-/* Articles & shared controls */
+/* Articles & shared controls
+ * Shared classes: .primary (main action), .ghost (low-emphasis), .destructive (danger),
+ * .toolbar-button (header/link button), .control (discrete raised glass button/summary),
+ * .segmented (mutually exclusive toggle), .search-field (via src/shared/SearchField.vue).
+ */
 article {
   padding: clamp(16px, 2.5vw, 24px);
   max-width: 960px;
@@ -464,8 +472,8 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   gap: 2px;
   padding: 2px;
   border-radius: var(--r-sm);
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--track);
+  border: 1px solid transparent;
 }
 .segmented button {
   min-height: 24px;
@@ -473,17 +481,18 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   font-size: var(--small);
   font-weight: 500;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: 6px;
   color: var(--quiet);
   background: transparent;
 }
 .segmented button:not(:disabled):hover { color: var(--ink); background: transparent }
 .segmented button[aria-pressed=true], .segmented button[aria-pressed=true]:hover {
   color: var(--ink);
-  background: var(--surface);
+  background: var(--thumb);
   font-weight: 600;
-  box-shadow: 0 1px 2px #0001;
+  box-shadow: var(--thumb-shadow);
 }
+.segmented.pair { display: inline-grid; grid-template-columns: repeat(2, 1fr) }
 
 /* Split workspace (Skills / Plugins / MCP / Library / Sessions) */
 .split { display: grid; height: 100%; min-width: 412px }
@@ -517,6 +526,47 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 .divider::before { content: ""; width: 1px; background: var(--line) }
 .divider:is(:hover, :active, :focus-visible)::before { width: 2px; background: var(--accent) }
 
+/* Unified search box (used by src/shared/SearchField.vue) */
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  min-height: 30px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--quiet);
+}
+.search-field:focus-within { border-color: var(--accent); outline: 2px solid var(--active); outline-offset: -1px }
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  font-size: var(--meta);
+  color: var(--ink);
+  background: transparent;
+}
+.search-field .clear-search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  padding: 4px;
+  min-height: 24px;
+  min-width: 24px;
+  color: var(--quiet);
+  background: transparent;
+}
+.search-field .clear-search:hover { color: var(--ink); background: var(--hover) }
+
 /* Filters panel */
 .filters {
   display: grid;
@@ -525,7 +575,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   min-width: 0;
   border-bottom: 1px solid var(--line);
 }
-.filters label, .filters .target-search {
+.filters label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -538,7 +588,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   width: 100%;
   color: var(--quiet);
 }
-.filters :is(label,.target-search):focus-within { border-color: var(--accent); outline: 2px solid var(--active); outline-offset: -1px }
+.filters label:focus-within { border-color: var(--accent); outline: 2px solid var(--active); outline-offset: -1px }
 .filters label.flex-1 { width: auto }
 .filters input { min-width: 0; width: 100%; outline: none; font-size: var(--meta); color: var(--ink); background: transparent }
 .filters select {
@@ -550,8 +600,6 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   width: 100%;
   text-overflow: ellipsis;
 }
-.filters .clear-search { border: 0; padding: 4px; min-height: 24px; min-width: 24px; color: var(--quiet); background: transparent }
-.filters .clear-search:hover { color: var(--ink); background: var(--hover) }
 .filters > summary, .filters > details > summary { font-size: var(--small); padding-block: 2px }
 .filters :is(button, select) { font-size: var(--small) }
 .split .filters button[aria-pressed=true] {
@@ -594,16 +642,16 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 .resource span { grid-row: 2; color: var(--quiet); font-size: var(--small); font-weight: 400 }
 .resource small { grid-column: 2; grid-row: 1 / 3; max-width: 108px }
 .resource[aria-pressed=true] { background: var(--active); color: var(--accent) }
-.split .resource[aria-pressed=true] strong { color: var(--accent) }
+.split .resource[aria-pressed=true] strong { color: var(--accent); font-weight: 650 }
 
 /* Enhanced catalog rows in Skills desktop view */
 .split .catalog-row {
   height: auto;
-  min-height: 46px;
+  min-height: 50px;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
-  padding: 5px 8px;
-  gap: 1px 8px;
+  padding: 6px 10px;
+  gap: 2px 8px;
 }
 .catalog-row > strong { grid-column: 1; grid-row: 1; font-size: var(--meta); font-weight: 550 }
 .catalog-row > span { grid-column: 1; grid-row: 2; font-size: var(--small); color: var(--quiet) }
@@ -641,7 +689,9 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 .resource-detail .file-info[open] summary { color: var(--accent) }
 .resource-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--small); font-weight: 500; color: var(--quiet) }
 .resource-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
-.resource-status.enabled { color: var(--accent) }
+.resource-status.enabled { color: var(--ink) }
+.resource-status.enabled::before { background: var(--plot) }
+.settings-page .collection-control span.running::before { background: var(--plot) }
 .pref-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto }
 .pref-group button { background: transparent; color: var(--quiet); border-color: transparent; padding-inline: 7px }
 .pref-group button[aria-pressed=true] { background: var(--panel); color: var(--ink); border-color: var(--line) }
@@ -682,56 +732,105 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 [data-client="DeepSeekHarness"] { --agent-color: var(--harness) }
 
 /* Token categories keep uniform order and color across charts and details */
-[data-series="0"] { --part: var(--solid) }
+[data-series="0"] { --part: var(--plot) }
 [data-series="1"] { --part: var(--codex) }
 [data-series="2"] { --part: var(--claude) }
 [data-series="3"] { --part: var(--harness) }
 [data-series="4"] { --part: var(--quiet) }
 [data-kind=input_uncached] { --part: var(--codex) }
-[data-kind=cache_read] { --part: var(--solid) }
+[data-kind=cache_read] { --part: var(--plot) }
 [data-kind=cache_write] { --part: var(--harness) }
 [data-kind=output_total] { --part: var(--claude) }
 
-/* Material affects paint only. Keep dimensions, scroll ownership and focus identical. */
+/* Materials only affect paint. Keep hit areas, sticky offsets and scroll owners stable. */
 @media not (prefers-reduced-transparency: reduce) {
   @media (forced-colors: none) {
     :root[data-material=glass] {
-      --rail: light-dark(#dce9ef, #16242c);
-      --panel: light-dark(#eef4f6, #192329);
-      --line: light-dark(#cedbdf, #334149);
-      --line-strong: light-dark(#b8c9d0, #495863);
-      --active: light-dark(#d0eae1, #20453c);
-      --hover: light-dark(#e1ebef, #293840);
-      --frost: light-dark(rgb(248 252 255 / 82%), rgb(29 39 46 / 86%));
-      --rim: light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 10%));
-      --pane: light-dark(#fbfdfd, #1b2024);
+      --rim: light-dark(#fffffff2, #ffffff26);
+      --frost: light-dark(rgb(255 255 255 / 84%), rgb(29 29 32 / 87%));
+      --lens: linear-gradient(178deg, light-dark(#e3e3e9, #4a4a52), light-dark(#f1f1f5, #3d3d44) 55%, light-dark(#fff, #303036));
+      --glint: inset 0 0 0 1px var(--rim),
+        inset 0 2px 3px light-dark(#29294030, #ffffff26),
+        inset 1px -3px 4px light-dark(#fff, #bebed125),
+        inset -2px -1px 3px light-dark(#fff, #ffffff14);
+      --lift: 0 1px 1px light-dark(#1818250f, #0005), 0 4px 7px -2px light-dark(#19192525, #0007);
+      --thumb-shadow: inset 0 0 0 1px var(--rim), inset 0 1px 2px light-dark(#2929401c, #fff1), 0 1px 3px light-dark(#14141c16, #0005);
     }
-    [data-material=glass] :is(.shell, .popover) {
-      background: linear-gradient(145deg, light-dark(#d6eae6, #1c3735), var(--rail) 46%, light-dark(#dbe1ee, #212638));
+    [data-material=glass] .shell {
+      background: linear-gradient(168deg, light-dark(#f4f4f6, #28282c), light-dark(#e3e3e6, #19191c) 52%, light-dark(#ededf0, #26262a));
     }
-    [data-material=glass] .shell > :is(nav, .activity-dock) {
-      background: light-dark(rgb(255 255 255 / 28%), rgb(15 22 27 / 30%));
-      box-shadow: inset -1px 0 var(--rim);
-    }
-    [data-material=glass] .shell > main, [data-material=glass] .pop-body {
-      background: var(--pane);
-    }
-    [data-material=glass] .split > section:last-child { background: var(--pane) }
-    [data-material=glass] :is(main > header, .split > section > header, .shell dialog) {
+    [data-material=glass] :is(main > header, .split > section > header, .shell dialog),
+    [data-material=glass] #collection-details {
       background: var(--frost);
-      backdrop-filter: blur(18px) saturate(135%);
-      box-shadow: inset 0 1px var(--rim);
+      backdrop-filter: blur(18px);
     }
+    [data-material=glass] :is(main > header, .split > section > header) { box-shadow: inset 0 1px var(--rim) }
     [data-material=glass] .shell dialog { box-shadow: inset 0 1px var(--rim), var(--shadow-dialog) }
-    [data-material=glass] :is(.shell .desktop-search, .segmented, [role=radiogroup]) {
-      background: color-mix(in srgb, var(--frost) 75%, var(--rail));
+    [data-material=glass] #collection-details { box-shadow: inset 0 1px var(--rim), var(--shadow-popover) }
+    [data-material=glass] :is(.shell .desktop-search, .search-field) {
+      border-radius: 24px;
+      background: var(--frost);
       box-shadow: inset 0 1px var(--rim);
     }
-    [data-material=glass] :is(nav a.router-link-active, .settings-nav button[aria-current], .segmented button[aria-pressed=true], [role=radio][data-state=checked]) {
-      background: linear-gradient(175deg, color-mix(in srgb, var(--active), var(--rim) 42%), var(--active));
-      color: var(--accent);
-      box-shadow: inset 0 1px var(--rim), inset 0 0 0 1px var(--active-line);
+    [data-material=glass] :is(nav a.router-link-active, .settings-nav button[aria-current]) {
+      background: linear-gradient(178deg, light-dark(#d7d7df, #38383f), light-dark(#e8e8f0, #505059) 54%, light-dark(#fdfdfe, #38383e));
+      border-radius: 32px;
+      box-shadow: inset 0 -2px 3px light-dark(#fff, #fff2), inset 0 2px 3px light-dark(#5555682e, #fff3),
+        0 0 1px 1px var(--rim), 0 5px 7px -3px light-dark(#25253238, #0009);
     }
+    :root[data-material=glass] :is(.segmented, .segmented button, [role=radiogroup], [role=radio], .periods > button, .calendar-toggle) {
+      border-radius: 24px;
+    }
+    [data-material=glass] .segmented.pair {
+      position: relative;
+      isolation: isolate;
+    }
+    [data-material=glass] .segmented.pair::before {
+      content: "";
+      position: absolute;
+      inset: 2px auto 2px 2px;
+      width: calc(50% - 3px);
+      border-radius: 24px;
+      z-index: -1;
+      background: var(--thumb);
+      box-shadow: var(--thumb-shadow);
+    }
+    [data-material=glass] .pair:has(> :last-child[aria-pressed=true])::before { transform: translateX(calc(100% + 2px)) }
+    [data-material=glass] .segmented.pair button[aria-pressed=true] { background: transparent; box-shadow: none }
+    @media (prefers-reduced-motion: no-preference) {
+      [data-material=glass] .segmented.pair::before { transition: transform .18s ease-out }
+    }
+
+    /* Only discrete controls get a raised surface. Rows, plots and title-bar system buttons stay flat. */
+    :root[data-material=glass] :is(.control, .toolbar-button:not(.ghost), button.primary, .resource-tools > button,
+      .pref-group button, .maintenance > summary, .add-skill > summary, .filter-toggle, .mode-toggle, .shell dialog .close-btn,
+      .popover .top button, .pop-actions button, .settings-page .setting > button:not([role]), .collection-control button,
+      .quota .controls > button:not(.ghost), .maintenance-actions > button, .library-actions > button:not(.ghost)) {
+      border-radius: 32px;
+      border-color: light-dark(#d0d0d799, #ffffff14);
+      background: var(--lens);
+      box-shadow: var(--glint), var(--lift);
+      &:hover:not(:disabled) { --lift: 0 3px 8px light-dark(#19192530, #0009) }
+      &:active:not(:disabled) { box-shadow: inset 0 2px 5px light-dark(#23232d45, #0008), inset 0 -1px 2px var(--rim) }
+      &:disabled { color: var(--quiet); background: var(--panel); box-shadow: none }
+    }
+    :root[data-material=glass] :is(button.primary, .pop-actions button.open, .popover .top button[aria-pressed=true],
+      .mode-toggle[aria-pressed=true], .filter-toggle[aria-expanded=true], .quota .controls > button[aria-pressed=true]) {
+      color: var(--on-solid);
+      background: linear-gradient(175deg, light-dark(#161619, #e5e5e9), light-dark(#39393f, #fff));
+      --glint: inset 0 0 0 1px light-dark(#ffffff45, #fff), inset 0 -2px 3px light-dark(#ffffff25, #d8d8e0);
+    }
+    :root[data-material=glass] :is(.mode-toggle[aria-pressed=true], .filter-toggle[aria-expanded=true], .quota .controls > button[aria-pressed=true]):focus-visible {
+      outline-offset: 1px;
+    }
+    :root[data-material=glass] .pref-group button[aria-pressed=true] svg { color: inherit; fill: currentColor }
+    :root[data-material=glass] .settings-page [role=radiogroup] { background:var(--track); border-color:transparent }
+    :root[data-material=glass] .settings-page [role=radio][data-state=checked] {
+      background: var(--thumb);
+      border-color: transparent;
+      box-shadow: var(--thumb-shadow);
+    }
+    :root[data-material=glass] .settings-page .material-setting button[role=switch] { box-shadow: var(--glint), var(--lift) }
   }
 }
 @media (forced-colors: active) {

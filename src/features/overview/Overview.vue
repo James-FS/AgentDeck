@@ -7,8 +7,9 @@ import { AlertTriangle, ArrowRight, ArrowUpRight, Blocks, BookOpen, ChevronLeft,
 import { usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
 import { locateTarget, type DesktopTarget } from '../../app/targets'
-import { commands, type UsageGroup_Serialize as Group } from '../../generated/bindings'
+import { commands, type UsageGroup_Serialize as Group, type UsageQuery_Deserialize as Query } from '../../generated/bindings'
 import { clientOf, instanceLabel } from '../../shared/display'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { summaryTokens, useSummary } from './useSummary'
 import { localDay, percent, ranked, ratio, seriesColor, sumKnown, timeWindow, utcInput, useInsightView, vDrill } from '../usage/insights'
 import TrendChart from '../usage/TrendChart.vue'
@@ -18,7 +19,7 @@ const ui = usePreferences()
 const router = useRouter()
 const desktop = isTauri()
 const app = useDesktop()
-const { summary, error, loading, read } = useSummary()
+const { summary, quotas, error, quotaError, loading, read } = useSummary()
 const icons = { skills: BookOpen, plugins: Blocks, mcp: Plug }
 const linkError = ref('')
 const breakdown = ref<Group[]>([])
@@ -26,9 +27,12 @@ const legend = ref<string[]>([])
 const breakdownError = ref('')
 const t = computed(() => ui.t.insights)
 const today = computed(() => summary.value?.today)
+const todayTokens = computed(() => today.value ? summaryTokens(today.value) : null)
 const date = computed(() => summary.value!.local_day)
 const viewState = useInsightView()
+const chart = ref<InstanceType<typeof TrendChart>>()
 const windowEnd = computed(() => viewState.overviewEnd || date.value)
+const endPicker = ref<HTMLInputElement>()
 const dayMs = 86_400_000
 const dates = computed(() => {
   const last = Date.parse(windowEnd.value + 'T00:00Z')
@@ -41,6 +45,20 @@ const chartQuery = computed(() => ({
 const history = ref<Group[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
+const historyQueue = useRefreshQueue(async (query: Query, isCurrent) => {
+  historyError.value = ''
+  try {
+    const result = await commands.getUsageSummary(query)
+    if (!isCurrent()) return
+    if (result.status === 'ok') history.value = result.data
+    else historyError.value = ui.t.usageUi.errors[result.error]
+  } catch (failure) {
+    console.error(failure)
+    if (isCurrent()) historyError.value = ui.t.usageUi.errors.ReadFailed
+  } finally {
+    if (isCurrent()) historyLoading.value = false
+  }
+})
 const trend = computed(() => windowEnd.value === date.value ? summary.value!.trend : history.value)
 const selected = computed({
   get: () => dates.value.includes(viewState.overviewDay) ? viewState.overviewDay : windowEnd.value,
@@ -60,24 +78,44 @@ function pickDate(event: Event) {
   if (input.value && input.validity.valid) selectWindow(input.value)
   else input.value = windowEnd.value
 }
-watch([summary, () => viewState.overviewEnd], async ([current], _, onCleanup) => {
-  history.value = []
+const summaryDay = computed(() => summary.value?.local_day)
+watch([summaryDay, () => viewState.overviewEnd], ([current, end], [previous, previousEnd]) => {
+  if (end !== previousEnd) {
+    history.value = []
+    legend.value = []
+  }
   historyError.value = ''
-  legend.value = []
-  historyLoading.value = !!current && windowEnd.value !== date.value
-  if (!historyLoading.value) return
-  let active = true
-  onCleanup(() => { active = false })
-  const result = await commands.getUsageSummary(chartQuery.value)
-  if (!active) return
-  historyLoading.value = false
-  if (result.status === 'ok') history.value = result.data
-  else historyError.value = ui.t.usageUi.errors[result.error]
+  if (!current || windowEnd.value === date.value) {
+    historyQueue.cancel()
+    historyLoading.value = false
+    return
+  }
+  if (!previous || end !== previousEnd) historyLoading.value = true
+  return historyQueue.start(chartQuery.value)
 })
 const selectedRow = computed(() => summary.value && trend.value.find(row => row.bucket === selected.value))
+const selectedBucket = computed(() => selectedRow.value?.bucket)
 const isToday = computed(() => selected.value === date.value)
 const dimension = computed(() => selectedRow.value?.models.length ? viewState.distribution : 'Agent')
 const breakdownLoading = ref(false)
+const breakdownQuery = computed(() => {
+  const day = selectedBucket.value
+  return day ? { ...localDay(day), dimension: dimension.value, utc_offset_minutes: 0 } : null
+})
+const breakdownQueue = useRefreshQueue(async (query: Query, isCurrent) => {
+  breakdownError.value = ''
+  try {
+    const result = await commands.getUsageSummary(query)
+    if (!isCurrent()) return
+    if (result.status === 'ok') breakdown.value = result.data
+    else breakdownError.value = ui.t.usageUi.errors[result.error]
+  } catch (failure) {
+    console.error(failure)
+    if (isCurrent()) breakdownError.value = ui.t.usageUi.errors.ReadFailed
+  } finally {
+    if (isCurrent()) breakdownLoading.value = false
+  }
+})
 const dayCache = computed(() => today.value ? percent(ratio(today.value.cache_hits, today.value.cache_input)) : '—')
 const showParts = computed(() => viewState.overview === 'parts')
 function during(first: string, last: string) {
@@ -131,19 +169,30 @@ function shareTarget(row: Group) {
   if (dimension.value === 'Agent') return { name: 'sessions', query: { ...query, agent: row.bucket! } }
   return { name: 'sessions', query: row.bucket === null ? { ...query, unknown: '1' } : { ...query, model: row.bucket } }
 }
-watch([selectedRow, dimension], async ([day, group], _, onCleanup) => {
+watch(() => app.usageChange, change => {
+  if (!change || !summary.value) return
+  const { range_start, range_end } = change
+  const overlaps = ({ start_ms, end_ms }: ReturnType<typeof localDay>) =>
+    (range_start === null || range_start < end_ms) && (range_end === null || range_end > start_ms)
+  if (viewState.overviewEnd && overlaps(chartQuery.value)) void historyQueue.refresh(chartQuery.value)
+  const query = breakdownQuery.value
+  if (query && overlaps(query)) void breakdownQueue.refresh(query)
+}, { flush:'sync' })
+watch(breakdownQuery, query => {
   breakdown.value = []
+  breakdownLoading.value = !!query
   breakdownError.value = ''
-  breakdownLoading.value = !!day
-  if (!day?.bucket) return
-  let active = true
-  onCleanup(() => { active = false })
-  const result = await commands.getUsageSummary({ ...localDay(day.bucket), dimension: group, utc_offset_minutes: 0 })
-  if (!active) return
-  breakdownLoading.value = false
-  if (result.status === 'error') breakdownError.value = ui.t.usageUi.errors[result.error]
-  else breakdown.value = result.data
+  if (!query) return breakdownQueue.cancel()
+  return breakdownQueue.start(query)
 })
+function refreshOverview() {
+  void read()
+  if (!summary.value) return
+  if (viewState.overviewEnd) void historyQueue.start(chartQuery.value)
+  const query = breakdownQuery.value
+  if (query) void breakdownQueue.start(query)
+  chart.value?.refreshModels()
+}
 async function open(target: DesktopTarget) {
   linkError.value = ''
   try {
@@ -159,8 +208,8 @@ async function open(target: DesktopTarget) {
   <header class="overview-header" data-tauri-drag-region="deep">
     <h1>{{ ui.t.overview }}</h1>
     <small v-if="desktop"><time v-if="summary">{{ date }} · </time>{{ ui.t.layout.localDay }}</small>
-    <button v-if="desktop" class="toolbar-button" :disabled="loading" @click="read">
-      <RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.desktop.refresh }}
+    <button v-if="desktop" class="toolbar-button refresh" :title="ui.t.desktop.refresh" :aria-label="ui.t.desktop.refresh" :disabled="loading" @click="refreshOverview">
+      <RefreshCw :size="15" aria-hidden="true"/>
     </button>
   </header>
   <article class="overview">
@@ -174,14 +223,14 @@ async function open(target: DesktopTarget) {
             <div class="kpi-hero">
               <h2>{{ ui.t.today }}</h2>
               <RouterLink v-if="today" v-drill="'today'" :to="analytics(date, 'Trend')" class="hero-link">
-                <b>{{ amount(summaryTokens(today)) }}</b>
+                <b :class="{ 'long-total': todayTokens !== null && todayTokens >= 100_000_000 }">{{ amount(todayTokens) }}</b>
                 <ArrowUpRight :size="16" aria-hidden="true"/>
               </RouterLink>
               <span v-else class="kpi-empty">—</span>
               <small v-if="!today" class="kpi-note">
                 {{ ui.t.desktop.noRecord }}<template v-if="app.state?.collection_paused"> · {{ ui.t.desktop.paused }}</template>
               </small>
-              <small v-else-if="summaryTokens(today) === null" class="kpi-note">{{ ui.t.usageUi.unavailable }}</small>
+              <small v-else-if="todayTokens === null" class="kpi-note">{{ ui.t.usageUi.unavailable }}</small>
               <small v-else-if="today.complete_tokens < today.requests" class="kpi-note">{{ t.partial }}</small>
             </div>
             <div :title="t.requestHelp">
@@ -203,16 +252,16 @@ async function open(target: DesktopTarget) {
           <section class="trend-panel">
             <p v-if="historyLoading" class="empty-state" role="status">{{ ui.t.usageUi.read }}</p>
             <p v-else-if="historyError" class="empty-state" role="alert">{{ historyError }}</p>
-            <TrendChart v-else v-model:selected="selected" class="trend" :title="t.trend" :rows="trend"
+            <TrendChart v-else ref="chart" v-model:selected="selected" class="trend" :title="t.trend" :rows="trend"
               :dates="dates" :query="chartQuery" :current="date" @legend="legend = $event">
               <div class="trend-controls">
                 <small v-if="weekTokens !== null" class="week-tokens">{{ t.weekTotal }} · {{ amount(weekTokens) }} Token</small>
                 <div class="trend-dates">
                   <time :datetime="dates[0]">{{ dates[0] }}</time><span aria-hidden="true">–</span>
-                  <input type="date" :aria-label="t.overviewEnd" :title="t.overviewEnd" :max="date" :value="windowEnd" @change="pickDate">
+                  <input ref="endPicker" type="date" :aria-label="t.overviewEnd" :title="t.overviewEnd" :max="date" :value="windowEnd" @change="pickDate">
                 </div>
                 <div class="trend-paging">
-                  <button type="button" class="toolbar-button compact-btn" :disabled="isToday" @click="selectWindow(date)">{{ t.backToToday }}</button>
+                  <button v-if="!isToday" type="button" class="toolbar-button compact-btn" @click="selectWindow(date); endPicker!.focus()">{{ t.backToToday }}</button>
                   <button type="button" class="toolbar-button icon-btn" :aria-label="t.previousWeek" :title="t.previousWeek" @click="moveWindow(-7)"><ChevronLeft :size="14" aria-hidden="true"/></button>
                   <button type="button" class="toolbar-button icon-btn" :aria-label="t.nextWeek" :title="t.nextWeek" :disabled="windowEnd === date" @click="moveWindow(7)"><ChevronRight :size="14" aria-hidden="true"/></button>
                 </div>
@@ -247,10 +296,10 @@ async function open(target: DesktopTarget) {
             </TrendChart>
           </section>
 
-          <section v-if="selectedRow || breakdownLoading || breakdownError" class="distribution">
+          <section v-if="selectedRow || historyLoading || breakdownLoading || breakdownError" class="distribution">
             <div class="panel-head">
               <h2>{{ t.dayShare }} <small v-if="dimension === 'Agent' && breakdown.length > 5">{{ t.topFive }}</small></h2>
-              <div v-if="selectedRow" class="segmented">
+              <div v-if="selectedRow" class="segmented pair">
                 <button :aria-pressed="dimension === 'Model'" :disabled="!selectedRow.models.length" @click="viewState.distribution = 'Model'">{{ t.models }}</button>
                 <button :aria-pressed="dimension === 'Agent'" @click="viewState.distribution = 'Agent'">{{ t.clients }}</button>
               </div>
@@ -258,14 +307,14 @@ async function open(target: DesktopTarget) {
             <p v-if="breakdownError" role="alert">{{ breakdownError }}</p>
             <p v-else-if="breakdownLoading || historyLoading" class="panel-empty" role="status">{{ ui.t.usageUi.read }}</p>
             <small v-else-if="selectedRow && !selectedRow.models.length" class="panel-note">{{ t.noModels }}</small>
-            <div v-if="shares.shown.length" class="share-list" :class="{ 'single-model':singleModel }">
+            <div v-if="shares.shown.length" class="share-list" :class="{ 'single-model':singleModel, 'by-series':viewState.overview === 'byModel' && dimension === 'Model' }">
               <RouterLink v-drill="'share'" v-for="{ row, value, share } in shares.shown" :key="row.bucket ?? ''" class="share"
                 :data-client="dimension === 'Agent' ? clientOf(row.bucket!) : undefined" :data-series="shareColor(row.bucket)" :to="shareTarget(row)">
                 <span v-if="dimension === 'Agent'" class="share-label" :title="row.bucket!">
                   <ClientIcon v-if="clientOf(row.bucket!)" :client="clientOf(row.bucket!)" :label="instanceLabel(row.bucket!)"/><Database v-else :size="14" aria-hidden="true"/><span>{{ instanceLabel(row.bucket!) }}</span>
                 </span>
                 <span v-else class="share-label" :title="row.bucket ?? t.unknown">
-                  <i class="swatch" aria-hidden="true"/><span>{{ row.bucket ?? t.unknown }}</span>
+                  <i v-if="viewState.overview === 'byModel'" class="swatch" aria-hidden="true"/><span>{{ row.bucket ?? t.unknown }}</span>
                 </span>
                 <span v-if="singleModel">100%</span>
                 <template v-else>
@@ -274,7 +323,7 @@ async function open(target: DesktopTarget) {
                 </template>
               </RouterLink>
               <RouterLink v-if="shares.other" v-drill="'more'" class="share" :data-series="shareColor('*')" :to="analytics(selected, 'Model', selected)">
-                <span class="share-label"><i class="swatch" aria-hidden="true"/><span>{{ t.others }}</span></span>
+                <span class="share-label"><i v-if="viewState.overview === 'byModel'" class="swatch" aria-hidden="true"/><span>{{ t.others }}</span></span>
                 <span class="share-values"><small>{{ amount(shares.other.value) }}</small><span>{{ percent(shares.other.share) }}</span></span>
                 <div class="share-track"><i v-if="shares.other.share !== null" :style="{ width: shares.other.share * 100 + '%' }"/></div>
               </RouterLink>
@@ -284,7 +333,8 @@ async function open(target: DesktopTarget) {
         </div>
         <aside class="overview-side">
           <section class="quota-panel">
-            <QuotaSummary :quotas="summary.quotas">
+            <p v-if="quotaError" role="alert">{{ ui.t.desktop.errors[quotaError] }}</p>
+            <QuotaSummary :quotas="quotas">
               <RouterLink class="panel-head-link" :to="{ name: 'analytics', hash: '#quota' }">{{ ui.t.layout.quotaSourcesLink }} <ArrowRight :size="14" aria-hidden="true"/></RouterLink>
             </QuotaSummary>
           </section>
@@ -308,7 +358,7 @@ async function open(target: DesktopTarget) {
               <p v-if="linkError" role="alert">{{ linkError }}</p>
               <button v-for="item in summary.attention.slice(0, 3)" :key="item.target_kind + item.target_id + item.reason" class="attention-item" @click="open(item)">
                 <span class="att-text" :title="ui.t.desktop.reasons[item.reason] + ' · ' + (item.target_id || ui.t.desktop.targets[item.target_kind])">
-                  <span class="att-reason">{{ ui.t.desktop.reasons[item.reason] }}</span><span class="att-sep"> · </span><span class="att-target">{{ item.target_id || ui.t.desktop.targets[item.target_kind] }}</span>
+                  <span class="att-reason">{{ ui.t.desktop.reasons[item.reason] }} · </span>{{ item.target_id || ui.t.desktop.targets[item.target_kind] }}
                 </span>
                 <ChevronRight :size="14" aria-hidden="true"/>
               </button>
@@ -321,12 +371,14 @@ async function open(target: DesktopTarget) {
 </template>
 
 <style scoped>
-.overview-header h1 { margin-right: 4px }
+.overview-header { border-bottom-color: transparent }
+.overview-header h1 { margin-right: 6px }
 .overview-header small { margin-right: auto }
+.refresh { width: 32px; height: 32px; margin-left: auto; padding: 0 }
 .overview {
   container-type: inline-size;
   max-width: 1560px;
-  padding: 20px var(--gutter);
+  padding: 18px var(--gutter) 20px;
 }
 .overview-body {
   display: grid;
@@ -338,13 +390,16 @@ async function open(target: DesktopTarget) {
 .resources-panel { margin-top: 20px; border-top: 1px solid var(--line); padding-top: var(--s-4) }
 .totals {
   display: grid;
-  grid-template-columns: minmax(max-content, 1.45fr) minmax(max-content, .9fr) minmax(max-content, 1.15fr) minmax(max-content, 1fr);
-  gap: var(--s-3);
-  padding: 0 0 18px;
+  grid-template-columns: minmax(max-content, 1.6fr) minmax(max-content, .85fr) minmax(106px, 1.13fr) minmax(max-content, 1fr);
+  align-items: flex-start;
+  gap: 14px 12px;
+  padding-bottom: 22px;
   border-bottom: 1px solid var(--line);
 }
-.totals > div { min-width: 0 }
-.totals h2 { margin: 0 0 4px; font-size: var(--small); font-weight: 500; color: var(--quiet) }
+.totals > div { min-width: 0; max-width: 100% }
+.totals > div:not(.kpi-hero) { padding-top: 4px }
+.totals h2 { margin: 0 0 5px; font-size: var(--small); font-weight: 450; color: var(--quiet) }
+.totals .kpi-hero h2 { font-size: var(--meta) }
 .totals .hero-link {
   display: inline-flex;
   align-items: baseline;
@@ -352,27 +407,26 @@ async function open(target: DesktopTarget) {
   color: var(--ink);
   text-decoration: none;
 }
-.totals .hero-link svg { color: var(--quiet); align-self: center }
-.totals .hero-link:hover { color: var(--accent); text-decoration: none }
+.totals .hero-link svg { align-self: center; color: var(--quiet) }
+.totals .hero-link:hover { text-decoration: none }
 .totals .hero-link:hover svg { color: var(--accent) }
-.totals .hero-link:hover b { color: var(--accent) }
 .totals b {
-  font-size: var(--hero);
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -.035em;
-  color: var(--ink);
+  font: 700 clamp(32px, 7.5cqi, var(--hero))/1.12 "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.05em;
+  color: var(--accent);
 }
+.totals b.long-total { font-size: clamp(30px, 5.8cqi, 42px) }
 .totals strong, .kpi-empty {
   display: block;
   font-size: var(--kpi);
-  line-height: 1.65;
+  line-height: 1.32;
   font-weight: 600;
   letter-spacing: -.025em;
   color: var(--ink);
 }
 .kpi-empty { color: var(--quiet); font-size: var(--hero); line-height: 1.2 }
-.kpi-note { display: block; contain: inline-size; margin-top: 2px; font-size: var(--small); color: var(--quiet) }
+.kpi-note { display: block; contain:inline-size; margin-top: 4px; font-size: var(--small); color: var(--quiet) }
 
 .trend-panel {
   min-width: 0;
@@ -394,18 +448,19 @@ async function open(target: DesktopTarget) {
   min-width: 0;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--small);
   font-variant-numeric: tabular-nums;
 }
-.trend-paging { display: flex; align-items: center; gap: 4px }
+.trend-dates input:hover { background: var(--hover); border-color: var(--line) }
+.trend-paging { display: flex; align-items: center; gap: 6px }
 .compact-btn { min-height: 26px; padding: 2px 8px; font-size: var(--small) }
 .icon-btn { min-height: 26px; width: 26px; padding: 0 }
 
-.overview .trend :deep(.timeline) { height: clamp(148px, 21vh, 228px); margin-bottom: 32px }
+.overview .trend :deep(.timeline) { height: clamp(148px, 22vh, 238px); margin-bottom: 32px }
 .overview .trend :deep(.chart-heading) { gap: var(--s-2) var(--s-3) }
 
 /* Selected day inline strip — flat, zero nested box border */
@@ -415,10 +470,8 @@ async function open(target: DesktopTarget) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 16px;
-  padding: 7px 12px;
-  border-radius: var(--r-sm);
-  background: var(--panel);
-  font-size: var(--meta);
+  padding: 3px 0 0;
+  font-size: var(--small);
 }
 .day-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0 }
 .day-date { color: var(--quiet); font-variant-numeric: tabular-nums }
@@ -514,7 +567,7 @@ async function open(target: DesktopTarget) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--part, var(--solid));
+  background: var(--part, var(--quiet));
   flex: none;
 }
 .share-values {
@@ -527,14 +580,16 @@ async function open(target: DesktopTarget) {
   font-variant-numeric: tabular-nums;
 }
 .share-values small { color: var(--quiet); font-size: var(--small); font-weight: 400 }
-.share-values span { font-size: var(--small); font-weight: 600; color: var(--ink) }
-.share-track { grid-column: 2; grid-row: 1; height: 5px; border-radius: 2px; background: var(--hover); overflow: hidden }
-.share-track i { display: block; height: 100%; background: var(--part, var(--agent-color, var(--solid))); border-radius: inherit }
+.share-values span { font-size: var(--meta); font-weight: 600; color: var(--ink) }
+.share-track { grid-column: 2; grid-row: 1; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden }
+.share-track i { display: block; height: 100%; background: color-mix(in srgb, var(--plot) 60%, var(--surface)); border-radius: inherit }
+.share:first-child .share-track i { background: var(--plot) }
+.by-series .share .share-track i { background: var(--part, var(--quiet)) }
 .panel-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: var(--s-2);
+  margin-top: 5px;
   font-size: var(--small);
   font-weight: 500;
   color: var(--quiet);
@@ -557,16 +612,15 @@ async function open(target: DesktopTarget) {
   padding: 8px 4px;
   color: var(--ink);
   font-size: var(--meta);
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--r-sm);
   text-decoration: none;
 }
-.summary:last-child { border-bottom: 0 }
 .summary strong { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums }
 .summary > svg:first-child { color: var(--quiet) }
 .summary > svg:last-child { color: var(--quiet) }
 .summary:hover { background: var(--hover); text-decoration: none }
 .resource-foot { display: block; margin-top: 8px }
-.resource-foot.warn { color: var(--warn) }
+.resource-foot.warn { font-weight: 500 }
 .attention-inline {
   margin-top: var(--s-4);
   padding-top: var(--s-3);
@@ -578,17 +632,18 @@ async function open(target: DesktopTarget) {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--small);
+  font-size: var(--body);
   font-weight: 600;
-  color: var(--warn);
+  color: var(--ink);
 }
+.attention-head svg { color: var(--warn) }
 .attention-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 6px;
   width: 100%;
-  min-height: 26px;
+  min-height: 30px;
   padding: 3px 4px;
   border: 0;
   border-radius: var(--r-xs);
@@ -600,9 +655,7 @@ async function open(target: DesktopTarget) {
 }
 .attention-item:hover { background: color-mix(in srgb, var(--warn) 10%, transparent) }
 .att-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.att-reason { color: var(--warn); font-weight: 500 }
-.att-sep { color: var(--quiet) }
-.att-target { color: var(--ink) }
+.att-reason { color: var(--quiet) }
 .attention-item svg { color: var(--quiet) }
 
 @container (max-width: 910px) {
@@ -612,6 +665,11 @@ async function open(target: DesktopTarget) {
 }
 @container (max-width: 650px) {
   .totals { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .totals .hero-link { max-width: 100% }
+}
+@container (max-width: 515px) {
+  .totals { grid-template-columns: .8fr 1fr minmax(max-content, 1fr) }
+  .totals .kpi-hero { grid-column: 1 / -1 }
 }
 @container (max-width: 590px) {
   .overview-side { grid-template-columns: minmax(0, 1fr) }

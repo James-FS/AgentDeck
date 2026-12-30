@@ -109,10 +109,14 @@ onMounted(async () => {
   if (!current) return
   const listeners = [
     subscribe(events.resourcesChanged.listen(() => { desktop.resources++; desktop.summary++ })),
-    subscribe(events.usageUpdated.listen(() => { desktop.usage++; desktop.summary++ })),
-    subscribe(events.quotaUpdated.listen(() => { desktop.quota++; desktop.summary++ })),
+    subscribe(events.usageUpdated.listen(({ payload }) => {
+      desktop.usage++
+      if (payload.records_changed) desktop.usageChange = payload
+      if (payload.quota_changed) desktop.quota++
+    })),
+    subscribe(events.quotaUpdated.listen(() => { desktop.quota++ })),
     subscribe(events.scanProgress.listen(({ payload }) => { desktop.progress = payload })),
-    subscribe(events.desktopStateChanged.listen(() => { void desktop.readState(); desktop.summary++ })),
+    subscribe(events.desktopStateChanged.listen(() => { void desktop.readState() })),
   ]
   if (!popover) {
     listeners.push(subscribe(events.desktopAction.listen(({ payload }) => {

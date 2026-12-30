@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { commands, type DesktopError, type DesktopState_Serialize, type ScanProgress_Serialize } from '../generated/bindings'
+import { commands, type DesktopError, type DesktopState_Serialize, type ScanProgress_Serialize, type UsageUpdated_Serialize } from '../generated/bindings'
 
 export function protectDraft(guard: () => boolean) {
   const { guards } = useDesktop()
@@ -15,6 +15,7 @@ export const useDesktop = defineStore('desktop', () => {
   const resources = ref(0)
   const projectJump = ref(0)
   const usage = ref(0)
+  const usageChange = ref<UsageUpdated_Serialize>()
   const quota = ref(0)
   const summary = ref(0)
   const progress = ref<ScanProgress_Serialize>()
@@ -38,5 +39,5 @@ export const useDesktop = defineStore('desktop', () => {
     return ![...guards].some(guard => guard()) || window.confirm(message)
   }
 
-  return { state, stateError, languageError, resources, projectJump, usage, quota, summary, progress, guards, readState, confirmClose }
+  return { state, stateError, languageError, resources, projectJump, usage, usageChange, quota, summary, progress, guards, readState, confirmClose }
 })

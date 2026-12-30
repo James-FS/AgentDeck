@@ -3,7 +3,8 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { groups } from './navigation'
-import { Search, CornerDownLeft, X } from 'lucide-vue-next'
+import { Search, CornerDownLeft, Puzzle, X } from 'lucide-vue-next'
+import { useExtensions } from '../features/extensions/useExtensions'
 import { commands, type SearchHit } from '../generated/bindings'
 import { usePreferences } from './preferences'
 import { locateTarget } from './targets'
@@ -16,7 +17,15 @@ const input = ref<HTMLInputElement>()
 const query = ref('')
 const hits = ref<SearchHit[]>([])
 const pages = groups.flatMap(group => group.links.map(([name, icon]) => ({ name, icon })))
-const options = computed(() => query.value.trim() ? hits.value : pages)
+const { labels, entries, pending, failure, run } = useExtensions()
+const matches = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return entries.value.filter(entry => entry.id === q ||
+    [entry.name, entry.name_en, entry.title, entry.title_en, labels.value.label]
+      .some(text => text.toLowerCase().includes(q)) ||
+    (q.length >= 2 && entry.descriptionText.toLowerCase().includes(q)))
+})
+const options = computed(() => query.value.trim() ? [...matches.value, ...hits.value] : pages)
 const active = ref(0)
 const error = ref('')
 const loading = ref(false)
@@ -31,6 +40,7 @@ watch(query, (value, _, cleanup) => {
   cleanup(() => { cancelled = true })
   hits.value = []
   error.value = ''
+  failure.value = ''
   active.value = 0
   loading.value = false
   if (!value.trim() || !isTauri()) return
@@ -51,12 +61,27 @@ watch(query, (value, _, cleanup) => {
   })
 })
 
-async function choose(hit: SearchHit | typeof pages[number]) {
-  if (locating.value) return
+async function choose(hit: typeof options.value[number]) {
+  if (locating.value || pending.value) return
   locating.value = true
   error.value = ''
   try {
-    if ('name' in hit) {
+    if ('displayTitle' in hit) {
+      if (hit.enabled) {
+        if (!await run(hit,'Show')) return
+        emit('close')
+      } else {
+        await router.push({ name:'settings', hash:'#extensions' })
+        emit('close')
+        await nextTick()
+        if (router.currentRoute.value.name !== 'settings') return
+        // Repeating the same command doesn't change the hash. Move focus
+        // after closing the dialog, once the previous focus has been restored.
+        const section = document.getElementById('extensions')!
+        section.focus({ preventScroll:true })
+        section.scrollIntoView({ block:'start' })
+      }
+    } else if ('name' in hit) {
       await router.push({ name: hit.name })
       emit('close')
     } else if (await locateTarget(router, hit)) emit('close', hit.target_kind === 'Project' ? hit.target_id : undefined)
@@ -97,14 +122,18 @@ async function keydown(event: KeyboardEvent) {
         :aria-activedescendant="options.length ? 'desktop-hit-' + active : undefined">
       <button class="close-btn" :aria-label="ui.t.desktop.close" @click="emit('close')"><X :size="16" aria-hidden="true"/></button>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error || failure" role="alert">{{ error || failure }}</p>
     <p v-else-if="loading" role="status">{{ ui.t.desktop.loading }}</p>
-    <p v-else-if="query.trim() && !hits.length" role="status">{{ ui.t.empty }}</p>
+    <p v-else-if="query.trim() && !options.length" role="status">{{ ui.t.empty }}</p>
     <div v-else-if="!query.trim()" class="jump-title">{{ ui.t.layout.jump }}</div>
     <div v-if="options.length" id="desktop-hits" role="listbox" :aria-label="query.trim() ? ui.t.desktop.globalSearch : ui.t.layout.jump">
-      <button v-for="(hit, index) in options" :id="'desktop-hit-' + index" :key="'name' in hit ? hit.name : hit.target_kind + hit.id"
+      <button v-for="(hit, index) in options" :id="'desktop-hit-' + index" :key="'displayTitle' in hit ? hit.id : 'name' in hit ? hit.name : hit.target_kind + hit.id"
         role="option" tabindex="-1" :aria-selected="index === active" @click="choose(hit)" @mousemove="active = index">
-        <template v-if="'name' in hit">
+        <template v-if="'displayTitle' in hit">
+          <Puzzle :size="16" aria-hidden="true"/>
+          <span class="result"><strong>{{ hit.displayTitle }}</strong><small>{{ hit.enabled ? labels.label : labels.review }}</small></span>
+        </template>
+        <template v-else-if="'name' in hit">
           <component :is="hit.icon" :size="16" aria-hidden="true"/><strong>{{ ui.t[hit.name] }}</strong>
         </template>
         <template v-else>

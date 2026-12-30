@@ -1,0 +1,25 @@
+{
+  "id": "agentdeck.chestnut",
+  "name": "栗子",
+  "nameEn": "Chestnut",
+  "description": "陪你工作的桌宠。悬停看今日用量，单击招手，右键隐藏。",
+  "descriptionEn": "A desktop pet. Hover for today's usage, click to wave, or right-click to hide.",
+  "version": "0.1.0",
+  "apiVersion": "1.0",
+  "main": "main.js",
+  "contributes": {
+    "commands": {
+      "show": { "title": "显示栗子", "titleEn": "Show Chestnut" }
+    },
+    "views": {
+      "buddy": {
+        "surface": "overlay",
+        "entry": "ui/index.html",
+        "width": 224,
+        "height": 232,
+        "hit": { "x": 68, "y": 72, "width": 88, "height": 88 }
+      }
+    }
+  },
+  "permissions": { "activity.summary": true }
+}

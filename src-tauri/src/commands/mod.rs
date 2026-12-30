@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
+mod extensions;
+use extensions::*;
 mod project_documents;
 pub(crate) use project_documents::DocumentSelectionState;
 use project_documents::*;
@@ -38,6 +40,11 @@ pub fn bindings() -> Builder<tauri::Wry> {
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
         .commands(collect_commands![
             probe,
+            manage_extension,
+            overlay_source,
+            overlay_summary,
+            configure_overlay,
+            overlay_pointer,
             check_app_update,
             preview_app_update,
             confirm_app_update,
@@ -49,6 +56,7 @@ pub fn bindings() -> Builder<tauri::Wry> {
             set_collection_paused,
             set_autostart,
             get_overview_summary,
+            get_overview_quotas,
             get_tray_summary,
             global_search,
             set_tray_language,
@@ -1013,6 +1021,8 @@ async fn clear_usage_range(app: tauri::AppHandle, scope: ClearScope) -> Result<(
     let mut db = open_index(&app).map_err(|_| UsageError::Database)?;
     let event = UsageUpdated {
         source: scope.source_key.clone().unwrap_or_else(|| "all".into()),
+        records_changed: true,
+        quota_changed: false,
         range_start: Some(scope.start_ms),
         range_end: Some(scope.end_ms),
     };
@@ -1085,6 +1095,8 @@ async fn import_local_usage(
         // A source is committed per file; refresh readers even after a late I/O error.
         if let Err(error) = (UsageUpdated {
             source: source.id().into(),
+            records_changed: true,
+            quota_changed: false,
             range_start: None,
             range_end: None,
         })
@@ -1109,7 +1121,7 @@ async fn refresh_usage(
 use crate::desktop::{
     self, DesktopAction, DesktopError, DesktopState, DesktopStateChanged, QuotaUpdated,
     ScanProgress, UsageUpdated,
-    summary::{self, OverviewSummary, SearchHit},
+    summary::{self, OverviewSummary, QuotaSummary, SearchHit},
 };
 #[tauri::command]
 async fn get_desktop_state(app: tauri::AppHandle) -> DesktopState {
@@ -1129,6 +1141,12 @@ async fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<DesktopSt
 #[tauri::command]
 async fn get_overview_summary(app: tauri::AppHandle) -> Result<OverviewSummary, DesktopError> {
     desktop::overview(&app)
+}
+#[tauri::command]
+async fn get_overview_quotas(app: tauri::AppHandle) -> Result<Vec<QuotaSummary>, DesktopError> {
+    let db = open_index(&app).map_err(|_| DesktopError::Database)?;
+    let tx = db.unchecked_transaction()?;
+    summary::quotas(&tx)
 }
 #[tauri::command]
 async fn get_tray_summary(app: tauri::AppHandle) -> Result<OverviewSummary, DesktopError> {

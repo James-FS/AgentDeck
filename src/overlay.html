@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AgentDeck</title>
+    <link rel="icon" href="data:,">
+    <style>
+      * { box-sizing:border-box }
+      html,body,iframe{width:100%;height:100%;margin:0;border:0;overflow:hidden;background:transparent;display:block}
+      html { color-scheme:light dark }
+      menu{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;min-width:132px;
+        padding:5px;background:light-dark(#fff,#22282c);border-radius:9px;border:1px solid light-dark(#dae0e4,#465056);
+        box-shadow:0 4px 12px #0002}
+      button{display:block;border:0;padding:7px 10px;text-align:left;background:transparent;width:100%;border-radius:5px;
+        font:13px "Segoe UI","Microsoft YaHei UI",sans-serif;color:light-dark(#22282c,#f1f4f6)}
+      button:hover,button:focus-visible{background:light-dark(#def2ea,#26463c);color:light-dark(#0a644e,#abf1d7)}
+    </style>
+  </head>
+  <body>
+    <iframe sandbox="allow-scripts" title="Extension"></iframe>
+    <menu hidden><button id="reset"></button><button id="hide"></button></menu>
+    <script type="module" src="/features/extensions/overlay.ts"></script>
+  </body>
+</html>

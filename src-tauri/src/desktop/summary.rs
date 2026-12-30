@@ -161,10 +161,7 @@ pub fn search(
     Ok(hits)
 }
 
-pub fn summary(
-    db: &Connection,
-    errors: (Option<DesktopError>, Option<DesktopError>),
-) -> Result<OverviewSummary, DesktopError> {
+pub fn quotas(db: &Connection) -> Result<Vec<QuotaSummary>, DesktopError> {
     let mut quotas = vec![];
     let mut stmt=db.prepare("SELECT a.id,nullif(s.account_id,'') FROM agents a LEFT JOIN quota_snapshots s ON a.id=s.instance_id ORDER BY a.id,s.account_id")?;
     let mut rows = stmt.query([])?;
@@ -180,6 +177,14 @@ pub fn summary(
             state,
         });
     }
+    Ok(quotas)
+}
+
+pub fn summary(
+    db: &Connection,
+    errors: (Option<DesktopError>, Option<DesktopError>),
+) -> Result<OverviewSummary, DesktopError> {
+    let quotas = quotas(db)?;
     // Compute both local midnights independently. The UTC offset may change
     // during the seven-day window, including on the current day.
     let (local_day, start_ms, end_ms): (String, i64, i64) = db.query_row(

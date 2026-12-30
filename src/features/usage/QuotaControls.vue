@@ -44,7 +44,7 @@ async function quotaAction(next: 'read' | 'sync' | 'authorize' | 'refresh'): Pro
     if (result.status === 'error') quotaError.value ??= result.error
     else {
       quotaState.value = result.data
-      if (next === 'authorize') state.summary++
+      if (next === 'authorize') state.quota++
       if (next === 'read' && result.data.authorized && result.data.status === 'Expired'
         && selected.value?.client === 'Codex') {
         await quotaAction('refresh')

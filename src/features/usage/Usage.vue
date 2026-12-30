@@ -560,7 +560,7 @@ if (desktop) {
     </div>
 
     <template v-if="page === 'analytics' && rows.length">
-      <div class="metrics-head">
+      <div class="metrics-head" :class="{ headline: dimension === 'Trend' }">
         <div class="total-tokens">
           <small>{{ ui.t.layout.tokens }}</small>
           <strong>{{ display(visibleTokens) }}</strong>
@@ -570,54 +570,57 @@ if (desktop) {
           <small>{{ words.hitRate }}</small><strong>{{ percent(cache.rate) }}</strong>
           <small class="sample-note">{{ words.coverage }} · {{ display(cache.samples) }} / {{ display(requests) }}</small>
         </div>
-        <div><small>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
+        <div v-if="dimension !== 'Trend'"><small>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
       </div>
-      <div class="breakdown-strip">
+      <div class="breakdown-strip" :class="{ 'with-legend': dimension === 'Trend' && viewState.analytics === 'parts' }">
         <span v-for="part in tokenParts" :key="part" :data-kind="part">{{ t.tokens[part] }} <strong>{{ display(total(part)) }}</strong></span>
         <small v-if="partial">{{ words.partial }}</small>
       </div>
-      <section v-if="dimension === 'Trend'" ref="trendPanel" tabindex="-1" class="trend-panel" :aria-label="words.trend">
-        <TrendChart v-model:selected="selectedBucket" :rows="rows" :dates="timeline.keys" :query="chartQuery" :title="words.trend">
-          <button class="jump-link" @click="jumpTo(detailPanel!)"><ArrowDown :size="14" aria-hidden="true"/>{{ words.jumpDetails }}</button>
-          <button v-if="interval === 'Trend'" class="calendar-toggle" :aria-expanded="viewState.calendarOpen"
-            aria-controls="usage-calendar" @click="viewState.calendarOpen = !viewState.calendarOpen">
-            <CalendarDays :size="14" aria-hidden="true"/>{{ ui.t.calendar }}
-          </button>
-          <div v-if="timeline.older || timeline.newer" class="chart-pager">
-            <button :disabled="!timeline.older" :aria-label="words.older" @click="chartPage++"><ChevronLeft :size="14" aria-hidden="true"/></button>
-            <button :disabled="!timeline.newer" :aria-label="words.newer" @click="chartPage--"><ChevronRight :size="14" aria-hidden="true"/></button>
-          </div>
-          <template #selection="{ row, preview }">
-            <div class="period-summary">
-              <span aria-live="polite">
-                <time :datetime="selectedBucket">{{ periodLabel(selectedBucket) }} UTC</time>
-                <strong>{{ preview }}</strong>
-                <small v-if="row">{{ t.requests }} {{ display(row.requests) }}</small>
-              </span>
-              <RouterLink v-if="row" class="period-sessions" v-drill="'selected-period'" :to="drill(row)">
-                {{ interval === 'Hour' ? words.viewHour : interval === 'Month' ? words.viewMonth : words.viewSessions }}
-                <ArrowRight :size="14" aria-hidden="true"/>
-              </RouterLink>
+      <div v-if="dimension === 'Trend'" class="trend-layout" :class="{ 'with-calendar': query.dimension === 'Trend' && viewState.calendarOpen }">
+        <section ref="trendPanel" tabindex="-1" class="trend-panel" :aria-label="words.trend">
+          <TrendChart v-model:selected="selectedBucket" :rows="rows" :dates="timeline.keys" :query="chartQuery" :title="words.trend">
+            <button class="jump-link" @click="jumpTo(detailPanel!)"><ArrowDown :size="14" aria-hidden="true"/>{{ words.jumpDetails }}</button>
+            <button v-if="interval === 'Trend'" class="calendar-toggle" :aria-expanded="viewState.calendarOpen"
+              aria-controls="usage-calendar" @click="viewState.calendarOpen = !viewState.calendarOpen">
+              <CalendarDays :size="14" aria-hidden="true"/>{{ ui.t.calendar }}
+            </button>
+            <div v-if="timeline.older || timeline.newer" class="chart-pager">
+              <button :disabled="!timeline.older" :aria-label="words.older" @click="chartPage++"><ChevronLeft :size="14" aria-hidden="true"/></button>
+              <button :disabled="!timeline.newer" :aria-label="words.newer" @click="chartPage--"><ChevronRight :size="14" aria-hidden="true"/></button>
             </div>
-          </template>
-        </TrendChart>
-        <div v-if="timeline.older || timeline.newer" class="axis">
-          <small>{{ periodLabel(timeline.keys[0]) }} – {{ periodLabel(timeline.keys.at(-1)!) }} · UTC</small>
-          <small>{{ words.trendScope }}</small>
-        </div>
-      </section>
-      <section v-if="query.dimension === 'Trend'" v-show="viewState.calendarOpen" class="activity-calendar" id="usage-calendar" :aria-label="ui.t.calendar">
-        <small>{{ ui.t.calendarScope }}</small>
-        <div class="days">
-          <small v-for="name in t.weekdays.slice(1).concat(t.weekdays[0])" :key="name">{{ name }}</small>
-          <template v-for="day in calendar" :key="day.date">
-            <RouterLink v-if="day.row" v-drill="'calendar'" :to="drill(day.row)" :title="day.label" :aria-label="day.label"
-              :style="{ '--level': (20 + 80 * day.row.requests / requestPeak) + '%' }" />
-            <span v-else :class="{ outside: day.outside }" :title="day.outside ? day.date : day.label"/>
-          </template>
-        </div>
-        <div class="axis"><small>{{ calendar[0].date }}</small><small>{{ calendar[calendar.length-1].date }}</small></div>
-      </section>
+            <template #selection="{ row, preview }">
+              <div class="period-summary">
+                <span aria-live="polite">
+                  <time :datetime="selectedBucket">{{ periodLabel(selectedBucket) }} UTC</time>
+                  <strong>{{ preview }}</strong>
+                  <small v-if="row">{{ t.requests }} {{ display(row.requests) }}</small>
+                </span>
+                <RouterLink v-if="row" class="period-sessions" v-drill="'selected-period'" :to="drill(row)">
+                  {{ interval === 'Hour' ? words.viewHour : interval === 'Month' ? words.viewMonth : words.viewSessions }}
+                  <ArrowRight :size="14" aria-hidden="true"/>
+                </RouterLink>
+              </div>
+            </template>
+          </TrendChart>
+          <div v-if="timeline.older || timeline.newer" class="axis">
+            <small>{{ periodLabel(timeline.keys[0]) }} – {{ periodLabel(timeline.keys.at(-1)!) }} · UTC</small>
+            <small>{{ words.trendScope }}</small>
+          </div>
+        </section>
+        <section v-if="query.dimension === 'Trend'" v-show="viewState.calendarOpen" class="activity-calendar" id="usage-calendar" :aria-label="ui.t.calendar">
+          <h2>{{ ui.t.calendar }}</h2>
+          <small>{{ ui.t.calendarScope }}</small>
+          <div class="days">
+            <small v-for="name in t.weekdays.slice(1).concat(t.weekdays[0])" :key="name">{{ name }}</small>
+            <template v-for="day in calendar" :key="day.date">
+              <RouterLink v-if="day.row" v-drill="'calendar'" :to="drill(day.row)" :title="day.label" :aria-label="day.label"
+                :style="{ '--level': (20 + 80 * day.row.requests / requestPeak) + '%' }" />
+              <span v-else :class="{ outside: day.outside }" :title="day.outside ? day.date : day.label"/>
+            </template>
+          </div>
+          <div class="axis"><small>{{ calendar[0].date }}</small><small>{{ calendar[calendar.length-1].date }}</small></div>
+        </section>
+      </div>
     </template>
     <div v-if="page === 'analytics' && query.dimension === 'Heatmap' && rows.length" class="scroll" role="region" :aria-label="t.heatmapLabel" tabindex="0">
       <table class="heatmap" :aria-label="t.heatmapLabel">
@@ -709,11 +712,22 @@ if (desktop) {
 
 <style scoped>
 .activity-calendar { padding:12px 0; border-bottom:1px solid var(--line) }
+.activity-calendar h2 { margin:0 0 6px; font-size:var(--body); font-weight:600; color:var(--ink) }
+@container (min-width:920px) {
+  .with-calendar { display:grid; grid-template-columns:minmax(0,1fr) clamp(304px,31%,380px); gap:var(--gutter) }
+  .with-calendar .activity-calendar { border-top:1px solid var(--line) }
+}
+@container (min-width:580px) and (max-width:919px) {
+  .activity-calendar { display:grid; grid-template-columns:1fr minmax(300px,55%); gap:4px 20px }
+  .activity-calendar h2 { margin:0; align-self:end }
+  .activity-calendar .days { grid-area:1/2/3/3; margin:0 }
+  .activity-calendar .axis { grid-column:2 }
+}
 .days { display:grid; grid-auto-flow:column; grid-template:repeat(7,16px) / auto repeat(13,1fr); gap:4px; margin:10px 0 }
 .days small { line-height:16px; padding-right:4px }
 .days span.outside { background:transparent; border:1px dashed var(--line) }
 .days :is(span,a) { background:var(--hover); border-radius:3px }
-.days a { background:color-mix(in srgb,var(--accent) var(--level),var(--surface)) }
+.days a { background:color-mix(in srgb,var(--plot) var(--level),var(--surface)) }
 .days a:hover { outline:2px solid var(--ink) }
 .toolbar-button { display:inline-flex; align-items:center; gap:6px }
 .usage { max-width: 1560px; padding: 12px var(--gutter) 24px; overflow-wrap: anywhere; container-type: inline-size; font-variant-numeric: tabular-nums }
@@ -741,10 +755,10 @@ table { border-collapse: collapse; width: 100%; }
 .heatmap th { color: var(--quiet); font-weight: 500 }
 .heatmap tbody th { position: sticky; left: 0; background: var(--surface); min-width: 48px }
 .empty-cell { color: var(--quiet); background: var(--panel); }
-.heat[data-level="1"] { background: var(--hover); }
-.heat[data-level="2"] { background: var(--active); }
-.heat[data-level="3"] { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
-.heat[data-level="4"] { background: color-mix(in srgb, var(--accent) 43%, var(--surface)); }
+.heat[data-level="1"] { background: color-mix(in srgb, var(--plot) 9%, var(--surface)) }
+.heat[data-level="2"] { background: color-mix(in srgb, var(--plot) 21%, var(--surface)) }
+.heat[data-level="3"] { background: color-mix(in srgb, var(--plot) 37%, var(--surface)) }
+.heat[data-level="4"] { background: var(--signal); color:var(--surface) }
 
 #usage-controls { display:grid; grid-template-columns:repeat(2,minmax(194px,1.2fr)) repeat(3,minmax(0,1fr)); align-items:end; margin:8px 0 12px; min-width:0 }
 #usage-controls label { font-size:var(--small) }
@@ -778,17 +792,25 @@ table { border-collapse: collapse; width: 100%; }
 .metrics-head > div { min-width:0 }
 .metrics-head small { display: flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
 .metrics-head strong { display: block; margin-top: 4px; line-height: 1.3; font-size: var(--kpi); font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; color: var(--ink) }
-.metrics-head .total-tokens strong { font-size: var(--hero); line-height: 1.18; font-weight: 650; letter-spacing: -.035em; color: var(--ink) }
+.metrics-head .total-tokens strong { font-size:32px; line-height:1.15; font-weight:700; letter-spacing:-.04em; color:var(--accent) }
+.metrics-head.headline { display:flex; flex-wrap:wrap; justify-content:center; gap:5px 32px; padding:14px 0 10px }
+.headline .total-tokens { width:100%; text-align:center }
+.headline .total-tokens small { justify-content:center }
+.headline .total-tokens strong { font-size:clamp(36px,4.5cqi,var(--hero)); letter-spacing:-.05em }
+.headline > div:not(.total-tokens) { display:flex; align-items:baseline; gap:4px 8px; flex-wrap:wrap; justify-content:center }
+.headline > div:not(.total-tokens) strong { font-size:17px; margin:0 }
+.metrics-head.headline .sample-note { contain:none; margin:0 }
+.headline + .breakdown-strip { justify-content:center }
+.headline + .breakdown-strip small { margin:0 }
 .origin { display:inline-flex; padding:6px; color:var(--quiet); border-radius:6px }
 .origin:hover { color:var(--accent); background:var(--hover) }
 .session-order,.grain { margin-left:auto }
 .grain { margin-bottom:4px }
 .usage .segmented button { min-height:25px; border-radius:6px; font-size:var(--small); padding:3px 10px; border-color:transparent }
-.usage .segmented button[aria-pressed=true] { color:var(--accent); background:var(--surface); border-color:var(--line) }
 .unknown-model { height:32px; color:var(--accent); background:var(--active) }
 .metrics-head .sample-note { contain:inline-size; margin-top:2px; font-size:var(--small) }
 .breakdown-strip { display:flex; align-items:center; gap:6px 20px; padding:0 0 16px; flex-wrap:wrap; font-size:var(--small); color:var(--quiet) }
-.breakdown-strip span::before { content:""; display:inline-block; height:7px; width:7px; margin-right:6px; border-radius:50%; background:var(--part) }
+.breakdown-strip.with-legend span::before { content:""; display:inline-block; height:6px; width:6px; margin-right:6px; border-radius:50%; background:var(--part) }
 .breakdown-strip strong { color:var(--ink); font-weight:500; margin-left:4px }
 .breakdown-strip small { margin-left:auto }
 .usage :deep(.timeline) { height: clamp(140px, 18vh, 220px) }

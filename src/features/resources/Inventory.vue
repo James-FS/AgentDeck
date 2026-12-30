@@ -2,7 +2,8 @@
 import ClientIcon from '../../shared/ClientIcon.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { ChevronRight, GitCompare, Pencil, RefreshCw, Search, Star, Tag, X } from 'lucide-vue-next'
+import { ChevronRight, GitCompare, Pencil, RefreshCw, Star, Tag } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import {
@@ -321,10 +322,7 @@ if (desktop) {
       <p v-if="!desktop" class="p-4">{{ ui.t.inventoryDesktop }}</p>
       <template v-else>
         <fieldset class="filters" :disabled="listLocked">
-          <label><Search :size="14" aria-hidden="true"/>
-            <input v-model="keyword" :placeholder="ui.t.search" :aria-label="ui.t.search">
-            <button v-if="keyword" class="clear-search" :aria-label="ui.t.clear" @click="keyword = ''"><X :size="14" aria-hidden="true"/></button>
-          </label>
+          <SearchField v-model="keyword" :label="ui.t.search"/>
           <select v-if="page === 'plugins'" v-model="view" :aria-label="ui.t.inventoryPluginView">
             <option value="Plugin">{{ ui.t.inventoryInstalled }}</option>
             <option value="Catalog">{{ ui.t.inventoryCatalog }}</option>

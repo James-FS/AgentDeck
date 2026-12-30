@@ -5,7 +5,8 @@ import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import { operationError } from '../../app/translations'
 import { commands, type Error_Serialize, type JournalEntry, type Preview_Serialize } from '../../generated/bindings'
-import { Clock3, FileClock, FileDiff, History, RefreshCw, Search, X } from 'lucide-vue-next'
+import { Clock3, FileClock, FileDiff, History, RefreshCw } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { shortPath } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 
@@ -153,11 +154,7 @@ if (desktop) {
         <button class="action ghost list-refresh" :disabled="restoring" @click="load(offset)"><RefreshCw :size="14" aria-hidden="true"/>{{ ui.t.inventoryRefresh }}</button>
       </header>
       <fieldset class="filters" :disabled="restoring">
-        <div class="target-search">
-          <Search :size="14" aria-hidden="true"/>
-          <input v-model="target" :aria-label="ui.t.historyTarget" :placeholder="ui.t.historyTarget">
-          <button v-if="target" class="clear-search" :aria-label="ui.t.clear" @click="target = ''"><X :size="14" aria-hidden="true"/></button>
-        </div>
+        <SearchField v-model="target" :label="ui.t.historyTarget"/>
         <select v-model="availability" :aria-label="ui.t.desktop.availability">
           <option value="">{{ ui.t.layout.allBackups }}</option>
           <option v-for="value in availabilityOptions" :key="value" :value="value">{{ ui.t.backupStates[value] }}</option>
@@ -226,7 +223,6 @@ if (desktop) {
 </template>
 
 <style scoped>
-.filters input { flex: 1 }
 .operation { height: auto; grid-template-rows: auto auto auto; gap: 2px 8px; padding-block: 7px }
 .operation span, .operation time { grid-column: 1 / -1 }
 .operation span { font-family: Consolas, monospace; font-size: var(--small) }
@@ -242,7 +238,7 @@ article time { margin-bottom:6px }
 article p,article label { margin-block:12px }
 .warning { border-inline-start:3px solid var(--danger); padding-inline-start:10px; font-weight:600 }
 h3 { margin:12px 0 4px; font-size:var(--meta); font-weight:500 }
-pre { border-inline-start:3px solid var(--accent); border-radius:4px; background:var(--active); user-select:text }
+pre { border-inline-start:3px solid var(--signal); border-radius:4px; background:var(--positive); user-select:text }
 .removed { border-color:var(--danger); background:color-mix(in srgb,var(--danger) 9%,var(--surface)) }
 @container (max-width:235px) {
   .operation { grid-template-columns:minmax(0,1fr) }

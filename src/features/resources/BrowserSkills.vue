@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Search, X, FileText } from 'lucide-vue-next'
+import { FileText } from 'lucide-vue-next'
+import SearchField from '../../shared/SearchField.vue'
 import { usePreferences } from '../../app/preferences'
 import { demoSkills } from './demo'
 import SplitView from '../../shared/SplitView.vue'
@@ -26,10 +27,7 @@ watch(selected, v => { if (v) localStorage.setItem(key + '.id', v) })
     <template #list>
       <header><h1>{{ ui.t.skills }}</h1><span>{{ items.length }}</span><span>{{ ui.t.demoOnly }}</span></header>
       <div class="filters">
-        <label class="flex items-center gap-2"><Search :size="14"/>
-          <input v-model="query" :placeholder="ui.t.search" :aria-label="ui.t.search">
-          <button v-if="query" :aria-label="ui.t.clear" @click="query = ''"><X :size="14"/></button>
-        </label>
+        <SearchField v-model="query" :label="ui.t.search"/>
         <select v-model="source" :aria-label="ui.t.source">
           <option v-for="s in sources" :key="s" :value="s">{{ ui.t[s] }}</option>
         </select>
