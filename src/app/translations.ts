@@ -44,7 +44,7 @@ const zh = {
   },
   documents: {
     workspace:'项目工作空间', open:'打开工作空间', back:'返回项目列表', overview:'项目概览',
-    context:'文档与指令', activity:'用量与会话',
+    context:'文档与指令', activity:'用量与会话', recentSession:'最近索引会话', openSession:'查看会话', noSession:'当前项目暂无已索引会话。',
     links: {
       documents:'绑定、预览和编辑项目文档', instructions:'检查指令来源、优先级和字节占用',
       profile:'只读预览客户端配置变更的影响', skills:'查看项目范围内的技能与副本',
@@ -82,7 +82,7 @@ const zh = {
     unknown:'未知模型', noModels:'当天的记录未提供模型，已按客户端展示。', modelFilter:'清除未知模型筛选',
     peak:'峰值', viewHour:'查看该小时会话', viewMonth:'查看当月会话', customDates:'自定义时间',
     removeFilter:'移除筛选', backToTrend:'返回趋势', metricHelp:'指标说明',
-    trend:'Token 消耗趋势', total:'总量', parts:'构成', hourly:'按时', daily:'按日', monthly:'按月', older:'上一段', newer:'下一段',
+    trend:'Token 消耗趋势', cacheUsageTrend:'缓存命中率趋势', performanceTrend:'性能趋势', performanceMetric:'性能趋势指标', secondsUnit:'秒', millisecondsUnit:'毫秒', sessionId:'会话 ID', sessionScope:'会话统计范围', sessionEvidence:'会话归属与时间依据', copySessionId:'复制会话 ID', copyFailed:'无法复制，请手动选中复制。', noTimingTrend:'当前范围暂无此指标的有效计时样本。', total:'总量', parts:'构成', hourly:'按时', daily:'按日', monthly:'按月', older:'上一段', newer:'下一段',
     previous:'返回来源', noBucket:'该时段无记录', hour:'时', exact:'已记录 Token', partial:'部分记录缺少 Token 分类',
     cache:'缓存', hitRate:'缓存命中率', eligible:'有效输入', hits:'命中 Token', coverage:'有效记录', share:'占比',
     requestHelp:'按收录的用量记录计数。一次累计增量可能包含多次调用。',
@@ -603,7 +603,7 @@ const en: typeof zh = {
   },
   documents: {
     workspace:'Project workspace', open:'Open workspace', back:'Back to projects', overview:'Project overview',
-    context:'Documents and instructions', activity:'Usage and sessions',
+    context:'Documents and instructions', activity:'Usage and sessions', recentSession:'Latest indexed session', openSession:'View session', noSession:'No indexed sessions for this project.',
     links: {
       documents:'Bind, preview and edit project files', instructions:'Check sources, precedence and byte usage',
       profile:'Preview the impact of client settings without writing changes', skills:'Inspect skills and copies in this project',
@@ -641,7 +641,7 @@ const en: typeof zh = {
     unknown:'Unknown model', noModels:'No model data for this day. Showing clients.', modelFilter:'Clear unknown model filter',
     peak:'Peak', viewHour:'View hour’s sessions', viewMonth:'View month’s sessions', customDates:'Custom range',
     removeFilter:'Remove filter', backToTrend:'Back to trend', metricHelp:'About this metric',
-    trend:'Token usage', total:'Total', parts:'Breakdown', hourly:'Hourly', daily:'Daily', monthly:'Monthly', older:'Earlier', newer:'Later',
+    trend:'Token usage', cacheUsageTrend:'Cache hit rate trend', performanceTrend:'Performance trend', performanceMetric:'Performance trend metric', secondsUnit:'s', millisecondsUnit:'ms', sessionId:'Session ID', sessionScope:'Session scope', sessionEvidence:'Session attribution and timestamps', copySessionId:'Copy session ID', copyFailed:'Could not copy. Select the ID to copy manually.', noTimingTrend:'No valid timing samples for this metric in the current range.', total:'Total', parts:'Breakdown', hourly:'Hourly', daily:'Daily', monthly:'Monthly', older:'Earlier', newer:'Later',
     previous:'Back to source', noBucket:'No records for this interval', hour:'h', exact:'Recorded tokens', partial:'Some records lack a complete token breakdown',
     cache:'Cache', hitRate:'Cache hit rate', eligible:'Eligible input', hits:'Cache hits', coverage:'Eligible records', share:'Share',
     requestHelp:'Counts usage records. One cumulative change can cover several calls.',

@@ -243,10 +243,12 @@ it('pages sessions and ignores an out-of-order detail response', async () => {
   })
   mockIPC(calls)
   const { view, click } = await open('sessions')
-  await click('session-0')
+  await view.get('.session-list button[title="session-0"]').trigger('click')
+  await flushPromises()
   await click('Next')
   expect(calls).toHaveBeenLastCalledWith('list_sessions', { query: expect.objectContaining({ dimension: 'Session' }), offset: 50 })
-  await click('latest-detail')
+  await view.get('.session-list button[title="latest-detail"]').trigger('click')
+  await flushPromises()
   expect(calls).toHaveBeenLastCalledWith('get_session', { sessionId: second.bucket })
   resolveOld(first[0])
   await flushPromises()
@@ -537,11 +539,15 @@ it('keeps complete turns distinct from request timing and preserves session link
   expect(view.get('[data-metric="avg_turn_ms"]').text()).toBe('12.5')
   expect(view.get('[data-metric="avg_turn_ttft_ms"]').text()).toBe('210')
   expect(view.get('[data-metric="turn_tps"]').text()).toBe('8')
-  await click('Requests')
+  expect(view.get('.performance-plot-select').text()).toContain('Turn throughput')
+  await chooseSelectOption(view,'Performance trend metric','Output speed · Measured (tokens/s)')
+  await flushPromises()
   expect(view.get('.timing-line').text()).toContain('No per-request timing')
+  expect(view.get('.missing-trend').text()).toContain('No valid timing samples')
   expect(view.get('.metrics tbody a').attributes('href')).toContain('sessions')
   await click('Task turns')
   expect(view.get('.metrics').classes()).toContain('turns')
+  expect(view.get('.performance-plot-select').text()).toContain('Turn throughput')
   view.unmount()
 })
 
@@ -583,5 +589,97 @@ it('coalesces usage-only background refresh, skips disjoint ranges and keeps the
   await flushPromises()
   expect(calls).toBe(3)
   expect(view.find('[data-metric="output_total"]').text()).toBe('23')
+  view.unmount()
+})
+
+
+it('shows exact UTC dates and disambiguates same-name paths without changing the project filter', async () => {
+  const duplicate = { ...projects[0], id:'project:two', root:'/different/project' }
+  const calls = vi.fn((command, _args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return [...projects,duplicate]
+    if (command === 'list_sessions') return []
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, router, click } = await open('sessions')
+  const start = '2026-12-20T00:00:00.000', end = '2026-12-21T00:00:00.000'
+  await router.replace({ name:'sessions', query:{ start, end, project:projects[0].root } })
+  await flushPromises()
+  const options = view.get('#usage-controls [aria-label="Project"]')
+  expect(options.text()).toContain('Fixture project · fixture/project')
+  await chooseSelectOption(view,'Project','Fixture project · different/project')
+  await flushPromises()
+  await view.get('.filter-toggle').trigger('click')
+  await flushPromises()
+  expect(view.get('.date-range').text()).toContain('2026-12-20 00:00 → 2026-12-21 00:00 UTC')
+  expect(view.get('.applied-filter').text()).toContain('different/project')
+  expect(view.get('.applied-filter').attributes('title')).toBe('/different/project')
+  expect(calls).toHaveBeenLastCalledWith('list_sessions', { query:expect.objectContaining({
+    project_id:duplicate.root,start_ms:Date.parse(start+'Z'),end_ms:Date.parse(end+'Z'),
+  }),offset:0 })
+  view.unmount()
+})
+
+it('keeps performance and cache charts aligned to the selected metric without inventing timing values', async () => {
+  const calls = vi.fn((command) => {
+    if (command === 'list_agents' || command === 'list_projects') return []
+    if (command === 'get_usage_summary') return [
+      { ...metrics, cache_samples:2, cache_hits:20, cache_input:100 },
+      { ...metrics,bucket:'2026-12-21',measured_samples:0,measured_tps:null,ttft_samples:0,avg_ttft_ms:null,cache_samples:0,cache_hits:null,cache_input:null },
+    ]
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await open('analytics')
+  await click('Performance')
+  expect(view.get('.chart-heading h2').text()).toBe('Performance trend')
+  expect(view.get('.performance-plot-select').text()).toContain('Measured')
+  expect(view.get('[data-bucket="2026-12-20"]').attributes('aria-label')).toContain('10 tok/s')
+  expect(view.get('[data-bucket="2026-12-21"] .zero').text()).toBe('—')
+  expect(view.find('[data-bucket="2026-12-21"] .column').exists()).toBe(false)
+  expect(view.findAll('.chart-heading .segmented button')).toHaveLength(0)
+  expect(view.get('.period-sessions').attributes('href')).toContain('2026-12-21')
+  expect(view.get('.period-sessions').attributes('href')).toContain('metric=performance')
+  await click('Cache')
+  expect(view.get('.chart-heading h2').text()).toBe('Cache hit rate trend')
+  expect(view.get('[data-bucket="2026-12-20"]').attributes('aria-label')).toContain('20.0%')
+  expect(view.get('.period-sessions').attributes('href')).toContain('metric=cache')
+  expect(calls.mock.calls.some(([command]) => command === 'get_trend_models')).toBe(false)
+  view.unmount()
+})
+
+it('keeps session scope consistent across Token, cache and performance detail and preserves the full ID', async () => {
+  const bucket = JSON.stringify(['fixture-agent','019b-long-session-1234'])
+  const scoped = { ...metrics, bucket, project_id:projects[0].root, output_total:17, cache_input:100, cache_hits:20, cache_samples:2 }
+  const full = { ...scoped, requests:5, output_total:70, cache_input:200, cache_hits:80, cache_samples:5 }
+  const calls = vi.fn((command, args) => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return projects
+    if (command === 'list_sessions') return [scoped]
+    if (command === 'get_session') return full
+    if (command === 'list_session_performance') return { summary:args.query === null ? full : scoped, records:[], next:null }
+    if (command === 'get_recent_performance') return null
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click } = await open('sessions')
+  await view.get('.session-list button').trigger('click')
+  await flushPromises()
+  expect(view.get('.session-list button').text()).toBe('Fixture project')
+  expect(view.get('.session-id code').text()).toBe('019b-long-session-1234')
+  expect(view.find('[aria-label="Copy session ID"]').exists()).toBe(true)
+  expect(view.get('.session-total strong').text()).toBe('17')
+  expect(view.get('.scope-compare').text()).toContain('70')
+  await click('Cache')
+  expect(view.get('.session-total strong').text()).toBe('20.0%')
+  expect(view.find('.composition').exists()).toBe(false)
+  await click('Full session')
+  expect(view.get('.session-total strong').text()).toBe('40.0%')
+  await click('Performance')
+  expect(calls.mock.calls).toContainEqual(['list_session_performance', { sessionId:bucket, query:null, offset:0 }])
+  await click('In range')
+  expect(calls.mock.calls).toContainEqual(['list_session_performance', { sessionId:bucket, query:expect.objectContaining({dimension:'Session'}), offset:0 }])
+  expect(view.get('.session-total strong').text()).toBe('2')
   view.unmount()
 })

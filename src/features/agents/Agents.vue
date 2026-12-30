@@ -9,10 +9,14 @@ import ClientIcon from '../../shared/ClientIcon.vue'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
-import { commands, type Agent, type Client, type Project, type QuotaSummary_Serialize } from '../../generated/bindings'
+import { commands, type Agent, type Client, type Project, type QuotaSummary_Serialize, type UsageGroup_Serialize } from '../../generated/bindings'
 import { usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
-import { shortPath, instanceLabel } from '../../shared/display'
+import { shortPath, instanceLabel, localTime } from '../../shared/display'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
+import { quotaNeedsExpiryUpdate } from '../usage/quotaDisplay'
+import { allTimeBounds } from '../usage/insights'
+import { summaryTokens } from '../overview/useSummary'
 import QuotaSummary from '../overview/QuotaSummary.vue'
 import ProjectDocuments from './ProjectDocuments.vue'
 const InstructionsView = defineAsyncComponent(() => import('../resources/InstructionsView.vue'))
@@ -61,7 +65,43 @@ function label(tab: Destination) {
   if (tab === 'documents') return ui.t.documents.title
   return ui.t[tab]
 }
+function clientDestination(item: Agent, tab: 'analytics'|'sessions') {
+  return { name: tab, query: { agent:item.id, project:'', model:'', from:'clients', client:item.id } }
+}
 const workspaceHeading = ref<HTMLElement>()
+const recentSession = ref<UsageGroup_Serialize>()
+const recentError = ref('')
+const recentLoading = ref(false)
+watch([workspace, workspaceTab], async ([project, tab], _, onCleanup) => {
+  recentSession.value = undefined
+  recentError.value = ''
+  if (!project || tab !== 'overview') { recentLoading.value = false; return }
+  let active = true
+  onCleanup(() => { active = false })
+  recentLoading.value = true
+  try {
+    // Only query when entering a selected project. No per-directory-row queries.
+    const result = await commands.listSessions({
+      dimension:'Session', ...allTimeBounds, project_id:project.root, utc_offset_minutes:0, order_by_tokens:false,
+    }, 0)
+    if (!active) return
+    if (result.status === 'ok') recentSession.value = result.data[0]
+    else recentError.value = ui.t.usageUi.errors[result.error]
+  } catch {
+    if (active) recentError.value = ui.t.ReadFailed
+  } finally {
+    if (active) recentLoading.value = false
+  }
+}, { immediate:true })
+function recentDestination(project: Project, row: UsageGroup_Serialize) {
+  const target = destination(project, 'sessions')
+  return { ...target, query:{ ...target.query, start:'', end:'', sort:'recent', session:row.bucket ?? '' } }
+}
+function tokenLabel(row: UsageGroup_Serialize) {
+  const tokens = summaryTokens(row)
+  return tokens === null ? ui.t.usageUi.unavailable : new Intl.NumberFormat(ui.locale).format(tokens) + ' Token'
+}
+
 const counts = ref<Partial<Record<Destination, string>>>({})
 watch([workspace, workspaceTab], async ([project, tab], [previous, previousTab], onCleanup) => {
   if (!project || tab !== 'overview') return
@@ -136,11 +176,19 @@ async function prepareProjectRemoval(project: Project, event: MouseEvent) {
     if (request === removeSequence) error.value = ui.t.ReadFailed
   }
 }
+async function prepareClientRemoval(item: Agent, event: MouseEvent) {
+  const menu = (event.currentTarget as HTMLElement).closest('details')!
+  const entity = menu.closest('.entity')!
+  menu.open = false
+  pending.value = item
+  await nextTick()
+  entity.querySelector<HTMLButtonElement>('.remove .cancel')?.focus()
+}
 async function cancelRemoval(event: MouseEvent) {
   const row = (event.currentTarget as HTMLElement).closest('.entity')!
   pending.value = undefined
   await nextTick()
-  row.querySelector<HTMLElement>(page === 'projects' ? '.project-menu summary' : 'h2')!.focus()
+  row.querySelector<HTMLElement>('.project-menu summary')?.focus()
 }
 let sequence = 0
 watch([filter, () => page, workspace, target, () => desktop.projectJump], () => { pending.value = undefined; ++removeSequence })
@@ -164,16 +212,17 @@ async function read() {
   }
 }
 
-async function loadQuotas() {
+const quotaQueue = useRefreshQueue(async (_: void, isCurrent) => {
   try {
-    const result = await commands.getOverviewSummary()
+    const result = await commands.getOverviewQuotas()
+    if (!isCurrent()) return
     quotaError.value = result.status === 'error' ? ui.t.desktop.errors[result.error] : ''
-    if (result.status === 'ok') quotas.value = result.data.quotas
+    if (result.status === 'ok') quotas.value = result.data
   } catch (failure) {
     console.error(failure)
-    quotaError.value = ui.t.error
+    if (isCurrent()) quotaError.value = ui.t.error
   }
-}
+})
 
 async function register() {
   busy.value = true
@@ -210,7 +259,12 @@ watch([target, loading, () => desktop.projectJump], async () => {
 }, { flush: 'post' })
 if (native) {
   watch(() => desktop.resources, read, { immediate: true })
-  if (page === 'clients') watch(() => desktop.summary, loadQuotas, { immediate: true })
+  if (page === 'clients') {
+    watch([() => desktop.resources, () => desktop.summary, () => desktop.quota], () => quotaQueue.refresh(), { immediate:true })
+    watch(() => desktop.usage, () => {
+      if (quotas.value.some(quota => quotaNeedsExpiryUpdate(quota.state))) void quotaQueue.refresh()
+    })
+  }
 }
 </script>
 
@@ -229,6 +283,20 @@ if (native) {
     </button>
   </header>
   <component v-if="workspace" :is="inventoryTab ? 'div' : 'article'" class="agent-page workspace-page" :class="{ 'workspace-inventory': inventoryTab }">
+    <section v-if="workspaceTab === 'overview'" class="workspace-recent" :aria-label="ui.t.documents.recentSession">
+      <h2>{{ ui.t.documents.recentSession }}</h2>
+      <p v-if="recentLoading" role="status">{{ ui.t.desktop.loading }}</p>
+      <p v-else-if="recentError" role="alert">{{ recentError }}</p>
+      <RouterLink v-else-if="recentSession" :to="recentDestination(workspace, recentSession)" class="recent-session" :title="recentSession.bucket ?? undefined">
+        <span><strong>{{ recentSession.instance_id ? instanceLabel(recentSession.instance_id) : ui.t.usageUi.unassigned }}</strong>
+          <small>{{ recentSession.models.join(' · ') || ui.t.insights.unknown }}</small>
+          <small>{{ recentSession.end_ms === null ? ui.t.usageUi.unavailable : localTime(recentSession.end_ms, ui.locale) }}</small>
+        </span>
+        <strong>{{ tokenLabel(recentSession) }}</strong>
+        <span>{{ ui.t.documents.openSession }} <ArrowUpRight :size="14" aria-hidden="true"/></span>
+      </RouterLink>
+      <p v-else>{{ ui.t.documents.noSession }}</p>
+    </section>
     <div role="navigation" :aria-label="ui.t.documents.workspace"
       :class="workspaceTab === 'overview' ? 'workspace-overview' : 'workspace-tabs'">
       <RouterLink v-if="workspaceTab !== 'overview'" :to="{ name:'projects', query:{ workspace:workspace.id } }" aria-current="false">
@@ -295,28 +363,36 @@ if (native) {
             </RouterLink>
             <small v-if="'client' in item">{{ ui.t.desktop.discovery[item.discovery] }}</small>
           </h2>
-          <details class="entity-path"><summary :title="item.root">{{ shortPath(item.root) }}</summary>
+          <details class="entity-path"><summary :title="item.root + ('client' in item ? ' · ' + ui.t.desktop.capabilities : '')">{{ shortPath(item.root) }}</summary>
             <code>{{ item.root }}</code>
-            <p v-if="'client' in item">{{ ui.t.desktop.instance }} · {{ item.id }}</p>
+            <template v-if="'client' in item">
+              <p>{{ ui.t.desktop.instance }} · {{ item.id }}</p>
+              <div class="capabilities">
+                <span v-for="capability in item.capabilities" :key="capability">{{ ui.t.desktop.capability[capability] }}</span>
+                <span v-if="!item.capabilities.length">{{ ui.t.empty }}</span>
+              </div>
+            </template>
           </details>
-          <div v-if="'client' in item" class="capabilities">
-            <span v-for="capability in item.capabilities" :key="capability">{{ ui.t.desktop.capability[capability] }}</span>
-            <span v-if="!item.capabilities.length">{{ ui.t.empty }}</span>
+          <div v-if="'client' in item" class="client-actions">
+            <RouterLink class="quota-analytics" :to="clientDestination(item, 'analytics')">{{ ui.t.analytics }}<ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
+            <RouterLink class="quota-analytics" :to="clientDestination(item, 'sessions')">{{ ui.t.sessions }}<ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
+            <details v-if="item.discovery === 'Manual'" v-show="pending?.id !== item.id" class="project-menu" @toggle="showProjectMenu" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
+              <summary :aria-label="ui.t.layout.menu + ' · ' + item.name" :title="ui.t.layout.menu"><Ellipsis :size="16" aria-hidden="true"/></summary>
+              <button class="destructive" :disabled="busy" @click="prepareClientRemoval(item, $event)">{{ ui.t.unregister }}</button>
+            </details>
           </div>
           <template v-if="!('client' in item) || item.discovery === 'Manual'">
             <div v-if="pending?.id === item.id" class="remove">
               <p>{{ ui.t.unregisterImpact }} <template v-if="!('client' in item)">{{ ui.t.documents.removeCount(documentCount) }}</template></p><code>{{ item.root }}</code>
               <div class="heading-line">
-                <button class="destructive" :disabled="busy" @click="unregister(item)">{{ ui.t.confirmUnregister }}</button>
                 <button class="cancel" :disabled="busy" @click="cancelRemoval">{{ ui.t.cancel }}</button>
+                <button class="destructive" :disabled="busy" @click="unregister(item)">{{ ui.t.confirmUnregister }}</button>
               </div>
             </div>
-            <button v-else-if="'client' in item" class="ghost unregister" :disabled="busy" @click="pending = item">{{ ui.t.unregister }}</button>
           </template>
         </div>
         <div v-if="'client' in item" class="quota-block">
-          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)" :heading="false"/>
-          <RouterLink class="quota-analytics" :to="{ name:'analytics', query:{ agent:item.id, project:'', model:'' } }">{{ ui.t.analytics }}<ArrowUpRight :size="14" aria-hidden="true"/></RouterLink>
+          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)" :heading="false" compact/>
         </div>
         <template v-else>
           <span class="project-proof">{{ ui.t.desktop.proof[item.proof] }}</span>
@@ -354,6 +430,16 @@ if (native) {
 .workspace-inventory .workspace-tabs { margin: 0; padding-inline: var(--gutter) }
 .project-inventory { flex: 1; min-height: 0 }
 .workspace-overview { font-size: var(--meta) }
+.workspace-recent { padding: var(--s-3) var(--s-2) 0; border-bottom: 1px solid var(--line); font-size: var(--meta) }
+.workspace-recent h2 { font-size: var(--small); color: var(--quiet); font-weight: 600; margin: 0 0 var(--s-2) }
+.workspace-recent p { color: var(--quiet); margin: 0 0 var(--s-3) }
+.recent-session { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); padding: var(--s-2) 0 var(--s-3); color: var(--ink) }
+.recent-session > span:first-child { flex: 1; min-width: 160px; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); align-items: baseline }
+.recent-session small { color: var(--quiet); overflow-wrap: anywhere }
+.recent-session > span:last-child { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--accent) }
+.recent-session:hover { text-decoration: none; background: var(--panel) }
+.client-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-2) }
+
 .destination-note { display: flex; align-items: baseline; justify-content: space-between; gap: 12px }
 .destination-note small { color: var(--ink); font-variant-numeric: tabular-nums; text-align: end }
 .workspace-overview h2 { margin: 0; padding: 20px 8px 7px; color: var(--quiet); font-size: var(--small); font-weight: 600; border-bottom: 1px solid var(--line) }
@@ -403,7 +489,7 @@ if (native) {
 .capabilities span { font-size: var(--small); color: var(--quiet) }
 .capabilities span + span::before { content: '·'; margin-right: 6px }
 .quota-block { display: flex; flex-direction: column; min-width: 0; gap: 4px }
-.quota-block :deep(.quota-row) { padding: 0 0 4px }
+.quota-block :deep(.quota-row) { padding: 0 0 var(--s-1) }
 .quota-block :deep(.quota-row + .quota-row) { padding-top: var(--s-2) }
 .quota-analytics { display: inline-flex; align-items: center; gap: 4px; font-size: var(--small); color: var(--quiet); align-self: flex-start }
 .project-menu { position: relative }
@@ -414,8 +500,6 @@ if (native) {
 .quota-analytics:hover { color: var(--accent) }
 .remove { display: grid; gap: 6px; padding: var(--s-2) var(--s-3); background: var(--panel); border-radius: var(--r-sm); margin-top: var(--s-2) }
 .remove p { margin: 0; font-size: var(--small) }
-.unregister { color: var(--quiet); font-size: var(--small); min-height: 26px; padding: 2px 8px }
-.unregister:hover { color: var(--danger); background: var(--danger-soft) }
 .directory-empty { display: grid; justify-items: center; gap: var(--s-3); padding-block: 12vh }
 @container (max-width: 680px) {
   .enroll label:last-of-type { flex-basis: 100% }
