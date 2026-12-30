@@ -802,3 +802,37 @@ test('the same tray panel pins, collapses and opens usage, monitor and quota det
   await expect(page.getByRole('button',{name:'迷你模式'})).toHaveCount(0)
   await expect(page.locator('.pop-actions')).toBeVisible()
 })
+
+
+test('client quota and scoped navigation preserve the instance through analytics and session drilldown', async ({ page }) => {
+  await desktop(page,'en','light')
+  await page.goto('/#/clients')
+  await expect(page.locator('.quota-row')).toBeVisible()
+  await page.locator('.client-actions a').first().click()
+  await expect(page.locator('.metrics-head')).toBeVisible()
+  await expect(page.locator('.applied-filter')).toContainText('Codex')
+  const client = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('client')
+  expect(client).toBe('codex:sample')
+  await page.getByRole('button',{name:'Performance',exact:true}).click()
+  await expect(page.locator('.chart-heading h2')).toHaveText('Performance trend')
+  await page.locator('.period-sessions').click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  await expect(page.locator('.metrics-switch').getByRole('button',{name:'Performance',exact:true})).toHaveAttribute('aria-pressed','true')
+  await page.locator('.filter-toggle').click()
+  await expect(page.locator('.date-range')).toContainText('UTC')
+  await expect(page.locator('.date-range')).toContainText('2026-12-')
+  await page.locator('.origin').click()
+  await expect(page.locator('.period-sessions')).toBeFocused()
+  await page.locator('.origin').click()
+  await expect(page.locator('.entity.located h2')).toBeFocused()
+  await page.locator('.client-actions a').last().click()
+  await expect(page.locator('.session-heading')).toBeVisible()
+  // Use a synthetic clipboard to verify the exact ID without writing the OS clipboard.
+  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{ configurable:true, value:{
+    writeText:async (value:string) => { document.body.dataset.copiedSession = value },
+  } }))
+  await page.getByRole('button',{name:'Copy session ID'}).click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied-session','session-01')
+  await page.locator('.origin').click()
+  await expect(page.locator('.entity.located h2')).toBeFocused()
+})

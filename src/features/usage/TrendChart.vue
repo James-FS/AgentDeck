@@ -5,7 +5,7 @@ import { usePreferences } from '../../app/preferences'
 import { commands, type UsageQuery_Deserialize as Query, type ModelBucket_Serialize as ModelBucket, type UsageGroup_Serialize as Group } from '../../generated/bindings'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { tokenParts, summaryTokens } from '../overview/useSummary'
-import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView } from './insights'
+import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView, performanceSamples, performanceValue, type PerformanceMetric } from './insights'
 
 const emit = defineEmits<{ legend: [names: string[]] }>()
 const selected = defineModel<string>('selected', { required:true })
@@ -16,8 +16,9 @@ const props = defineProps<{
   title: string
   current?: string
   availableModes?: readonly typeof chartModes[number][]
+  performanceMetric?: PerformanceMetric
 }>()
-const shownModes = computed(() => props.availableModes ?? chartModes)
+const shownModes = computed(() => props.performanceMetric ? [] : props.availableModes ?? chartModes)
 const ui = usePreferences()
 const t = computed(() => ui.t.insights)
 const viewState = useInsightView()
@@ -29,7 +30,7 @@ const mode = computed({
 const mix = ref<ModelBucket[]>([])
 const loading = ref(false)
 const error = ref('')
-const cacheOnly = computed(() => mode.value === 'cacheTrend')
+const cacheOnly = computed(() => !props.performanceMetric && mode.value === 'cacheTrend')
 const layer = computed(() => modelSeries(mix.value))
 watch(layer, value => emit('legend', value.series))
 function seriesName(id: string) {
@@ -49,8 +50,8 @@ const modelQueue = useRefreshQueue(async (query: Query, isCurrent) => {
     if (isCurrent()) loading.value = false
   }
 })
-watch([mode, () => props.query, () => props.rows], ([view, query, rows], [previousView, previousQuery, previousRows]) => {
-  if (view !== 'byModel' || !rows.length) {
+watch([mode, () => props.query, () => props.rows, () => props.performanceMetric], ([view, query, rows, performance], [previousView, previousQuery, previousRows]) => {
+  if (performance || view !== 'byModel' || !rows.length) {
     modelQueue.cancel()
     error.value = ''
     loading.value = false
@@ -69,6 +70,14 @@ function refreshModels() {
 }
 defineExpose({ refreshModels })
 const number = computed(() => new Intl.NumberFormat(ui.locale))
+const precise = computed(() => new Intl.NumberFormat(ui.locale, { maximumFractionDigits:3 }))
+function metricAmount(value: number | null) {
+  if (value === null) return ui.t.usageUi.unavailable
+  if (!props.performanceMetric) return cacheOnly.value ? percent(value) : number.value.format(value) + ' Token'
+  const key = props.performanceMetric
+  const unit = key.endsWith('_tps') ? t.value.speedUnit : key === 'avg_turn_ms' ? t.value.secondsUnit : t.value.millisecondsUnit
+  return precise.value.format(value) + ' ' + unit
+}
 type Segment = {
   label: string
   value: number | null
@@ -79,6 +88,15 @@ const points = computed(() => {
   const byKey = new Map(props.rows.map(row => [row.bucket, row]))
   return props.dates.map(key => {
     const row = byKey.get(key)
+    if (props.performanceMetric) {
+      const metric = props.performanceMetric
+      const value = row ? performanceValue(row, metric) : null
+      const preview = row ? metricAmount(value) : t.value.noBucket
+      const samples = row?.[performanceSamples[metric]] ?? 0
+      const readout = [periodLabel(key), ui.t.usageUi.perf[metric], preview,
+        samples + ' ' + (metric.startsWith('turn_') || metric.startsWith('avg_turn_') ? ui.t.performance.turnUnit : t.value.samples)].join(' · ')
+      return { key, row, value, segments:[] as Segment[], readout, preview }
+    }
     const total = row ? summaryTokens(row) : null
     const hit = row ? ratio(row.cache_hits, row.cache_input) : null
     const value = cacheOnly.value ? hit : total
@@ -115,7 +133,7 @@ const points = computed(() => {
 const selectedPoint = computed(() => points.value.find(point => point.key === selected.value))
 const peak = computed(() => Math.max(0, ...points.value.map(p => p.value ?? 0)))
 const top = computed(() => points.value.findIndex(p => p.value === peak.value))
-const canPlotLine = computed(() => section === 'overview' && mode.value === 'total')
+const canPlotLine = computed(() => section === 'overview' && !props.performanceMetric && mode.value === 'total')
 const line = computed(() => canPlotLine.value && viewState.overviewLine)
 const fade = useId()
 function height(value: number) {
@@ -172,10 +190,10 @@ function tick(key: string, index: number) {
           @click="mode = option">{{ t[option] }}</button>
       </div>
     </div>
-    <div v-if="mode === 'parts'" class="chart-key">
+    <div v-if="!performanceMetric && mode === 'parts'" class="chart-key">
       <span v-for="key in tokenParts" :key="key" :data-kind="key">{{ ui.t.usageUi.tokens[key] }}</span>
     </div>
-    <div v-if="mode === 'byModel'" class="chart-key">
+    <div v-if="!performanceMetric && mode === 'byModel'" class="chart-key">
       <span v-for="id in layer.series" :key="id" :data-series="seriesColor(id,layer.series)" :title="seriesName(id)">{{ seriesName(id) }}</span>
     </div>
     <small v-if="cacheOnly" class="chart-key">{{ t.cacheScale }}</small>
@@ -201,16 +219,16 @@ function tick(key: string, index: number) {
           <span class="chart-readout" aria-hidden="true">{{ readout }}</span>
           <span v-if="points.length > 1 && peak > 0 && index === top" class="peak-value" aria-hidden="true"
             :style="{ '--center': (index + .5) / points.length * 100 + 'cqw' }">
-            {{ t.peak }}{{ key === current ? '' : ' · ' + (cacheOnly ? percent(peak) : number.format(peak)) }}
+            {{ t.peak }}{{ key === current ? '' : ' · ' + (performanceMetric ? metricAmount(peak) : cacheOnly ? percent(peak) : number.format(peak)) }}
           </span>
           <span v-if="line && value !== null" class="point-marker" :style="{bottom:height(value) + '%'}">
             <span v-if="value === 0" class="zero">0</span>
           </span>
           <span v-else-if="row && value" class="column" :style="{height:height(value) + '%'}">
-            <template v-if="mode === 'byModel'">
+            <template v-if="!performanceMetric && mode === 'byModel'">
               <i v-for="id in layer.series" :key="id" :data-series="seriesColor(id,layer.series)" :style="{flexGrow:layer.amounts.get(key)?.get(id) ?? 0}"/>
             </template>
-            <template v-else-if="mode === 'parts'">
+            <template v-else-if="!performanceMetric && mode === 'parts'">
               <i v-for="part in tokenParts" :key="part" :data-kind="part" :style="{flexGrow:row[part] ?? 0}"/>
             </template>
             <i v-else class="solid"/>

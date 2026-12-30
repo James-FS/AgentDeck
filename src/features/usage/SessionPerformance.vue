@@ -5,10 +5,9 @@ import { usePreferences } from '../../app/preferences'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { localTime } from '../../shared/display'
 
-const { sessionId, query, refresh } = defineProps<{ sessionId: string; query: UsageQuery_Deserialize; refresh: UsageUpdated_Serialize | undefined }>()
+const { sessionId, query, refresh, full } = defineProps<{ sessionId: string; query: UsageQuery_Deserialize; refresh: UsageUpdated_Serialize | undefined; full: boolean }>()
 const ui = usePreferences()
 const t = computed(() => ui.t.performance)
-const full = ref(false)
 const result = ref<SessionPerformance_Serialize>()
 const error = ref('')
 const loading = ref(false)
@@ -32,7 +31,7 @@ const queue = useRefreshQueue(async ({page, background}: {page:number; backgroun
   }
   error.value = ''
   try {
-    const response = await commands.listSessionPerformance(sessionId, full.value ? null : query, page)
+    const response = await commands.listSessionPerformance(sessionId, full ? null : query, page)
     if (!isCurrent() || request !== revision) return
     if (response.status === 'error') error.value = ui.t.usageUi.errors[response.error]
     else result.value = response.data
@@ -45,7 +44,7 @@ const queue = useRefreshQueue(async ({page, background}: {page:number; backgroun
 function load(page: number) {
   return queue.start({page, background:false})
 }
-watch([() => sessionId, () => query, full], () => void load(0), { immediate: true })
+watch([() => sessionId, () => query, () => full], () => void load(0), { immediate: true })
 watch(() => refresh, () => queue.refresh({page:offset.value, background:true}))
 </script>
 
@@ -53,10 +52,7 @@ watch(() => refresh, () => queue.refresh({page:offset.value, background:true}))
   <section :aria-label="t.records" class="performance-records">
     <div class="heading-line">
       <h2>{{ t.records }}</h2>
-      <div class="segmented" role="group" :aria-label="ui.t.insights.scope">
-        <button :aria-pressed="!full" @click="full = false">{{ ui.t.insights.scoped }}</button>
-        <button :aria-pressed="full" @click="full = true">{{ ui.t.insights.full }}</button>
-      </div>
+      <small>{{ full ? ui.t.insights.full : ui.t.insights.scoped }}</small>
     </div>
     <p v-if="loading" role="status">{{ ui.t.desktop.loading }}</p>
     <p v-else-if="error" role="alert">{{ error }}</p>

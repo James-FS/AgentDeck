@@ -4,7 +4,20 @@ import type { UsageGroup_Serialize as Group, ModelBucket_Serialize as ModelBucke
 import { summaryTokens } from '../overview/useSummary'
 
 export type Grain = 'Hour' | 'Trend' | 'Month'
+export const turnMetrics = ['turn_tps', 'avg_turn_ttft_ms', 'avg_turn_ms'] as const
+export const requestMetrics = ['measured_tps', 'estimated_tps', 'avg_ttft_ms', 'avg_request_ms'] as const
+export type PerformanceMetric = typeof turnMetrics[number] | typeof requestMetrics[number]
+export const performanceSamples = {
+  turn_tps:'turn_samples', avg_turn_ttft_ms:'turn_ttft_samples', avg_turn_ms:'turn_samples',
+  measured_tps:'measured_samples', estimated_tps:'estimated_samples', avg_ttft_ms:'ttft_samples', avg_request_ms:'duration_samples',
+} as const
+export function performanceValue(row: Group, metric: PerformanceMetric): number | null {
+  const value = row[metric]
+  if (value == null || !row[performanceSamples[metric]]) return null
+  return metric === 'avg_turn_ms' ? value / 1000 : value
+}
 export type Bounds = { start_ms: number; end_ms: number }
+export const allTimeBounds: Bounds = { start_ms:-8_640_000_000_000_000, end_ms:8_640_000_000_000_000 }
 export const chartModes = ['total','parts','byModel','cacheTrend'] as const
 type ChartMode = typeof chartModes[number]
 
@@ -29,6 +42,7 @@ export const useInsightView = defineStore('insight-view', {
     chartPage: 0,
     metric: 'tokens' as 'tokens' | 'cache' | 'performance',
     estimated: false,
+    performanceRequests: false,
     lastDrill: '',
     returning: false,
   }),
