@@ -30,6 +30,8 @@ jobs:
           cache: npm
           cache-dependency-path: src/package-lock.json
       - run: npm.cmd ci --prefix src
+      - name: Test bounded, offline evidence collectors
+        run: node --test extensions/native-proof/test-start-process.mjs extensions/native-proof/test-grant-observation.mjs
       - name: Record hosted desktop and Evergreen version
         run: |
           $pv = Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -Name pv -ErrorAction SilentlyContinue
