@@ -7,11 +7,26 @@ description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆�
 
 先读 [项目约定](../../../AGENTS.md)、[正式方案第 3 节](../../../docs/refactor/design.md) 和要改的实际页面。以 [路由](../../../src/app/router.ts)、[导航](../../../src/app/navigation.ts)、[公共样式](../../../src/shared/style.css) 为准。浏览器默认 Skills 是演示版，不能据此判断桌面库存与写入流程。
 
+## 核心原则
+
+- **桌面工具优先（Operate）**：先让用户一眼找到导航、状态和动作，再谈风格。成熟、高密度、低认知负担优先于装饰性表达；熟悉的操作模式有其合理性，不把工作台做成宣传页或主题 Cosplay。
+- **先减后建**：增加控件、区块或说明前，先移除重复读数、多余容器、死样式和无价值层数。简化不等于删功能，保留决策所需的证据与退出路径。
+- **原型先行**：无先例的新交互或重大改版，先在隔离 `work/` 用一次性 HTML 或 2–3 个竞争性原型并排对比，再动生产 Vue 代码。
+- **用结构固守规则**：同一 UI 约束第二次靠口头提醒时，升级为 Token、公共组件、静态检查或测试断言，而不是继续堆文档。
+- **实证裁决**：重审既有视觉决策须提供实图、测量或对比证据和取舍分析；涉及范围或既定决策变更按 D49 提交产品负责人确认。
+
 ## 开始和收尾
 
-- 每次改界面先用合成数据留同场景基线。写清用户在找什么、选择什么、下一步能做什么。优先处理多余层级、读数顺序、操作距离和可用宽度，再调颜色和圆角。
-- 改后必须截图并打开核对。按任务路径看首屏，随后检查局部对齐，最后操作悬停、选中、焦点、空态、异常、长文本和窄栏。对齐记录数据、选中项、语言、材质、视口与缩放，避免把状态差异当作改进。
-- 下方的 Windows 三档验证适用于每次 UI 修改。报告已查看的图、命令、问题修复与仍未覆盖的证据。只生成文件或只跑构建不算视觉验收。
+- **动手前**写清 3 句话：用户在找什么、选择什么、下一步能做什么，并用合成数据留同场景基线。优先处理多余层级、读数顺序、操作距离和可用宽度，再调颜色和圆角。
+- **分类修复（`polish` 视角）**：遇到漂移先归类再修最窄根因——① 缺失 Token、② 一次性实现（应复用公共组件）、③ 跨页概念不一致、④ 局部缺陷。修复顺序：阻断/误导/无障碍 → 缺加载/空/错/禁/权限态 → 层级/布局/系统漂移 → 视觉微调 → 代码清理。
+- **收尾核对**：改后必须截图并打开核对。按任务路径看首屏，随后检查局部对齐，最后操作悬停、选中、焦点、空态、异常、长文本和窄栏。对齐记录数据、选中项、语言、材质、视口与缩放，避免把状态差异当作改进。
+- 下方的静态检查与 Windows 三档验证适用于每次 UI 修改。报告已查看的图、命令、问题修复与仍未覆盖的证据。只生成文件或只跑构建不算视觉验收。
+
+## 按需查阅参考（不要全量加载）
+
+- **独立 UI/UX 评审、无障碍与认知负荷检查** → [ui-critique.md](references/ui-critique.md)（双轨评估、8 项认知负荷清单、Nielsen 10 条启发式、文案与极端状态核对）。
+- **深度排版、间距节奏、降噪、文案与看板数据核对** → [ui-craft.md](references/ui-craft.md)（眯眼测试、深色字体三轴补偿、Dashboard 原则、中断手势、AI 默认味校准）。
+- **重大改版探索、无损样式重构/组件迁移** → [visual-parity-and-arena.md](references/visual-parity-and-arena.md)（竞争性原型步骤、零像素 diff 等价迁移与反作弊条款）。
 
 ## 外壳和视觉语言
 
@@ -46,7 +61,7 @@ description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆�
 | Skills、Plugins、MCP、托管库、操作历史 | 使用 [SplitView](../../../src/shared/SplitView.vue) 的固定导航、密集列表、常驻详情。保留 292px 默认列表、184px 下限、8px 分隔区和 220px 详情下限。首行可搜索，常用筛选靠前。列表用两行表达名称和来源或摘要，详情展示证据、动作、关联和可展开路径。对比与恢复显示两端、变更和准确版本。 |
 | 指令、模板、项目文档 | 分开静态推断、磁盘快照、配置启用和运行时加载。预览仅使用受控本地内容。保留外部只读、字节上限、版本核对、编辑草稿和保存前差异。窄窗允许列表与预览上下排列。 |
 | 客户端、项目 | 实例、来源、额度和项目操作按列对齐。已有记录时折叠登记表单。项目名进入工作空间，关联导航保留项目 ID 与用量根路径各自的语义。 |
-| 用量、会话 | 日期范围、UTC 边界和生效筛选可查。趋势图按钮透明无边框，网格线可见。表头与分组列在滚动中保持可辨认，名称左对齐、数字右对齐。会话列表和详情独立滚动。指标切换留在内容之前，区分完整会话、筛选范围、实测、估算与不可用。 |
+| 用量、会话 | 日期范围、UTC 边界和生效筛选可查。趋势图按钮透明无边框，网格线可见。表头与分组列在滚动中保持可辨认，名称左对齐、数字右对齐。会话列表和详情独立滚动。指标切换留在内容之前，区分完整会话、筛选范围、实测、估算与不可用。筛选后总量必须可核对。 |
 | 设置、搜索、托盘 | 设置正文上限 760px，目录定位时检查最后一项和反向 Tab。Ctrl+K 空输入可跳页，输入文字查资源；Esc 回到原控件，取消离开保留草稿。380×480 浮窗固定标题、今日用量及底部操作，额度区域独立滚动。 |
 
 ### 资源列表与详情
@@ -79,6 +94,12 @@ description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆�
 
 ## 截图与复验
 
+先跑静态 Token 与规则检查（在仓库根目录或隔离副本根目录执行）：
+
+```powershell
+node .\.agents\skills\agentdeck-ui-design\scripts\check-ui-tokens.mjs
+```
+
 在仓库 `work/<本轮>/` 中放入当前 `src` 和 `src-tauri` 的隔离副本。按 [工程工具链](../../../docs/refactor/toolchain.md) 准备环境，生成物只写隔离目录。先在副本 `src` 运行以下命令，前一步失败先处理失败。
 
 ```powershell
@@ -96,4 +117,4 @@ npm.cmd run test:e2e -- --workers=2
 
 ## 设计参考
 
-按问题查阅即可，无需安装第三方钩子。[Linear](https://linear.app/now/how-we-redesigned-the-linear-ui) 用于导航密度与对齐，[Raycast](https://developers.raycast.com/api-reference/user-interface/list) 用于列表筛选和键盘操作，[GitHub Desktop](https://docs.github.com/en/desktop/overview/getting-started-with-github-desktop) 用于选择与差异，[Windows 材质](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials) 用于层次。[CC Switch](https://github.com/farion1231/cc-switch) 和 [CodexBar](https://github.com/steipete/CodexBar) 是多客户端管理和额度摘要的同类参考。评审、减法、验收可分别借鉴 [Impeccable](https://github.com/pbakaus/impeccable)、[minimalist-ui](https://github.com/Leonxlnx/taste-skill-classics/blob/main/skills/minimalist-skill/SKILL.md) 和 [Vercel Guidelines](https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines)，以项目契约和实际截图裁决。
+按问题查阅即可，无需安装第三方钩子。[Linear](https://linear.app/now/how-we-redesigned-the-linear-ui) 用于导航密度与对齐，[Raycast](https://developers.raycast.com/api-reference/user-interface/list) 用于列表筛选和键盘操作，[GitHub Desktop](https://docs.github.com/en/desktop/overview/getting-started-with-github-desktop) 用于选择与差异，[Windows 材质](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/materials) 用于层次。[CC Switch](https://github.com/farion1231/cc-switch) 和 [CodexBar](https://github.com/steipete/CodexBar) 是多客户端管理和额度摘要的同类参考。方法论来源：[Impeccable](https://github.com/pbakaus/impeccable)（Operate/Critique/Polish）、[pstack](https://github.com/cursor/plugins/tree/main/pstack)（原型/减法/结构化约束）、[Vercel Guidelines](https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines) 与 [Anthropic Frontend Design](https://github.com/anthropics/skills/tree/main/skills/frontend-design)，以 AgentDeck 契约和实际截图裁决。

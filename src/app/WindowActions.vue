@@ -67,8 +67,8 @@ button {
 }
 button:hover { background: var(--hover) }
 button:active { background: var(--line) }
-.close-window:hover { background: #c42b1c; color: white }
-.close-window:active { background: #aa261a }
+.close-window:hover { background: #c42b1c; color: white } /* ui-token-ignore: Windows 11 native close caption button color */
+.close-window:active { background: #aa261a } /* ui-token-ignore: Windows 11 native close caption button color */
 @media (forced-colors:active) {
   button:hover { background: Highlight; color: HighlightText }
 }

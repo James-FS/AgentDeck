@@ -47,6 +47,18 @@ describe('translations', () => {
     expect(zh.eventCount(3)).toContain('3')
     expect(en.eventCount(3)).toContain('3')
   })
+
+  it('不使用三个 ASCII 点 (...) 充当省略号，统一使用单字符 …', () => {
+    const collectAsciiEllipsis = (source: object, prefix = ''): string[] =>
+      Object.entries(source).flatMap(([key, value]) => {
+        const path = prefix ? `${prefix}.${key}` : key
+        if (typeof value === 'object' && value !== null) return collectAsciiEllipsis(value, path)
+        if (typeof value === 'string' && value.includes('...')) return [path]
+        return []
+      })
+    expect(collectAsciiEllipsis(zh)).toEqual([])
+    expect(collectAsciiEllipsis(en)).toEqual([])
+  })
 })
 it('localizes offline transport and all template error variants', () => {
   for (const locale of [zh, en]) {

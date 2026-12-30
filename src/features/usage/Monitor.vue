@@ -138,7 +138,7 @@ async function openWidget() {
 .bars::before,.bars::after { content:""; position:absolute; inset:25% 0; border-block:1px solid var(--line); pointer-events:none }
 .bars::after { inset:50% 0 auto; border-bottom:none }
 .bars div { flex:1; display:flex; align-items:flex-end; padding:0 2px; z-index:1 }
-.bars i { width:100%; min-height:2px; border-radius:3px 3px 0 0; background:color-mix(in srgb,var(--plot) 76%,var(--surface)) }
+.bars i { width:100%; min-height:2px; border-radius:var(--r-bar) var(--r-bar) 0 0; background:color-mix(in srgb,var(--plot) 76%,var(--surface)) }
 .bars .cursor i { background:var(--plot) }
 .bars .cursor { background:var(--active) }
 .bars p { position:absolute; inset:0; display:grid; place-items:center; color:var(--quiet); z-index:2; pointer-events:none }

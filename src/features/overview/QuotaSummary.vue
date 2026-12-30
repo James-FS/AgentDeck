@@ -108,7 +108,7 @@ button.identity:hover strong { color:var(--accent); text-decoration:underline }
 .window-line, .quota-times { font-size: var(--small); color: var(--quiet) }
 .window-line b { font-size: inherit; letter-spacing: 0; font-weight: 600 }
 .meter { background:var(--track); height:5px; margin-top:6px; border-radius:4px; overflow:hidden }
-.meter i { display:block; height:100%; border-radius:inherit; background:light-dark(#515156,#c5c5ca) }
+.meter i { display:block; height:100%; border-radius:inherit; background:var(--meter-fill) }
 .high .window-line b { color:var(--warn) }
 .high .meter i { background:var(--warn) }
 @media (forced-colors: active) { .meter i { forced-color-adjust: none; background: Highlight } }

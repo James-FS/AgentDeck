@@ -115,12 +115,12 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
         </template>
         <template v-else><span class="deck-mark" aria-hidden="true"/><h1 translate="no">AgentDeck</h1></template>
       </div>
-      <button v-if="pinned" :title="mini ? t.expand : t.mini" :aria-label="mini ? t.expand : t.mini" @click="layout(true,!mini)">
+      <button v-if="pinned" class="control" :title="mini ? t.expand : t.mini" :aria-label="mini ? t.expand : t.mini" @click="layout(true,!mini)">
         <ChevronDown v-if="mini" :size="16"/><ChevronUp v-else :size="16"/>
       </button>
-      <button :aria-pressed="pinned" :aria-label="pinned ? t.unpin : t.pin" :title="pinned ? t.unpin : t.pin" @click="layout(!pinned)"><Pin :size="15"/></button>
-      <button v-if="!mini" :title="ui.t.settings" :aria-label="ui.t.settings" @click="run('settings')"><Settings :size="15"/></button>
-      <button :title="ui.t.desktop.close" @click="run('close')"><X :size="16"/><span class="sr-only">{{ ui.t.desktop.close }}</span></button>
+      <button class="control" :aria-pressed="pinned" :aria-label="pinned ? t.unpin : t.pin" :title="pinned ? t.unpin : t.pin" @click="layout(!pinned)"><Pin :size="15"/></button>
+      <button v-if="!mini" class="control" :title="ui.t.settings" :aria-label="ui.t.settings" @click="run('settings')"><Settings :size="15"/></button>
+      <button class="control" :title="ui.t.desktop.close" @click="run('close')"><X :size="16"/><span class="sr-only">{{ ui.t.desktop.close }}</span></button>
     </div>
     <template v-if="!mini">
       <div class="pop-body">
@@ -150,8 +150,8 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
       </div>
       <div class="pop-actions">
         <small :title="problem || status"><i class="dot" :class="{off:paused,bad:problem}"/>{{ status }}</small>
-        <button :disabled="busy" @click="run('refresh')"><RefreshCw :size="14"/>{{ ui.t.desktop.refresh }}</button>
-        <button class="open" :disabled="busy" @click="run('open')">{{ ui.t.desktop.openMain }}<ArrowUpRight :size="14"/></button>
+        <button class="control" :disabled="busy" @click="run('refresh')"><RefreshCw :size="14"/>{{ ui.t.desktop.refresh }}</button>
+        <button class="control open" :disabled="busy" @click="run('open')">{{ ui.t.desktop.openMain }}<ArrowUpRight :size="14"/></button>
       </div>
     </template>
   </main>
@@ -159,7 +159,7 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
 
 <style scoped>
 :global(html:has(.popover)) { background:transparent; overflow:hidden }
-.popover { height:100vh; display:flex; flex-direction:column; overflow:hidden; color:var(--ink); background:color-mix(in srgb,var(--surface) var(--opacity),transparent); border:1px solid var(--line-strong); border-radius:9px; font-size:var(--meta) }
+.popover { height:100vh; display:flex; flex-direction:column; overflow:hidden; color:var(--ink); background:color-mix(in srgb,var(--surface) var(--opacity),transparent); border:1px solid var(--line-strong); border-radius:var(--r-sm); font-size:var(--meta) }
 .top,.drag,.row,.pop-kpi,.pop-actions,.pop-actions small,.popover button { display:flex; align-items:center }
 .top { flex:none; height:45px; padding:0 10px 0 15px; gap:6px; border-bottom:1px solid var(--line) }
 .drag { flex:1; min-width:0; height:100%; gap:8px; user-select:none }
@@ -177,14 +177,14 @@ h1 { font-size:var(--body); letter-spacing:0 }
 .pop-body > button { flex:none; width:100%; border-bottom:1px solid var(--line); padding:11px 0; text-align:left }
 .pop-kpi,.row { justify-content:space-between; width:100%; gap:6px }
 .pop-kpi span:last-child { text-align:right }
-.pop-kpi strong { display:block; font-size:28px; font-weight:700; line-height:1.24; letter-spacing:-.04em; color:var(--accent) }
-.pop-kpi span:last-child strong { font-size:20px; line-height:32px; font-weight:600 }
+.pop-kpi strong { display:block; font-size:var(--kpi-lg); font-weight:700; line-height:1.2; letter-spacing:-.04em; color:var(--accent) }
+.pop-kpi span:last-child strong { font-size:var(--kpi); line-height:1.45; font-weight:600 }
 .pop-kpi:hover strong,.pulse:hover .row:first-child,.quota-link:hover { color:var(--accent) }
 .pulse { flex-direction:column; gap:6px }
-.row strong { color:var(--ink); font-size:18px; font-weight:650 }
+.row strong { color:var(--ink); font-size:var(--title); font-weight:650 }
 .row small { font-weight:400 }
 .bars { display:flex; position:relative; width:100%; height:36px; gap:2px; align-items:end; border-bottom:1px solid var(--line) }
-.bars i { flex:1; background:var(--plot); border-radius:2px 2px 0 0 }
+.bars i { flex:1; background:var(--plot); border-radius:var(--r-bar) var(--r-bar) 0 0 }
 .bars span { position:absolute; inset:0; display:grid; place-items:center; color:var(--quiet); font-size:var(--small) }
 .detail { font-size:var(--small); color:var(--quiet); flex-wrap:wrap }
 .detail b { font-weight:550; color:var(--ink) }

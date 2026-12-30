@@ -305,16 +305,28 @@ export function installGlassLens(): () => void {
     if (active && event.pointerId === active.pointerId) cleanup(true)
   }
 
+  function onLostPointerCapture(event: PointerEvent) {
+    if (active && event.pointerId === active.pointerId) cleanup(true)
+  }
+
+  function onWindowBlur() {
+    cleanup(true)
+  }
+
   document.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('pointermove', onPointerMove, true)
   document.addEventListener('pointerup', onPointerUp, true)
   document.addEventListener('pointercancel', onPointerCancel, true)
+  document.addEventListener('lostpointercapture', onLostPointerCapture, true)
+  window.addEventListener('blur', onWindowBlur)
 
   return () => {
     document.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('pointermove', onPointerMove, true)
     document.removeEventListener('pointerup', onPointerUp, true)
     document.removeEventListener('pointercancel', onPointerCancel, true)
+    document.removeEventListener('lostpointercapture', onLostPointerCapture, true)
+    window.removeEventListener('blur', onWindowBlur)
     cleanup(true)
     filterSvg?.remove()
     filterSvg = null

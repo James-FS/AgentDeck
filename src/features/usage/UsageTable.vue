@@ -555,7 +555,7 @@ const sortable = computed(() => [
 .metrics a { display:inline-flex; align-items:center; gap:3px; white-space:nowrap }
 .metrics td { white-space:nowrap }
 .metrics td strong { font-weight:600 }
-.metrics td i { display:block; height:3px; margin:3px 0 0 auto; background:var(--plot); border-radius:3px }
+.metrics td i { display:block; height:3px; margin:3px 0 0 auto; background:var(--plot); border-radius:var(--r-bar) }
 .metrics small { display:block }
 
 /* Comparison table inline share bar & expand trigger */
@@ -564,7 +564,7 @@ const sortable = computed(() => [
 .expand-trigger svg { flex:none; color:var(--quiet) }
 .group-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .share-meter { display:flex; align-items:center; gap:10px; justify-content:flex-end }
-.share-track { flex:1; min-width:56px; max-width:220px; height:5px; background:var(--track); border-radius:3px; overflow:hidden }
+.share-track { flex:1; min-width:56px; max-width:220px; height:5px; background:var(--track); border-radius:var(--r-bar); overflow:hidden }
 .share-track i { display:block; height:100%; margin:0; background:var(--plot); border-radius:inherit }
 .share-pct { min-width:46px; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink) }
 

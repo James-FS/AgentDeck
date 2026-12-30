@@ -20,6 +20,7 @@
   --track: light-dark(#f0f0f2, #303034);
   --thumb: light-dark(#fff, #48484e);
   --thumb-shadow: 0 1px 3px light-dark(#14141c18, #0005);
+  --meter-fill: light-dark(#515156, #c5c5ca);
 
   /* Green encodes measurements and status, independently of selections. */
   --plot: light-dark(#00966c, #4bd2a3);
@@ -45,6 +46,7 @@
   --space: 8px;
 
   /* Radius scale */
+  --r-bar: 3px;
   --r-xs: 4px;
   --r-sm: 8px;
   --r-md: 10px;
@@ -57,6 +59,7 @@
   --body: 14px;
   --title: 18px;
   --kpi: 22px;
+  --kpi-lg: 32px;
   --hero: 48px;
   --gutter: clamp(16px, 2vw, 28px);
   --bar-height: 52px;
@@ -482,7 +485,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   font-size: var(--small);
   font-weight: 500;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(var(--r-sm) - 2px);
   color: var(--quiet);
   background: transparent;
 }
@@ -655,7 +658,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   gap: 6px;
   min-height: 28px;
   padding: 4px 8px 4px 26px;
-  border-radius: 6px;
+  border-radius: calc(var(--r-md) - 4px);
   color: var(--ink);
   font-size: var(--meta);
   line-height: 1.35;
@@ -717,7 +720,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
   height: 20px;
   color: var(--quiet);
   background: var(--elevated);
-  border-radius: 6px;
+  border-radius: calc(var(--r-md) - 4px);
 }
 @media (prefers-reduced-motion: reduce) {
   .deck-select-chevron { transition: none }
@@ -1042,9 +1045,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
 
     /* Only discrete controls get a raised surface. Rows, plots and title-bar system buttons stay flat. */
     :root[data-material=glass] :is(.control, .toolbar-button:not(.ghost), button.primary, .resource-tools > button,
-      .pref-group button, .maintenance > summary, .add-skill > summary, .filter-toggle, .shell dialog .close-btn,
-      .popover .top button, .pop-actions button, .settings-page .setting > button:not([role]), .collection-control button,
-      .quota .controls > button:not(.ghost), .maintenance-actions > button, .library-actions > button:not(.ghost)) {
+      .pref-group button, .shell dialog .close-btn) {
       border-radius: var(--r-md);
       border-color: light-dark(#d0d0d799, #ffffff14);
       background: var(--lens);

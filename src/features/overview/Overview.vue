@@ -587,7 +587,7 @@ async function open(target: DesktopTarget) {
 }
 .share-values small { color: var(--quiet); font-size: var(--small); font-weight: 400 }
 .share-values span { font-size: var(--meta); font-weight: 600; color: var(--ink) }
-.share-track { grid-column: 2; grid-row: 1; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden }
+.share-track { grid-column: 2; grid-row: 1; height: 4px; border-radius: var(--r-bar); background: var(--track); overflow: hidden }
 .share-track i { display: block; height: 100%; background: color-mix(in srgb, var(--plot) 60%, var(--surface)); border-radius: inherit }
 .share:first-child .share-track i { background: var(--plot) }
 .by-series .share .share-track i { background: var(--part, var(--quiet)) }

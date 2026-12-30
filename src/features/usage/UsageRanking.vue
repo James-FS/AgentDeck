@@ -68,7 +68,7 @@ const entries = computed(() => {
 .ranking { padding:8px 0 14px; container-type:inline-size }
 .ranking .heading-line { margin-bottom:8px; justify-content:space-between }
 .ranking h2 { margin:0; font-size:var(--meta); color:var(--quiet); font-weight:500 }
-.ranking-line { display:flex; align-items:center; gap:10px; border-radius:5px }
+.ranking-line { display:flex; align-items:center; gap:10px; border-radius:var(--r-xs) }
 .ranking-line:hover { background:var(--panel) }
 .ranking-line > button { min-height:26px; padding:4px; color:var(--quiet); border-color:transparent }
 .ranking a { flex:1; min-width:0; display:grid; grid-template-columns:minmax(100px,1.3fr) 3fr minmax(110px,auto) 76px; align-items:center; gap:12px; color:var(--ink); padding-block:6px; font-size:var(--meta) }

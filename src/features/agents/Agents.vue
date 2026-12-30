@@ -409,7 +409,7 @@ if (native) {
 .project-menu { position: relative }
 .project-menu summary { display: grid; place-items: center; width: 32px; height: 28px; color: var(--quiet); list-style: none; border-radius: var(--r-sm) }
 .project-menu[open] summary, .project-menu summary:hover { color: var(--ink); background: var(--hover) }
-.project-menu button { position: absolute; z-index: 1; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); width: max-content; min-width: 140px; padding: 8px 12px; background: var(--elevated); box-shadow: 0 4px 14px #0002 }
+.project-menu button { position: absolute; z-index: 1; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); width: max-content; min-width: 140px; padding: 8px 12px; background: var(--elevated); box-shadow: var(--shadow-popover) }
 .project-menu button:hover { background: var(--danger-soft) }
 .quota-analytics:hover { color: var(--accent) }
 .remove { display: grid; gap: 6px; padding: var(--s-2) var(--s-3); background: var(--panel); border-radius: var(--r-sm); margin-top: var(--s-2) }

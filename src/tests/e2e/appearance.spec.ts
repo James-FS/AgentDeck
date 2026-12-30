@@ -384,6 +384,75 @@ test.describe('glass segment dragging', () => {
     await track.screenshot({ path: testInfo.outputPath('second-press.png') })
     expect(lensCount).toBe(1)
   })
+
+  test('clears the moving lens on pointercancel so the next click works cleanly', async ({ page }) => {
+    const track = page.locator('.trend .segmented:not(.pair)')
+    const selected = track.locator('button').first()
+    const target = track.locator('button').nth(2)
+    await expect(selected).toHaveAttribute('aria-pressed', 'true')
+    const from = (await selected.boundingBox())!
+    const to = (await target.boundingBox())!
+    const during = await track.evaluate((el, [startX, startY, endX, endY]) => {
+      const origin = document.elementFromPoint(startX, startY) as HTMLElement
+      origin.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, button: 0, pointerId: 7, clientX: startX, clientY: startY,
+      }))
+      document.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, pointerId: 7, clientX: endX, clientY: endY,
+      }))
+      const snapshot = {
+        lensCount: el.querySelectorAll('.glass-lens').length,
+        state: el.getAttribute('data-lens'),
+      }
+      document.dispatchEvent(new PointerEvent('pointercancel', {
+        bubbles: true, pointerId: 7, clientX: endX, clientY: endY,
+      }))
+      return snapshot
+    }, [from.x + from.width / 2, from.y + from.height / 2, to.x + to.width / 2, to.y + to.height / 2])
+    expect(during).toEqual({ lensCount: 1, state: 'dragging' })
+    await expect(track.locator('.glass-lens')).toHaveCount(0)
+    await expect(track).not.toHaveAttribute('data-lens', /.+/)
+    await expect(selected).toHaveAttribute('aria-pressed', 'true')
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('clears the moving lens on lostpointercapture and window blur', async ({ page }) => {
+    const track = page.locator('.trend .segmented:not(.pair)')
+    const selected = track.locator('button').first()
+    const target = track.locator('button').nth(2)
+    await expect(selected).toHaveAttribute('aria-pressed', 'true')
+    const from = (await selected.boundingBox())!
+    const to = (await target.boundingBox())!
+    for (const interruption of ['lostpointercapture', 'blur'] as const) {
+      const during = await track.evaluate((el, [startX, startY, endX, endY, kind]) => {
+        const origin = document.elementFromPoint(startX, startY) as HTMLElement
+        origin.dispatchEvent(new PointerEvent('pointerdown', {
+          bubbles: true, button: 0, pointerId: 9, clientX: startX, clientY: startY,
+        }))
+        document.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, pointerId: 9, clientX: endX, clientY: endY,
+        }))
+        const snapshot = {
+          lensCount: el.querySelectorAll('.glass-lens').length,
+          state: el.getAttribute('data-lens'),
+        }
+        if (kind === 'lostpointercapture') {
+          el.dispatchEvent(new PointerEvent('lostpointercapture', {
+            bubbles: true, pointerId: 9, clientX: endX, clientY: endY,
+          }))
+        } else {
+          window.dispatchEvent(new Event('blur'))
+        }
+        return snapshot
+      }, [from.x + from.width / 2, from.y + from.height / 2, to.x + to.width / 2, to.y + to.height / 2, interruption] as const)
+      expect(during, interruption).toEqual({ lensCount: 1, state: 'dragging' })
+      await expect(track.locator('.glass-lens'), interruption).toHaveCount(0)
+      await expect(track, interruption).not.toHaveAttribute('data-lens', /.+/)
+    }
+    await target.click()
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 test.describe('overview quota display preferences', () => {

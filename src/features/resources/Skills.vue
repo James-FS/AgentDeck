@@ -402,7 +402,7 @@ void discover('open')
           </details>
         </fieldset>
         <details v-if="!busy && !dirty && !editing" class="add-skill" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
-          <summary :title="ui.t.layout.add" :aria-label="ui.t.layout.add"><Plus :size="14" aria-hidden="true"/><span>{{ ui.t.layout.add }}</span></summary>
+          <summary class="control" :title="ui.t.layout.add" :aria-label="ui.t.layout.add"><Plus :size="14" aria-hidden="true"/><span>{{ ui.t.layout.add }}</span></summary>
           <div class="add-menu">
             <button @click="addResource('create')">{{ ui.t.libraryUi.create }}</button>
             <button @click="addResource('copy')">{{ ui.t.layout.folder }}</button>
@@ -680,7 +680,7 @@ void discover('open')
   font-variant-numeric: tabular-nums;
 }
 .catalog-row > .body-excerpt { grid-row: 3; grid-column: 1 / -1; white-space: pre-line; overflow-wrap: anywhere; font-size: var(--small); color: var(--quiet); margin-top: 2px }
-.body-excerpt mark { background: var(--active); color: var(--accent); font-weight: 600; border-radius: 2px; padding: 0 2px }
+.body-excerpt mark { background: var(--active); color: var(--accent); font-weight: 600; border-radius: var(--r-bar); padding: 0 2px }
 .pager { display: flex; gap: 6px; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line) }
 
 /* Both menus are anchored to the list header, including at the divider's lower limit. */

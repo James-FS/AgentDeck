@@ -571,7 +571,7 @@ if (desktop) {
     <template v-if="desktop && page === 'analytics'">
       <button class="toolbar-button" :disabled="busy || !!action" @click="run('refresh')"><RefreshCw :size="14" aria-hidden="true"/>{{ t.refresh }}</button>
       <details class="maintenance" ref="maintenance" @focusout="dismissMenu" @keydown.esc.prevent="dismissMenu">
-        <summary>{{ ui.t.layout.maintenance }}</summary>
+        <summary class="control">{{ ui.t.layout.maintenance }}</summary>
         <div>
           <button :disabled="busy || !!action" @click="action = 'import'">{{ words.importUsage }}</button>
           <button :disabled="busy || !!action" @click="action = 'rebuild'">{{ t.rebuild }}</button>
@@ -590,7 +590,7 @@ if (desktop) {
         <CalendarDays :size="14" aria-hidden="true"/>{{ rangeLabel }} · {{ timezoneLabel }}
       </button>
       <small v-else><Clock3 :size="14" aria-hidden="true"/> UTC</small>
-      <button ref="filterToggle" class="filter-toggle" :aria-expanded="filtersVisible" :disabled="!validRange" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
+      <button ref="filterToggle" class="filter-toggle control" :aria-expanded="filtersVisible" :disabled="!validRange" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
         <ListFilter :size="14" aria-hidden="true"/>{{ filtersVisible ? ui.t.layout.hideFilters : ui.t.layout.filters }}<template v-if="activeFilterCount"> ({{ activeFilterCount }})</template>
       </button>
       <template v-if="narrowed && !filtersVisible">
@@ -913,7 +913,7 @@ if (desktop) {
 .days { display:grid; grid-auto-flow:column; grid-template:repeat(7,16px) / auto repeat(13,1fr); gap:4px; margin:10px 0 }
 .days small { line-height:16px; padding-right:4px }
 .days span.outside { background:transparent; border:1px dashed var(--line) }
-.days :is(span,a) { background:var(--hover); border-radius:3px }
+.days :is(span,a) { background:var(--hover); border-radius:var(--r-bar) }
 .days a { background:color-mix(in srgb,var(--plot) var(--level),var(--surface)) }
 .days a:hover { outline:2px solid var(--ink) }
 .toolbar-button { display:inline-flex; align-items:center; gap:6px }
@@ -926,7 +926,7 @@ input { padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: v
 .usage-import p { margin:6px 0 12px; font-size:var(--meta) }
 .usage-import input { min-width:150px; flex:1 }
 .usage-import code { display:block; font-size:var(--small); margin-top:8px; user-select:all }
-.usage .counters { align-items:center; background:var(--panel); padding:10px 12px; font-size:var(--meta); border-radius:6px }
+.usage .counters { align-items:center; background:var(--panel); padding:10px 12px; font-size:var(--meta); border-radius:var(--r-sm) }
 .counters .issue { color:var(--danger) }
 .counters li:last-child { margin-left:auto }
 .counters button { min-height:24px; border:none; padding:4px }
@@ -957,7 +957,7 @@ table { border-collapse: collapse; width: 100%; }
 #usage-controls { scroll-margin:72px }
 .range-note { grid-column: 1 / -1; color: var(--quiet); font-size: var(--small); margin-top: 2px }
 .maintenance { position:relative }
-.maintenance summary { border:1px solid var(--line); padding:5px 10px; border-radius:6px }
+.maintenance summary { border:1px solid var(--line); padding:5px 10px; border-radius:var(--r-sm) }
 .maintenance div { position:absolute; top:calc(100% + 4px); right:0; width:236px; display:grid; gap:4px; padding:6px; border-radius:var(--r-md); background:var(--elevated); border:1px solid var(--line); box-shadow:var(--shadow-popover) }
 .maintenance div button { text-align:left; padding:6px 10px; font-size:var(--meta); border-radius:var(--r-xs) }
 .maintenance div small { margin:4px 10px }
@@ -991,7 +991,7 @@ table { border-collapse: collapse; width: 100%; }
 .metrics-head > div { min-width:0 }
 .metrics-head small { display: flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
 .metrics-head strong { display: block; margin-top: 2px; line-height: 1.25; font-size: var(--kpi); font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; color: var(--ink) }
-.metrics-head .total-tokens strong { font-size:32px; line-height:1.15; font-weight:700; letter-spacing:-.04em; color:var(--accent) }
+.metrics-head .total-tokens strong { font-size:var(--kpi-lg); line-height:1.15; font-weight:700; letter-spacing:-.04em; color:var(--accent) }
 .breakdown-strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; padding:4px 0 6px; font-size:var(--small); color:var(--quiet) }
 .breakdown-strip strong { color:var(--ink); font-weight:600 }
 .breakdown-strip small { color:var(--quiet); font-size:var(--small) }

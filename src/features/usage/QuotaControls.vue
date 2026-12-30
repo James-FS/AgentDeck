@@ -291,7 +291,7 @@ watch(() => state.usage, () => {
 .window-line strong { font-weight: 600 }
 .window-line time { color: var(--quiet) }
 .meter { background: var(--track); height: 5px; margin-top: 6px; border-radius: 4px; overflow: hidden }
-.meter i { display: block; height: 100%; border-radius: inherit; background: light-dark(#515156,#c5c5ca) }
+.meter i { display: block; height: 100%; border-radius: inherit; background: var(--meter-fill) }
 .high .window-line strong { color: var(--warn) }
 .high .meter i { background: var(--warn) }
 @media (forced-colors: active) { .meter i { forced-color-adjust: none; background: Highlight } }

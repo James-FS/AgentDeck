@@ -200,7 +200,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
           <template v-if="state">
             <div class="collection-control">
               <span :class="{ running: !state.collection_paused }">{{ state.collection_paused ? t.paused : t.running }}</span>
-              <button :disabled="busy" @click="change('pause')">{{ state.collection_paused ? t.resume : t.pause }}</button>
+              <button class="control" :disabled="busy" @click="change('pause')">{{ state.collection_paused ? t.resume : t.pause }}</button>
             </div>
             <dl class="collection-info">
               <dt>{{ t.lastScan }} ({{ t.sessionTimes }})</dt><dd>{{ time(state.last_scan_at) }}</dd>
@@ -222,8 +222,8 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
         <section id="maintenance" tabindex="-1" class="setting">
           <h2>{{ t.maintenance }}</h2>
           <div class="maintenance-actions">
-            <button :disabled="busy" @click="change('refresh')">{{ t.refreshAll }}</button>
-            <button :disabled="busy" @click="change('rebuild')">{{ t.rebuild }}</button>
+            <button class="control" :disabled="busy" @click="change('refresh')">{{ t.refreshAll }}</button>
+            <button class="control" :disabled="busy" @click="change('rebuild')">{{ t.rebuild }}</button>
             <RouterLink :to="{name:'analytics', hash:'#usage-controls'}">{{ t.cleanup }}</RouterLink>
           </div>
         </section>
@@ -282,9 +282,9 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 .material-setting strong { font-weight:600 }
 .material-setting p { margin:3px 0 0 }
 .material-setting p span { display:none }
-.material-setting button[role=switch] { display:flex; justify-content:flex-start; flex:none; width:44px; min-height:25px; padding:3px; background:var(--quiet); border:none; border-radius:20px }
+.material-setting button[role=switch] { display:flex; justify-content:flex-start; flex:none; width:44px; min-height:25px; padding:3px; background:var(--quiet); border:none; border-radius:var(--r-pill) }
 .material-setting button[aria-checked=true] { background:var(--solid) }
-.material-setting button span { width:19px; height:19px; border-radius:50%; background:var(--surface); box-shadow:0 1px 3px #0002 }
+.material-setting button span { width:19px; height:19px; border-radius:50%; background:var(--surface); box-shadow:var(--thumb-shadow) }
 .material-setting button[aria-checked=true] span { transform:translateX(19px) }
 @media (prefers-reduced-motion:no-preference) {
   .material-setting button span { transition:transform .16s ease-out }
@@ -293,7 +293,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
   .material-setting p span { display:inline }
   .material-setting button[role=switch],.material-setting button span { border:1px solid currentColor }
 }
-.settings-page [role=radiogroup] { background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:3px; gap:2px }
+.settings-page [role=radiogroup] { background:var(--panel); border:1px solid var(--line); border-radius:var(--r-sm); padding:3px; gap:2px }
 .settings-page [role=radio] { border:1px solid transparent; background:transparent; color:var(--quiet); min-height:30px; padding-inline:12px }
 .settings-page [role=radio][data-state=checked] { background:var(--surface); color:var(--accent); border-color:var(--line); font-weight:600 }
 .settings-page .data-path { width:100%; line-height:1.6; user-select:all; font-family: Consolas, monospace }

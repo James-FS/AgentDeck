@@ -247,7 +247,7 @@ function tick(key: string, index: number) {
 .dense .chart-point[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent) }
 .tick { position:absolute; top:100%; margin-top:4px; padding:2px 5px; border-radius:4px; color:var(--quiet); font-size:var(--small); font-weight:450; white-space:nowrap }
 [aria-pressed=true] .tick { color:var(--accent); font-weight:700; text-decoration:underline; text-underline-offset:3px }
-.column { display:flex; flex-direction:column-reverse; width:min(60%,52px); flex:none; min-height:2px; overflow:hidden; border-radius:3px 3px 0 0 }
+.column { display:flex; flex-direction:column-reverse; width:min(60%,52px); flex:none; min-height:2px; overflow:hidden; border-radius:var(--r-bar) var(--r-bar) 0 0 }
 .dense .column { width:72% }
 .column i { background:var(--part) }
 .column .solid { flex:1; background:var(--plot-soft) }
@@ -260,7 +260,7 @@ function tick(key: string, index: number) {
 }
 .dense .slot:first-child .tick { align-self:start }
 .dense .slot:last-child .tick { align-self:end }
-.chart-readout { display:none; position:absolute; top:5px; left:50%; transform:translateX(-50%); z-index:1; width:max-content; max-width:100%; overflow-wrap:anywhere; background:var(--ink); color:var(--surface); padding:4px 10px; font-size:var(--small); border-radius:6px; pointer-events:none }
+.chart-readout { display:none; position:absolute; top:5px; left:50%; transform:translateX(-50%); z-index:1; width:max-content; max-width:100%; overflow-wrap:anywhere; background:var(--ink); color:var(--surface); padding:4px 10px; font-size:var(--small); border-radius:var(--r-sm); pointer-events:none }
 .chart-point:is(:hover,:focus-visible) .chart-readout { display:block }
 .timeline:has(.chart-point:is(:hover,:focus-visible)) .peak-value { visibility:hidden }
 .timeline:has(.chart-point:hover) .chart-point:not(:hover) .chart-readout { display:none }
