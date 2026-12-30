@@ -6,11 +6,11 @@ export const channels=Object.freeze({
   baidu:['百度热搜','Baidu','最近一次核验返回 503','Last manual check returned 503'],
   bilibili:['哔哩哔哩热门视频','Bilibili Popular','匿名访问受限','Anonymous access restricted'],
   v2ex:['V2EX 热门主题','V2EX Hot','未连接资讯数据源','No active source connection'],
-  ithome:['IT之家日榜','IT Home Daily','官方日榜可访问；适配待核验','Official daily board found; adapter pending'],
-  'github-trending':['GitHub 日榜','GitHub Trending','官方日榜可访问；适配待核验','Official daily board found; adapter pending'],
+  ithome:['IT之家日榜','IT Home Daily','官方日榜已核验；本机尚未连接','Daily board verified; not connected'],
+  'github-trending':['GitHub 日榜','GitHub Trending','官方日榜已核验；本机尚未连接','Daily board verified; not connected'],
 })
 export async function newsSession(host={}) {
-  let enabled=false,visible=false,epoch=0,op=Promise.resolve()
+  let enabled=false,visible=false,epoch=0,op=Promise.resolve(),life=new AbortController()
   const readable=(host.readable??[]).filter(key=>SOURCES.includes(key))
   const readSource=(key,signal)=>{if(!readable.includes(key)||!host.readBoard)throw Error('restricted')
     return host.readBoard(key,signal)}
@@ -19,19 +19,28 @@ export async function newsSession(host={}) {
   function snapshot(){const data=model.snapshot();return {data,readable:[...readable],
     errors:Object.fromEntries(SOURCES.map(key=>[key,model.error(key)]))}}
   const serial=fn=>{const work=op.then(fn);op=work.catch(()=>{});return work}
-  async function persist(){if(host.store)await host.store(model.snapshot())}
-  function active(on,shown){enabled=on;visible=shown;if(!on||!shown)++epoch;model.setActive(on,shown)}
+  const invalidate=()=>{++epoch;life.abort();life=new AbortController()}
+  const current=ticket=>enabled&&visible&&ticket===epoch
+  async function persist(ticket){
+    if(!current(ticket))throw Error('inactive')
+    // A future atomic host must check the signal immediately before committing.
+    // A frontend signal alone is not permission or proof of native cancellation.
+    if(host.store)await host.store(model.snapshot(),{signal:life.signal})
+    if(!current(ticket))throw Error('inactive')
+  }
+  function active(on,shown){if((enabled&&visible)&&(!on||!shown))invalidate();enabled=on;visible=shown;model.setActive(on,shown)}
   async function refresh(key,force=false){
     const ticket=epoch;if(!enabled||!visible||!readable.includes(key))return snapshot()
     const result=await model.refresh(key,force)
-    if(result==='ok'&&ticket===epoch)await serial(persist)
+    if(result==='ok'&&current(ticket))await serial(async()=>{if(current(ticket))await persist(ticket)})
     return snapshot()
   }
   function item(source,id){const s=model.snapshot()
     return s.boards[source]?.items.find(i=>i.id===id)||s.saved.find(i=>i.source===source&&i.id===id)}
-  async function change(fn){return serial(async()=>{
+  async function change(fn){const ticket=epoch;return serial(async()=>{
+    if(!current(ticket))throw Error('inactive')
     const before=model.snapshot()
-    try{fn();await persist()}catch(e){++epoch;model.setActive(false,false);model=createBoards({readSource,previous:before});model.setActive(enabled,visible);throw e}
+    try{fn();await persist(ticket)}catch(e){if(ticket===epoch)invalidate();model.setActive(false,false);model=createBoards({readSource,previous:before});model.setActive(enabled,visible);throw e}
     return snapshot()
   })}
   return {snapshot,active,async request(cmd){
@@ -47,7 +56,7 @@ export async function newsSession(host={}) {
     case 'order':return change(()=>model.reorder(cmd.keys))
     case 'save':return change(()=>{if(!model.save(cmd.key,cmd.id))throw Error('unknown-item')})
     case 'remove':return change(()=>model.remove(cmd.key,cmd.id))
-    case 'clear':return change(()=>{if(cmd.confirmed!==true)throw Error('not-confirmed');++epoch;model.clear()})
+    case 'clear':if(cmd.confirmed!==true)throw Error('not-confirmed');invalidate();return change(()=>model.clear())
     case 'original':{
       if(!item(cmd.key,cmd.id)||typeof host.openItem!=='function')throw Error('original-unavailable')
       const ticket=epoch

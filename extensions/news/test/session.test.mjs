@@ -27,3 +27,21 @@ test('candidate is deterministic, contains no fixture content and requests no ho
   assert.deepEqual(p.manifest.permissions,{});assert.equal(p.manifest.contributes.views.board.surface,'panel')
   assert.ok(!first.includes('Synthetic short read'));assert.ok(!first.includes('__TAURI_INTERNALS__'))
 })
+
+test('disable interrupts a storage transaction and prevents a queued preference write',async()=>{
+  let disk,entered,commit,writes=0
+  const started=new Promise(r=>entered=r)
+  const host={store:async(data,{signal})=>{writes++;await new Promise(r=>{commit=r;entered()});if(signal.aborted)throw Error('revoked');disk=data}}
+  const s=await newsSession(host);s.active(true,true)
+  const one=s.request({type:'hidden',key:'v2ex',hidden:true}),two=s.request({type:'hidden',key:'baidu',hidden:true})
+  const verdict=Promise.allSettled([one,two]);await started;s.active(false,false);commit()
+  assert.deepEqual((await verdict).map(x=>x.status),['rejected','rejected']);assert.equal(writes,1)
+  assert.equal(disk,undefined);assert.deepEqual(s.snapshot().data.hidden,[])
+})
+test('clear invalidates older queued preferences without erasing a future action',async()=>{
+  let saved
+  const s=await newsSession({store:(data,{signal})=>{if(signal.aborted)throw Error('inactive');saved=structuredClone(data)}});s.active(true,true)
+  const prior=s.request({type:'hidden',key:'v2ex',hidden:true}),clear=s.request({type:'clear',confirmed:true})
+  const settled=await Promise.allSettled([prior,clear]);assert.deepEqual(settled.map(x=>x.status),['rejected','fulfilled'])
+  assert.deepEqual(saved.hidden,[]);await s.request({type:'hidden',key:'baidu',hidden:true});assert.deepEqual(saved.hidden,['baidu'])
+})
