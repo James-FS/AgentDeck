@@ -1,7 +1,8 @@
 use super::*;
 use crate::{library, resources};
-use notify::{RecursiveMode, Watcher};
+use notify::{EventKind, RecursiveMode, Watcher, event::ModifyKind};
 use std::{
+    collections::BTreeSet,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
@@ -10,7 +11,8 @@ use std::{
 enum Signal {
     Configure,
     Stop,
-    Paths(Vec<PathBuf>),
+    Paths(Vec<PathBuf>, bool),
+    Rescan,
     Error(DesktopError),
 }
 pub(super) struct Worker {
@@ -56,8 +58,15 @@ fn failure(e: notify::Error) -> DesktopError {
 fn watch(tx: Sender<Signal>) -> notify::Result<notify::RecommendedWatcher> {
     notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let message = match event {
+            Ok(e) if e.need_rescan() => Signal::Rescan,
             Ok(e) if e.kind.is_create() || e.kind.is_modify() || e.kind.is_remove() => {
-                Signal::Paths(e.paths)
+                // Windows gives Modify(Any) for changed files. Ownership and
+                // link count are verified again by the incremental collector.
+                let content = matches!(
+                    e.kind,
+                    EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)
+                );
+                Signal::Paths(e.paths, content)
             }
             Ok(_) => return,
             Err(e) => Signal::Error(failure(e)),
@@ -72,6 +81,8 @@ fn watch(tx: Sender<Signal>) -> notify::Result<notify::RecommendedWatcher> {
 struct Sources {
     roots: Vec<PathBuf>,
     logs: Vec<PathBuf>,
+    client_roots: Vec<PathBuf>,
+    projects: Vec<PathBuf>,
     library: PathBuf,
 }
 fn sources(app: &AppHandle) -> Result<Sources, DesktopError> {
@@ -79,14 +90,17 @@ fn sources(app: &AppHandle) -> Result<Sources, DesktopError> {
     let mut s = Sources::default();
     for a in resources::agents(&db).map_err(|_| DesktopError::Database)? {
         if let Some(shared) = crate::agents::shared_skills(&a).map_err(|_| DesktopError::Scan)? {
+            s.client_roots.push(shared.clone());
             s.roots.push(shared);
         }
         let path = PathBuf::from(a.root);
         s.logs
             .push(path.join(crate::agents::usage::directory(a.client)));
+        s.client_roots.push(path.clone());
         s.roots.push(path);
     }
     for p in resources::inventory::projects(&db).map_err(|_| DesktopError::Database)? {
+        s.projects.push(p.root().into());
         s.roots.push(p.root().into())
     }
     s.library = library::root(&db).map_err(|_| DesktopError::Library)?;
@@ -106,18 +120,54 @@ struct Batch {
     resources: bool,
     usage: bool,
     library: bool,
+    project_changed: bool,
+    full_usage: bool,
+    dirty: BTreeSet<PathBuf>,
 }
+// For registered projects only, resource discovery reads the documented
+// client configuration/skill roots (not source code or compiled output).
+fn below(path: &PathBuf, root: &PathBuf) -> bool {
+    path.ancestors()
+        .any(|parent| resources::same_entry(parent, root).unwrap_or(true))
+}
+fn project_resource(path: &PathBuf, project: &PathBuf) -> bool {
+    resources::same_entry(path, project).unwrap_or(true)
+        || [".agents", ".codex", ".claude", ".dsh", ".mcp.json"]
+            .iter()
+            .any(|relative| below(path, &project.join(relative)))
+}
+
 impl Batch {
-    fn add(&mut self, s: &Sources, paths: Vec<PathBuf>) {
+    fn add(&mut self, s: &Sources, paths: Vec<PathBuf>, content: bool) {
         for p in paths {
-            if s.logs.iter().any(|root| p.starts_with(root)) {
-                self.usage = true
-            } else if p.starts_with(&s.library) {
-                self.library = true
+            if s.logs.iter().any(|root| below(&p, root)) {
+                self.usage = true;
+                if !content || self.dirty.len() >= 1024 {
+                    self.full_usage = true;
+                    self.dirty.clear();
+                } else if !self.full_usage {
+                    self.dirty.insert(p);
+                }
+            } else if !s.library.as_os_str().is_empty() && below(&p, &s.library) {
+                self.library = true;
+            } else if s.client_roots.iter().any(|root| below(&p, root)) {
+                self.resources = true;
+            } else if s.projects.iter().any(|root| below(&p, root)) {
+                if s.projects.iter().any(|root| project_resource(&p, root)) {
+                    self.resources = true;
+                } else {
+                    self.project_changed = true;
+                }
             } else {
-                self.resources = true
+                self.resources = true;
             }
         }
+    }
+    fn reconcile(&mut self) {
+        self.resources = true;
+        self.usage = true;
+        self.full_usage = true;
+        self.dirty.clear();
     }
     fn source(&self) -> &'static str {
         if self.library {
@@ -127,9 +177,10 @@ impl Batch {
         }
     }
     fn pending(&self) -> bool {
-        self.resources || self.usage || self.library
+        self.resources || self.usage || self.library || self.project_changed
     }
 }
+
 fn next(rx: &Receiver<Signal>, pending: bool) -> Option<Signal> {
     if !pending {
         return Some(rx.recv().expect("watcher control"));
@@ -150,7 +201,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
     loop {
         // Bound the debounce under continuous writes, even when notifications
         // arrive faster than the quiet period.
-        let ready = batch.usage
+        let ready = batch.pending()
             && pending_since.is_some_and(|t: Instant| t.elapsed() >= Duration::from_secs(1));
         match if ready {
             None
@@ -172,7 +223,8 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                         }
                     }
                 };
-                if desired != current || watcher.is_none() {
+                let reconfigured = desired != current;
+                if reconfigured || watcher.is_none() {
                     watcher = None;
                     let mut active = vec![];
                     if !desired.roots.is_empty() {
@@ -199,18 +251,27 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                 if paused {
                     pending_since = None;
                     batch = Batch::default()
-                } else if inactive {
-                    batch.resources = true;
-                    batch.usage = true
+                } else if inactive || reconfigured {
+                    batch.reconcile();
                 }
                 inactive = paused;
                 changed(&app);
             }
             Some(Signal::Error(e)) => {
                 d.activity.lock().unwrap().error = Some(e);
+                if !d.activity.lock().unwrap().paused {
+                    batch.reconcile();
+                    batch.library = true;
+                }
                 changed(&app)
             }
-            Some(Signal::Paths(paths)) => {
+            Some(Signal::Rescan) => {
+                if !d.activity.lock().unwrap().paused {
+                    batch.reconcile();
+                    batch.library = true;
+                }
+            }
+            Some(Signal::Paths(paths, content)) => {
                 if !d.activity.lock().unwrap().paused {
                     let paths = paths
                         .into_iter()
@@ -224,7 +285,7 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                                 })
                         })
                         .collect();
-                    batch.add(&current, paths)
+                    batch.add(&current, paths, content)
                 }
             }
             None => {
@@ -233,12 +294,27 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                 if d.activity.lock().unwrap().paused {
                     continue;
                 }
-                if let Err(e) = refresh(&app, b.resources, b.usage, b.source().into(), true) {
+                if b.project_changed && !b.resources && !b.library {
+                    if let Err(error) = (ResourcesChanged {
+                        source: "project".into(),
+                    })
+                    .emit(&app)
+                    {
+                        eprintln!("project event: {error}");
+                    }
+                    if !b.usage {
+                        continue;
+                    }
+                }
+                let dirty = (!b.full_usage).then_some(&b.dirty);
+                if let Err(e) =
+                    refresh_scoped(&app, b.resources, b.usage, b.source().into(), true, dirty)
+                {
                     eprintln!("automatic refresh: {e:?}");
                 }
             }
         }
-        if batch.usage {
+        if batch.pending() {
             pending_since.get_or_insert_with(Instant::now);
         }
     }
@@ -259,16 +335,16 @@ pub(super) fn directory_event() {
         logs: vec![dir.path().join("sessions")],
         ..Default::default()
     };
-    let Signal::Paths(paths) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
+    let Signal::Paths(paths, content) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
         panic!("expected file notification")
     };
-    batch.add(&sources, paths);
-    while let Some(Signal::Paths(paths)) = next(&rx, true) {
-        batch.add(&sources, paths)
+    batch.add(&sources, paths, content);
+    while let Some(Signal::Paths(paths, content)) = next(&rx, true) {
+        batch.add(&sources, paths, content)
     }
     assert!(batch.resources && !batch.usage);
     batch = Batch::default();
-    batch.add(&sources, vec![dir.path().join("sessions/log.jsonl")]);
+    batch.add(&sources, vec![dir.path().join("sessions/log.jsonl")], true);
     assert!(batch.usage && !batch.resources);
     let thread = thread::spawn(move || {
         assert!(matches!(
@@ -294,7 +370,7 @@ fn library_review_also_runs_in_a_mixed_batch() {
         ..Default::default()
     };
     let mut batch = Batch::default();
-    batch.add(&sources, vec![sources.library.join("item/SKILL.md")]);
+    batch.add(&sources, vec![sources.library.join("item/SKILL.md")], false);
     assert!(batch.pending() && !batch.resources && !batch.usage);
     let db = crate::storage::open(&dir.path().join("skills.db")).unwrap();
     db.execute_batch("PRAGMA query_only=ON").unwrap();
@@ -306,6 +382,7 @@ fn library_review_also_runs_in_a_mixed_batch() {
     batch.add(
         &sources,
         vec![dir.path().join("client/skills/one/SKILL.md")],
+        true,
     );
     assert!(batch.resources && batch.library);
     assert_eq!(batch.source(), "library");
@@ -316,4 +393,35 @@ fn library_review_also_runs_in_a_mixed_batch() {
         review_library(&db, &activity, batch.source()),
         Err(DesktopError::Library)
     ));
+}
+
+#[test]
+fn ordinary_project_writes_do_not_rescan_client_resources_and_usage_tracks_dirty_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let logs = dir.path().join("client/sessions");
+    let sources = Sources {
+        projects: vec![project.clone()],
+        logs: vec![logs.clone()],
+        client_roots: vec![dir.path().join("client")],
+        ..Default::default()
+    };
+    let mut batch = Batch::default();
+    batch.add(&sources, vec![project.join("target/debug/output")], false);
+    assert!(batch.project_changed && !batch.resources && !batch.usage);
+    batch.add(
+        &sources,
+        vec![project.join(".agents/skills/example/SKILL.md")],
+        true,
+    );
+    assert!(batch.resources);
+    let mut batch = Batch::default();
+    let file = logs.join("rollout.jsonl");
+    batch.add(&sources, vec![file.clone(), file.clone()], true);
+    assert!(batch.usage && !batch.full_usage);
+    assert_eq!(batch.dirty, BTreeSet::from([file.clone()]));
+    batch.add(&sources, vec![file], false);
+    assert!(batch.full_usage && batch.dirty.is_empty());
+    batch.reconcile();
+    assert!(batch.resources && batch.usage && batch.full_usage);
 }

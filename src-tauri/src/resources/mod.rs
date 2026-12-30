@@ -388,12 +388,20 @@ pub fn initialize(
     home: PathBuf,
     environment: Option<PathBuf>,
 ) -> Result<Vec<Agent>, Failure> {
+    let initialized = |db: &Connection| -> Result<bool, Failure> {
+        Ok(
+            db.query_row("SELECT EXISTS(SELECT 1 FROM skill_snapshot)", [], |row| {
+                row.get(0)
+            })?,
+        )
+    };
+    // Most listAgents calls only need the last committed snapshot. If this is
+    // the first open, recheck under the writer lock before discovering roots.
+    if initialized(db)? {
+        return agents(db).map_err(|e| e.at("skills.db"));
+    }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let initialized: bool =
-        tx.query_row("SELECT EXISTS(SELECT 1 FROM skill_snapshot)", [], |row| {
-            row.get(0)
-        })?;
-    let result = if initialized {
+    let result = if initialized(&tx)? {
         agents(&tx).map_err(|e| e.at("skills.db"))?
     } else {
         let result = discover(&tx, home, environment, None)?;

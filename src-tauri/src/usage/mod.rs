@@ -180,6 +180,7 @@ pub mod ingest {
     pub struct ScanResult {
         pub inserted: usize,
         pub quota_changed: bool,
+        pub existing_records_changed: bool,
     }
     /// Only LF-terminated records are passed to the decoder. A decoder error aborts the batch.
     #[cfg(test)]
@@ -295,6 +296,7 @@ pub mod ingest {
             return Ok(ScanResult {
                 inserted: 0,
                 quota_changed: false,
+                existing_records_changed: false,
             });
         }
         let ReadBatch {
@@ -369,6 +371,7 @@ params![c.file_id,key,c.byte_offset,c.last_size,c.last_mtime,c.generation,c.chec
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut count = 0;
+        let mut existing_records_changed = false;
         let mut legacy_matches = std::collections::HashSet::new();
         for mut r in records {
             // Never open a path supplied by a log. Only match registered roots.
@@ -490,12 +493,12 @@ params![c.file_id,key,c.byte_offset,c.last_size,c.last_mtime,c.generation,c.chec
 params![key,r.record_key,r.session_id,r.occurred_at_ms,r.model,project,r.account_id,format!("{:?}",r.semantics),t.input_uncached,t.output_total,t.cache_read,t.cache_write,t.reasoning,r.request_duration_ms,r.ttft_ms,ms,quality])?;
             count += inserted;
             if inserted == 0 && c.restart && (project.is_some() || r.model.is_some()) {
-                tx.execute("UPDATE usage_records SET project_id=coalesce(project_id,?1), model=coalesce(model,?2)
+                existing_records_changed |= tx.execute("UPDATE usage_records SET project_id=coalesce(project_id,?1), model=coalesce(model,?2)
                     WHERE source_key=?3 AND record_key=?4 AND occurred_at_ms=?5 AND (project_id IS NULL OR model IS NULL)",
-                    params![project,r.model,key,r.record_key,r.occurred_at_ms])?;
+                    params![project,r.model,key,r.record_key,r.occurred_at_ms])? > 0;
             }
         }
-        super::turns::store(&tx, key, turns)?;
+        existing_records_changed |= super::turns::store(&tx, key, turns)?;
         let quota_changed = if let Some(snapshot) = quota {
             crate::quota::store_local(&tx, s.instance_id, snapshot)
                 .map_err(|_| UsageError::Database)?
@@ -506,6 +509,7 @@ params![key,r.record_key,r.session_id,r.occurred_at_ms,r.model,project,r.account
         Ok(ScanResult {
             inserted: count,
             quota_changed,
+            existing_records_changed,
         })
     }
 }

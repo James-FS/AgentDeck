@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { useDesktop } from '../../app/desktop'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Usage from '../../features/usage/Usage.vue'
@@ -40,14 +41,15 @@ async function open(page: 'analytics' | 'sessions', desktop = true, hash = '') {
     ],
   })
   await router.push({ name: page, hash })
-  const view = mount(Usage, { props: { page }, global: { plugins: [createPinia(), router] } })
+  const pinia = createPinia()
+  const view = mount(Usage, { props: { page }, global: { plugins: [pinia, router] } })
   await flushPromises()
   const buttons = (label: string) => view.findAll('button').filter(button => button.text() === label)
   const click = async (label: string, index = 0) => {
     await buttons(label)[index].trigger('click')
     await flushPromises()
   }
-  return { view, buttons, click, router }
+  return { view, buttons, click, router, store:useDesktop(pinia) }
 }
 
 async function openQuota() {
@@ -540,5 +542,46 @@ it('keeps complete turns distinct from request timing and preserves session link
   expect(view.get('.metrics tbody a').attributes('href')).toContain('sessions')
   await click('Task turns')
   expect(view.get('.metrics').classes()).toContain('turns')
+  view.unmount()
+})
+
+it('coalesces usage-only background refresh, skips disjoint ranges and keeps the current table', async () => {
+  localStorage.setItem('usage.analytics.start', '2026-12-20T00:00')
+  localStorage.setItem('usage.analytics.end', '2026-12-21T00:00')
+  let release: ((rows:UsageGroup_Serialize[]) => void) | undefined
+  let calls = 0
+  mockIPC(command => {
+    if (command === 'list_agents') return agents
+    if (command === 'list_projects') return projects
+    if (command === 'get_usage_summary') {
+      calls++
+      if (calls === 1) return [metrics]
+      if (calls === 2) return new Promise<UsageGroup_Serialize[]>(resolve => { release = resolve })
+      return [{ ...metrics, output_total: 23 }]
+    }
+    throw Error(command)
+  })
+  const { view, store } = await open('analytics')
+  const event = { source:'fixture-agent', records_changed:true, quota_changed:false,
+    range_start:timestamp, range_end:timestamp + 1 }
+  expect(calls).toBe(1)
+  store.usage++
+  await flushPromises()
+  expect(calls).toBe(1)
+  store.usageChange = { ...event, range_start:Date.UTC(2026,11,21), range_end:Date.UTC(2026,11,22) }
+  await flushPromises()
+  expect(calls).toBe(1)
+  store.usageChange = event
+  await flushPromises()
+  expect(calls).toBe(2)
+  expect(view.find('[data-metric="output_total"]').text()).toBe('17')
+  store.usageChange = { ...event }
+  store.usageChange = { ...event }
+  await flushPromises()
+  expect(calls).toBe(2)
+  release!([{ ...metrics, output_total:19 }])
+  await flushPromises()
+  expect(calls).toBe(3)
+  expect(view.find('[data-metric="output_total"]').text()).toBe('23')
   view.unmount()
 })

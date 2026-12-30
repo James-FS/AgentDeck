@@ -685,7 +685,7 @@ fn registration_preserves_client_identity_on_ambiguous_roots() {
     let version: i32 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let canonical = root.canonicalize().unwrap();
     let root_text = canonical.to_str().unwrap();
     let mut ids = HashSet::new();

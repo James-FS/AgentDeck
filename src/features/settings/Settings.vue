@@ -79,7 +79,7 @@ if (native) {
       if (current === agentRequest) agentListError.value = t.value.errors.Event
     }
   }, { immediate: true })
-  watch([() => desktop.resources, () => desktop.quota, () => desktop.usage], async () => {
+  watch([() => desktop.resources, () => desktop.quota], async () => {
     const current = ++quotaSummaryRequest
     try {
       const result = await commands.getOverviewQuotas()

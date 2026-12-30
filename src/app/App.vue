@@ -111,7 +111,10 @@ onMounted(async () => {
   if (!popover) window.addEventListener('keydown', shortcut)
   if (!current) return
   const listeners = [
-    subscribe(events.resourcesChanged.listen(() => { desktop.resources++; desktop.summary++ })),
+    subscribe(events.resourcesChanged.listen(({ payload }) => {
+      desktop.resources++
+      if (payload.source !== 'project') desktop.summary++
+    })),
     subscribe(events.usageUpdated.listen(({ payload }) => {
       desktop.usage++
       if (payload.records_changed) desktop.usageChange = payload

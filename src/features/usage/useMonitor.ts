@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { commands, type LiveMonitor_Serialize, type LiveSession_Serialize } from '../../generated/bindings'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { useDesktop } from '../../app/desktop'
 import { usePreferences } from '../../app/preferences'
 
@@ -70,22 +71,21 @@ export function useMonitor() {
   })
   const status = computed(() => fault.value ? ui.t.usageUi.unavailable : paused.value ? ui.t.layout.paused
     : !desktop.state || !data.value ? ui.t.desktop.loading : t.value.live)
-  let request = 0
   let timer:number
-  async function read() {
-    const id = ++request
+  const queue = useRefreshQueue(async (_:void, isCurrent) => {
     try {
       const result = await commands.getLiveMonitor()
-      if (id !== request) return
+      if (!isCurrent()) return
       failure.value = result.status === 'error' ? ui.t.usageUi.errors[result.error] : ''
       data.value = result.status === 'ok' ? result.data : undefined
       now.value = Date.now()
     } catch {
-      if (id !== request) return
+      if (!isCurrent()) return
       failure.value = ui.t.ReadFailed
       data.value = undefined
     }
-  }
+  })
+  function read() { return queue.refresh() }
   function tick() {
     const next = Date.now()
     if (new Date(now.value).toDateString() !== new Date(next).toDateString()) void read()
@@ -94,7 +94,7 @@ export function useMonitor() {
   if (isTauri()) {
     watch(() => desktop.usage, read, { immediate:true })
     onMounted(() => { timer = window.setInterval(tick, 1000) })
-    onUnmounted(() => { request++; window.clearInterval(timer) })
+    onUnmounted(() => { window.clearInterval(timer) })
   }
   return { t, span, metric, now, data, windowData, turn, time, format, fault, status, paused, read }
 }

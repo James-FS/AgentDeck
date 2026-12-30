@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { commands, type SessionPerformance_Serialize, type UsageQuery_Deserialize } from '../../generated/bindings'
+import { commands, type SessionPerformance_Serialize, type UsageQuery_Deserialize, type UsageUpdated_Serialize } from '../../generated/bindings'
 import { usePreferences } from '../../app/preferences'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { localTime } from '../../shared/display'
 
-const { sessionId, query, refresh } = defineProps<{ sessionId: string; query: UsageQuery_Deserialize; refresh: number }>()
+const { sessionId, query, refresh } = defineProps<{ sessionId: string; query: UsageQuery_Deserialize; refresh: UsageUpdated_Serialize | undefined }>()
 const ui = usePreferences()
 const t = computed(() => ui.t.performance)
 const full = ref(false)
@@ -22,24 +23,30 @@ const percentage = computed(() => new Intl.NumberFormat(ui.locale, { style: 'per
 const show = (value: number | null) => value === null ? '—' : number.value.format(value)
 const seconds = (value: number | null) => value === null ? '—' : number.value.format(value / 1000)
 
-async function load(page: number) {
+const queue = useRefreshQueue(async ({page, background}: {page:number; background:boolean}, isCurrent) => {
   const request = ++revision
   offset.value = page
-  loading.value = true
-  result.value = undefined
+  if (!background) {
+    loading.value = true
+    result.value = undefined
+  }
   error.value = ''
   try {
     const response = await commands.listSessionPerformance(sessionId, full.value ? null : query, page)
-    if (request !== revision) return
+    if (!isCurrent() || request !== revision) return
     if (response.status === 'error') error.value = ui.t.usageUi.errors[response.error]
     else result.value = response.data
   } catch {
-    if (request === revision) error.value = ui.t.ReadFailed
+    if (isCurrent() && request === revision) error.value = ui.t.ReadFailed
   } finally {
-    if (request === revision) loading.value = false
+    if (isCurrent() && request === revision) loading.value = false
   }
+})
+function load(page: number) {
+  return queue.start({page, background:false})
 }
-watch([() => sessionId, () => query, () => refresh, full], () => void load(0), { immediate: true })
+watch([() => sessionId, () => query, full], () => void load(0), { immediate: true })
+watch(() => refresh, () => queue.refresh({page:offset.value, background:true}))
 </script>
 
 <template>

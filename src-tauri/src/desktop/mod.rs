@@ -242,13 +242,43 @@ pub fn collect(
     app: &AppHandle,
     full: bool,
 ) -> Result<usage::collect::RefreshUsage, usage::UsageError> {
+    collect_scoped(app, full, None)
+}
+
+fn collect_scoped(
+    app: &AppHandle,
+    full: bool,
+    dirty: Option<&std::collections::BTreeSet<PathBuf>>,
+) -> Result<usage::collect::RefreshUsage, usage::UsageError> {
     let mut db = commands::open_index(app).map_err(|_| usage::UsageError::Database)?;
     let before: i64 = db.query_row(
         "SELECT coalesce(max(rowid),0) FROM usage_records",
         [],
         |r| r.get(0),
     )?;
-    let mut report = usage::collect::refresh(&mut db, full)?;
+    let result = match dirty {
+        Some(paths) => usage::collect::refresh_paths(&mut db, full, Some(paths)),
+        None => usage::collect::refresh(&mut db, full),
+    };
+    let mut report = match result {
+        Ok(report) => report,
+        Err(error) => {
+            // A prior file may already have committed before this failure.
+            if let Err(e) = (UsageUpdated {
+                source: "all".into(),
+                records_changed: true,
+                quota_changed: true,
+                range_start: None,
+                range_end: None,
+            })
+            .emit(app)
+            {
+                eprintln!("usage event: {e}")
+            }
+            return Err(error);
+        }
+    };
+    let activity_changed = !report.activity.is_empty();
     {
         let desktop = app.state::<Desktop>();
         let mut a = desktop.activity.lock().unwrap();
@@ -261,27 +291,26 @@ pub fn collect(
         }
         a.live.retain(|_, event| event.at > at - usage::live::HOUR);
     }
-    let mut stmt=db.prepare("SELECT source_key,min(occurred_at_ms),max(occurred_at_ms)+1 FROM usage_records WHERE rowid>? GROUP BY source_key")?;
-    for row in stmt.query_map([before], |r| {
-        Ok(UsageUpdated {
-            source: r.get(0)?,
-            records_changed: true,
-            quota_changed: false,
-            range_start: r.get(1)?,
-            range_end: r.get(2)?,
-        })
-    })? {
-        if let Err(e) = row?.emit(app) {
-            eprintln!("usage event: {e}")
-        }
-    }
-    if (report.inserted == 0 || report.quota_updates > 0)
+    // One notification per batch. A turn completion/backfill or replacement
+    // can change older rows without inserting anything, so its range is unknown.
+    let (source, start, end): (Option<String>, Option<i64>, Option<i64>) = db.query_row(
+        "SELECT CASE WHEN count(DISTINCT source_key)=1 THEN min(source_key) END,
+                min(occurred_at_ms),max(occurred_at_ms)+1 FROM usage_records WHERE rowid>?",
+        [before],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let broad = full || report.existing_records_changed || (report.inserted > 0 && start.is_none());
+    if (broad || start.is_some() || report.quota_updates > 0 || activity_changed)
         && let Err(e) = (UsageUpdated {
-            source: "all".into(),
-            records_changed: full && report.inserted == 0,
+            source: if broad {
+                "all".into()
+            } else {
+                source.unwrap_or_else(|| "all".into())
+            },
+            records_changed: broad || start.is_some(),
             quota_changed: report.quota_updates > 0,
-            range_start: None,
-            range_end: None,
+            range_start: if broad { None } else { start },
+            range_end: if broad { None } else { end },
         })
         .emit(app)
     {
@@ -313,6 +342,16 @@ pub fn refresh(
     usage: bool,
     source: String,
     automatic: bool,
+) -> Result<(), DesktopError> {
+    refresh_scoped(app, resources, usage, source, automatic, None)
+}
+fn refresh_scoped(
+    app: &AppHandle,
+    resources: bool,
+    usage: bool,
+    source: String,
+    automatic: bool,
+    dirty: Option<&std::collections::BTreeSet<PathBuf>>,
 ) -> Result<(), DesktopError> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let d = app.state::<Desktop>();
@@ -361,7 +400,8 @@ pub fn refresh(
         }
         if usage && !paused() {
             progress("usage", if resources { 50 } else { 0 }, false, None);
-            collect(app, false).map_err(|_| DesktopError::Usage)?;
+            collect_scoped(app, false, if resources { None } else { dirty })
+                .map_err(|_| DesktopError::Usage)?;
         }
         Ok(())
     })();

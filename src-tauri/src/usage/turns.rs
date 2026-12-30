@@ -17,9 +17,9 @@ pub enum Event {
     },
 }
 
-pub(super) fn store(db: &Connection, source: &str, events: Vec<Event>) -> UsageResult<()> {
+pub(super) fn store(db: &Connection, source: &str, events: Vec<Event>) -> UsageResult<bool> {
     if events.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let mut link = db.prepare(
         "UPDATE usage_records SET turn_id=?1, turn_output=?2
@@ -35,6 +35,7 @@ pub(super) fn store(db: &Connection, source: &str, events: Vec<Event>) -> UsageR
     // A cleared or unrecognized response must not shorten the denominator
     // on a rebuild, even if the missing response was the last in the turn.
     let mut incomplete = std::collections::HashSet::new();
+    let mut changed = false;
     for event in events {
         match event {
             Event::Response {
@@ -45,6 +46,8 @@ pub(super) fn store(db: &Connection, source: &str, events: Vec<Event>) -> UsageR
             } => {
                 if link.execute(params![turn, cumulative, source, record, timestamp])? == 0 {
                     incomplete.insert(turn);
+                } else {
+                    changed = true;
                 }
             }
             Event::Complete {
@@ -54,10 +57,11 @@ pub(super) fn store(db: &Connection, source: &str, events: Vec<Event>) -> UsageR
                 first,
             } => {
                 if !incomplete.contains(&turn) {
-                    complete.execute(params![source, session, turn, duration, first])?;
+                    changed |=
+                        complete.execute(params![source, session, turn, duration, first])? > 0;
                 }
             }
         }
     }
-    Ok(())
+    Ok(changed)
 }

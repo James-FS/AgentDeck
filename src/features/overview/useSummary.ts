@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { commands, type DesktopError, type OverviewSummary_Serialize, type QuotaSummary_Serialize, type UsageGroup_Serialize } from '../../generated/bindings'
 import { useDesktop } from '../../app/desktop'
+import { localDayKey } from '../usage/insights'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 
 export const tokenParts = ['input_uncached', 'cache_read', 'cache_write', 'output_total'] as const
@@ -20,7 +21,39 @@ export function useSummary(tray = false) {
   const quotaError = ref<DesktopError>()
   const loading = ref(false)
   let quotaRequest = 0
+  let needsFull = true
   const summaryQueue = useRefreshQueue(async (manual: boolean, isCurrent) => {
+    // Resource/health changes and manual refresh have priority over usage-only
+    // refreshes. Do not repeat disk health checks for each token update.
+    const full = manual || needsFull || !summary.value
+    needsFull = false
+    if (!full) {
+      try {
+        const now = new Date()
+        const day = localDayKey(now)
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+        const result = await commands.getUsageSummary({
+          start_ms: start.getTime(), end_ms: end.getTime(), dimension:'LocalDay', utc_offset_minutes:0,
+        })
+        if (!isCurrent()) return
+        if (result.status === 'ok' && summary.value) {
+          summary.value = {
+            ...summary.value, local_day:day, trend:result.data,
+            today:result.data.find(row => row.bucket === day) ?? null,
+          }
+          error.value = undefined
+        } else if (result.status === 'error') {
+          // Keep the previously visible resource and usage snapshot. The next
+          // successful update can replace it without hiding the workbench.
+          error.value = 'Database'
+        }
+      } catch (failure) {
+        console.error(failure)
+        if (isCurrent()) error.value = 'Event'
+      }
+      return
+    }
     const currentQuota = ++quotaRequest
     loading.value = manual || !summary.value
     error.value = undefined
@@ -63,8 +96,12 @@ export function useSummary(tray = false) {
     return summaryQueue.start(true)
   }
   if (isTauri()) {
-    watch([() => desktop.summary, () => desktop.usageChange,
-      () => desktop.state?.watcher_error, () => desktop.state?.refresh_error], () => summaryQueue.refresh(false), { immediate:true })
+    watch([() => desktop.summary,
+      () => desktop.state?.watcher_error, () => desktop.state?.refresh_error], () => {
+      needsFull = true
+      void summaryQueue.refresh(false)
+    }, { immediate:true })
+    watch(() => desktop.usageChange, () => summaryQueue.refresh(false))
     watch(() => desktop.quota, () => quotaQueue.refresh())
   }
   return { summary, quotas, error, quotaError, loading, read }

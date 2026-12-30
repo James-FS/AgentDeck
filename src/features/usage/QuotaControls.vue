@@ -93,7 +93,7 @@ watch(() => props.agents, agents => {
 }, { immediate: true })
 watch(() => selected.value?.id,
   () => quotaAction('read'), { immediate: true })
-watch([() => state.quota, () => state.usage], () => { if (!quotaBusy.value) void quotaAction('sync') })
+watch([() => state.quota], () => { if (!quotaBusy.value) void quotaAction('sync') })
 </script>
 
 <template>

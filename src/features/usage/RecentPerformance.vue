@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { commands, type RecentPerformance_Serialize } from '../../generated/bindings'
+import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { useDesktop } from '../../app/desktop'
 import { usePreferences } from '../../app/preferences'
 import { instanceLabel, localTime } from '../../shared/display'
@@ -10,21 +11,20 @@ const desktop = useDesktop()
 const recent = ref<RecentPerformance_Serialize>()
 const error = ref('')
 const t = computed(() => ui.t.performance)
-watch(() => desktop.usage, async (_, __, onCleanup) => {
-  let active = true
-  onCleanup(() => { active = false })
+const queue = useRefreshQueue(async (_:void, isCurrent) => {
   try {
     const result = await commands.getRecentPerformance()
-    if (!active) return
+    if (!isCurrent()) return
     if (result.status === 'error') error.value = ui.t.usageUi.errors[result.error]
     else {
       recent.value = result.data ?? undefined
       error.value = ''
     }
   } catch {
-    if (active) error.value = ui.t.ReadFailed
+    if (isCurrent()) error.value = ui.t.ReadFailed
   }
-}, { immediate: true })
+})
+watch(() => desktop.usageChange, () => queue.refresh(), { immediate: true })
 </script>
 
 <template>

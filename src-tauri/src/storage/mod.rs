@@ -1,6 +1,14 @@
+const SCHEMA_VERSION: i32 = 13;
+
 pub fn open(path: &std::path::Path) -> rusqlite::Result<rusqlite::Connection> {
     let mut db = rusqlite::Connection::open(path)?;
     db.pragma_update(None, "foreign_keys", true)?;
+    // Opening an already migrated database for a query does not need the
+    // writer reservation. Recheck under the write lock only for migrations.
+    let version: i32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version == SCHEMA_VERSION {
+        return Ok(db);
+    }
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
     match version {
@@ -17,7 +25,7 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<rusqlite::Connection> {
              );
              PRAGMA user_version=1;",
         )?,
-        1..=12 => (),
+        1..=SCHEMA_VERSION => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 2 {
@@ -121,6 +129,13 @@ pub fn open(path: &std::path::Path) -> rusqlite::Result<rusqlite::Connection> {
                 duration_ms INTEGER NOT NULL, first_ms INTEGER, records INTEGER NOT NULL,
                 PRIMARY KEY(source_key,session_id,turn_id));
              PRAGMA user_version=12;",
+        )?;
+    }
+    if version < 13 {
+        tx.execute_batch(
+            "CREATE INDEX usage_record_turn ON usage_records(source_key,session_id,turn_id)
+             WHERE turn_id IS NOT NULL;
+             PRAGMA user_version=13;",
         )?;
     }
     tx.commit()?;
@@ -262,7 +277,7 @@ mod tests {
             let db = super::open(&path)?;
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
-                12
+                super::SCHEMA_VERSION
             );
             assert_eq!(
                 db.query_row(
@@ -304,7 +319,7 @@ mod tests {
             );
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))?,
-                12
+                super::SCHEMA_VERSION as u32
             );
         }
         Ok(())
@@ -316,7 +331,7 @@ fn upgrade_v7_keeps_registrations() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v7.db");
     let db = open(&path).unwrap();
-    db.execute_batch("DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output; ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; INSERT INTO registered_projects VALUES('kept'); PRAGMA user_version=7;").unwrap();
+    db.execute_batch("DROP INDEX usage_record_turn; DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output; ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents; DROP TABLE mcp_distributions; DROP TABLE registered_folders; INSERT INTO registered_projects VALUES('kept'); PRAGMA user_version=7;").unwrap();
     drop(db);
     let db = open(&path).unwrap();
     assert!(db.table_exists(None, "registered_folders").unwrap());
@@ -334,7 +349,7 @@ fn project_documents_upgrade_from_v9_rolls_back_on_schema_conflict() {
     let path = dir.path().join("v9.db");
     let db = open(&path).unwrap();
     db.execute_batch(
-        "DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output; ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents;
+        "DROP INDEX usage_record_turn; DROP TABLE usage_turns; ALTER TABLE usage_records DROP COLUMN turn_output; ALTER TABLE usage_records DROP COLUMN turn_id; ALTER TABLE usage_cursors DROP COLUMN turns_indexed; DROP TABLE document_templates; DROP TABLE instruction_templates; DROP TABLE project_documents;
          PRAGMA user_version=9;
          INSERT INTO registered_projects VALUES('kept');
          CREATE TABLE project_documents(blocker TEXT);
@@ -361,7 +376,7 @@ fn project_documents_upgrade_from_v9_rolls_back_on_schema_conflict() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
             .unwrap(),
-        12
+        SCHEMA_VERSION
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM registered_projects", [], |row| row
@@ -370,4 +385,48 @@ fn project_documents_upgrade_from_v9_rolls_back_on_schema_conflict() {
         1
     );
     assert!(db.table_exists(None, "project_documents").unwrap());
+}
+
+#[test]
+fn v12_turn_index_upgrade_preserves_usage_and_reopens_during_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v12.db");
+    let db = open(&path).unwrap();
+    db.execute_batch("DROP INDEX usage_record_turn; PRAGMA user_version=12;
+        INSERT INTO usage_sources VALUES('source','instance');
+        INSERT INTO usage_records(source_key,record_key,session_id,occurred_at_ms,semantics,speed_quality,output_total,turn_id,turn_output)
+            VALUES('source','r','session',1,'CodexThread','Unavailable',9,'turn',9);
+        INSERT INTO usage_turns VALUES('source','session','turn',100,20,1)").unwrap();
+    drop(db);
+    let mut writer = open(&path).unwrap();
+    let version: i32 = writer
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let plan: String = writer.query_row(
+        "EXPLAIN QUERY PLAN SELECT count(*) FROM usage_records WHERE source_key='source' AND session_id='session' AND turn_id='turn'",
+        [], |r| r.get(3)).unwrap();
+    assert!(plan.contains("usage_record_turn"), "{plan}");
+    let tx = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    tx.execute("UPDATE usage_records SET output_total=10", [])
+        .unwrap();
+    // This would block/fail if the current-version open attempted BEGIN IMMEDIATE.
+    let reader = open(&path).unwrap();
+    assert_eq!(
+        reader
+            .query_row("SELECT output_total FROM usage_records", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        9
+    );
+    assert_eq!(
+        reader
+            .query_row("SELECT records FROM usage_turns", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    tx.rollback().unwrap();
 }
