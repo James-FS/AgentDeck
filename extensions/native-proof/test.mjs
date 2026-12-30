@@ -11,6 +11,14 @@ import {fixtureServer,root} from './serve.mjs'
 const require=createRequire(resolve(root,'src/package.json'))
 const {chromium,expect}=require('@playwright/test')
 const {createServer:vite}=require('vite')
+function workerClosing(worker) {
+  // Worker in locked Playwright 1.56 is an event emitter, not Page.waitForEvent.
+  return new Promise((resolve,reject)=>{
+    const expired=setTimeout(()=>{worker.off('close',finish);reject(Error('native Worker stayed alive'))},10000)
+    function finish(){clearTimeout(expired);resolve()}
+    worker.once('close',finish)
+  })
+}
 const browserOnly=process.argv[2]==='--browser'
 if(!browserOnly && process.platform!=='win32') throw Error('Native proof requires Windows WebView2')
 const work=join(root,'work');await mkdir(work,{recursive:true})
@@ -118,7 +126,7 @@ async function native(scale) {
       const dpr=await panel.evaluate(()=>devicePixelRatio);expect(dpr).toBeCloseTo(scale,2)
       await frame.evaluate(async()=>{const api=await window.agentdeck;void api.request({kind:'deferred-proof'}).then(()=>{document.documentElement.dataset.request='finished'})})
       await expect(panel.frameLocator('iframe').locator('html')).toHaveAttribute('data-request','pending')
-      stage.phase='revoke-'+i;const closed=worker.waitForEvent('close',{timeout:10000})
+      stage.phase='revoke-'+i;const closed=workerClosing(worker)
       await control('Revoke');await closed
       await expect.poll(()=>control('Exists')).toBe(false);await denied(()=>control('Open'))
       await expect.poll(async()=>(await targets()).some(t=>ids.includes(t.targetId))).toBe(false)
@@ -134,10 +142,12 @@ async function native(scale) {
 try{
   if(browserOnly){const b=await chromium.launch({executablePath:process.env.EXN_CHROMIUM || undefined});try{
     const p=await b.newPage();await p.goto(url.origin+'/exn-proof.html');await checkFixture(p,1)
+    await expect.poll(()=>p.workers().length).toBe(1)
+    const closing=workerClosing(p.workers()[0]);await p.close();await closing
     const invalid=await b.newPage();await invalid.goto(url.origin+'/exn-proof.html#'+'0'.repeat(64)+'.1')
     await expect(invalid.locator('body')).toHaveAttribute('data-authorization','denied')
     expect(await invalid.locator('iframe').getAttribute('srcdoc')).toBeNull()
-    results.samples.push({offlineFrame:true,workerRoundTrip:true,mismatchedBytesRejected:true})
+    results.samples.push({offlineFrame:true,workerRoundTrip:true,mismatchedBytesRejected:true,workerCloseObserved:true})
   }finally{await b.close()}}else for(const scale of [1,1.25,1.5])await native(scale)
   console.log(JSON.stringify(results))
 }finally{await writeFile(join(output,'result.json'),JSON.stringify(results,null,2));await server.close()}
