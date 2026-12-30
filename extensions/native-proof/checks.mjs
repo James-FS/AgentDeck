@@ -16,7 +16,7 @@ export async function observeGrants() {
   return [await check('exn_offline_canary'),await check('plugin:window|is_maximized'),await check('probe')]
 }
 export async function observer() {
-  const counts={control:0,wrapper:0,frame:0,worker:0,navigation:0}
+  const counts={control:0,wrapper:0,frame:0,worker:0,navigation:0,frameNavigation:0,shellImage:0,frameImage:0,controlImage:0}
   const s=createServer((req,res)=>{const key=req.url.slice(1)
     if(req.method!=='GET' || !Object.hasOwn(counts,key)){res.writeHead(404);res.end();return}
     counts[key]++;res.writeHead(204,{'access-control-allow-origin':'*','cache-control':'no-store'});res.end()})
@@ -27,4 +27,15 @@ export async function observer() {
 export async function sample(url) {
   try {await fetch(url,{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(2000)});return 'returned'}
   catch{return 'blocked-or-failed'}
+}
+
+// A constant empty image response is observed only by our own loopback test server.
+export async function imageSample(url){
+  const image=new Image()
+  return new Promise(resolve=>{
+    const done=status=>{clearTimeout(timeout);image.onload=null;image.onerror=null;image.remove();resolve(status)}
+    const timeout=setTimeout(()=>done('timed-out'),1800)
+    image.onload=()=>done('loaded');image.onerror=()=>done('error')
+    image.src=url;document.body.append(image)
+  })
 }

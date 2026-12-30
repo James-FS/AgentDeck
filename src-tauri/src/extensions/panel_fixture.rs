@@ -17,6 +17,24 @@ struct Grant {
     generation: u64,
     instance: Option<String>,
 }
+impl Grant {
+    fn may_grant(&self, view_exists: bool) -> bool {
+        // A failed/delayed close leaves an inert native object. It may never be
+        // reauthorized by Grant, even though its label still exists.
+        !view_exists || (self.instance.is_some() && self.digest.is_some())
+    }
+    fn may_reuse(&self, view_exists: bool) -> bool {
+        view_exists && self.instance.is_some()
+    }
+    fn invalidate(&mut self, revoke: bool) -> Result<(), DesktopError> {
+        self.instance = None;
+        if revoke {
+            self.digest = None;
+        }
+        self.generation = self.generation.checked_add(1).ok_or(DesktopError::Window)?;
+        Ok(())
+    }
+}
 pub(super) struct ProofRecord {
     digest: String,
     grant: Mutex<Grant>,
@@ -143,6 +161,9 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
     let current = app.get_webview(LABEL);
     match action {
         FixtureAction::Grant => {
+            if !g.may_grant(current.is_some()) {
+                return Err(DesktopError::Busy);
+            }
             g.digest = Some(r.digest.clone());
             Ok(true)
         }
@@ -158,11 +179,7 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
         }
         FixtureAction::Exists => Ok(current.is_some()),
         FixtureAction::Close | FixtureAction::Revoke => {
-            if matches!(action, FixtureAction::Revoke) {
-                g.digest = None
-            }
-            g.instance = None;
-            g.generation = g.generation.checked_add(1).ok_or(DesktopError::Window)?;
+            g.invalidate(matches!(action, FixtureAction::Revoke))?;
             if let Some(v) = current {
                 v.close()?
             }
@@ -173,7 +190,16 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
                 return Err(DesktopError::Unsupported);
             }
             if current.is_some() {
-                return Ok(true);
+                return if g.may_reuse(true) {
+                    Ok(true)
+                } else {
+                    Err(DesktopError::Busy)
+                };
+            }
+            // A native window may also be destroyed independently of its registry.
+            // Never reuse its last instance when creating the replacement.
+            if g.instance.is_some() {
+                g.invalidate(false)?;
             }
             let parent = app.get_window("main").ok_or(DesktopError::Window)?;
             // Only an explicitly interactive, isolated test run gets a painted,
@@ -218,7 +244,11 @@ fn run(app: &AppHandle, action: FixtureAction) -> Result<bool, DesktopError> {
             )?;
             g.instance = Some(instance);
             if interactive {
-                child.set_focus()?;
+                if let Err(error) = child.set_focus() {
+                    g.invalidate(false)?;
+                    child.close()?;
+                    return Err(error.into());
+                }
             }
             Ok(true)
         }
@@ -262,6 +292,20 @@ mod tests {
         assert!(!r.accepts_instance(ID, &Grant::default(), &r.digest, 1, "old-tag"));
         assert!(!r.accepts_instance(ID, &current, &r.digest, 1, "new-tag"));
         assert!(!r.accepts_instance(ID, &current, &r.digest, 2, "old-tag"));
+        // Simulate a native close returning an error or deferring destruction.
+        let mut stale = Grant {
+            digest: Some(r.digest.clone()),
+            instance: Some("old-tag".into()),
+            generation: 1,
+        };
+        assert!(stale.may_reuse(true) && stale.may_grant(true));
+        stale.invalidate(false).unwrap();
+        assert!(!stale.may_reuse(true) && !stale.may_grant(true));
+        assert!(stale.may_grant(false));
+        assert!(!r.accepts_instance(ID, &stale, &r.digest, 1, "old-tag"));
+        stale.invalidate(true).unwrap();
+        assert!(stale.digest.is_none() && stale.instance.is_none());
+        assert!(!stale.may_grant(true));
         // Static policy only: no file access, network request or real profile.
         let target = tauri::Url::parse("http://localhost:1420/exn-proof.html#example").unwrap();
         assert!(navigation_allowed(&target, &target));

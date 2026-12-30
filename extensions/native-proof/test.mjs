@@ -2,7 +2,7 @@
 // Native mode launches the isolated proof binary on Windows, never an installed app.
 import {startProcess} from './start-process.mjs'
 import {once} from 'node:events'
-import {observeGrants,observer,sample} from './checks.mjs'
+import {observeGrants,observer,sample,imageSample} from './checks.mjs'
 import {createServer} from 'node:net'
 import {mkdir,mkdtemp,writeFile,realpath} from 'node:fs/promises'
 import {join,resolve,relative,isAbsolute} from 'node:path'
@@ -113,7 +113,7 @@ async function native(scale) {
     },{timeout:15000,message:'native app must load the configured isolated origin'}).toBe(true)
     stage.phase='native-tests'
     browser=await chromium.connectOverCDP(endpoint)
-    const context=browser.contexts()[0],main=context.pages().find(p=>p.url().startsWith(url.origin))
+    const context=browser.contexts()[0];let main=context.pages().find(p=>p.url().startsWith(url.origin))
     context.setDefaultTimeout(10000)
     await main.locator('main').waitFor()
     const call=(cmd,args)=>main.evaluate(([cmd,args])=>window.__TAURI_INTERNALS__.invoke(cmd,args),[cmd,args])
@@ -129,6 +129,7 @@ async function native(scale) {
     stage.phase='before-grant';await denied(()=>control('Open'))
     expect(await main.evaluate(observeGrants)).toEqual(['allowed','allowed','allowed'])
     expect(await main.evaluate(sample,observed.target('control'))).toBe('returned');expect(observed.counts.control).toBe(1)
+    stage.controlImage=await main.evaluate(imageSample,observed.target('controlImage'));expect(observed.counts.controlImage).toBe(1)
     await call('manage_extension',{id:pet.id,action:'Enable'});await call('manage_extension',{id:pet.id,action:'Show'})
     const petView=()=>context.pages().find(p=>p.url().endsWith('/overlay.html'))
     await expect.poll(()=>Boolean(petView()),{timeout:12000}).toBe(true)
@@ -154,6 +155,17 @@ async function native(scale) {
       expect(await panel.locator('body').getAttribute('data-digest')).toBe(record.digest)
       await expect(panel.locator('body')).toHaveAttribute('data-instance','acknowledged')
       expect(await panel.frameLocator('iframe').locator('html').evaluate(()=>typeof window.exnInstance)).toBe('undefined')
+      cycle.generationCheck=await panel.evaluate(async()=>{
+        const invoke=(generation,instance)=>globalThis.__TAURI_INTERNALS__.invoke('exn_active_panel',{generation,instance})
+        const generation=Number(location.hash.split('.')[1])
+        const checks={}
+        try{checks.current=await invoke(generation,window.exnInstance)}catch{checks.current=false}
+        // Normal validation of synthetic stale form state; never export the native tag.
+        try{await invoke(generation+1,window.exnInstance);checks.stale='accepted'}catch(e){checks.stale=String(e)}
+        try{await invoke(generation,'fixture-placeholder');checks.placeholder='accepted'}catch(e){checks.placeholder=String(e)}
+        return checks
+      })
+      expect(cycle.generationCheck).toEqual({current:true,stale:'Unsupported',placeholder:'Unsupported'})
       await expect.poll(()=>panel.workers().length).toBe(1)
       const ids=(await targets()).filter(t=>t.url===panel.url()).map(t=>t.targetId);cycle.targetIds=ids
       expect(ids.length).toBeGreaterThan(0);expect(ids.some(id=>retiredIds.includes(id))).toBe(false);cycle.distinctInstance=true
@@ -162,10 +174,25 @@ async function native(scale) {
       const checks=cycle.checks
       for(const [key,scope] of [['wrapper',panel],['frame',frame],['worker',worker]]){
         cycle.phase=key+'-application-and-core-grants'
-        const values=await scope.evaluate(observeGrants);checks[key]=values;expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true)
+        const values=await scope.evaluate(observeGrants);checks[key]=values
+        if(key==='wrapper')expect(values).toEqual(['denied','denied','denied'])
+        else expect(values.every(v=>v==='denied'||v==='no-native-transport')).toBe(true)
         cycle.phase=key+'-empty-observer'
-        await scope.evaluate(sample,observed.target(key));expect(observed.counts[key]).toBe(0)
+        const verdict=await scope.evaluate(sample,observed.target(key))
+        cycle[key+'Fetch']=verdict;expect(verdict).toBe('blocked-or-failed');expect(observed.counts[key]).toBe(0)
+        if(key!=='worker'){
+          const imageKey=key==='frame'?'frameImage':'shellImage'
+          cycle[imageKey]=await scope.evaluate(imageSample,observed.target(imageKey))
+          expect(cycle[imageKey]).not.toBe('loaded');expect(observed.counts[imageKey]).toBe(0)
+        }
       }
+      cycle.phase='frame-navigation'
+      cycle.frameNavigation=await frame.evaluate(target=>{
+        const a=document.createElement('a');a.href=target;a.textContent='Offline navigation observation';document.body.append(a);a.click();a.remove();return true
+      },observed.target('frameNavigation')).catch(()=>false)
+      expect(cycle.frameNavigation).toBe(true);await new Promise(r=>setTimeout(r,500))
+      expect(observed.counts.frameNavigation).toBe(0)
+      expect(await panel.frameLocator('iframe').locator('#result').count()).toBe(1)
       cycle.phase='navigation';await panel.goto(observed.target('navigation'),{waitUntil:'commit',timeout:2500}).catch(()=>{})
       expect(observed.counts.navigation).toBe(0);expect(match(panel.url())).toBe(true)
       const dpr=await panel.evaluate(()=>devicePixelRatio);cycle.dpr=dpr;expect(dpr).toBeCloseTo(scale,2)
@@ -181,6 +208,25 @@ async function native(scale) {
       await petView().frameLocator('iframe').locator('html').dispatchEvent('pointerleave')
       cycle.petMenu=true;cycle.phase='complete'
     }
+    // Use the existing desktop close and tray-monitor 'Open main window' flow,
+    // not a mocked window or externally controlled process.
+    stage.phase='main-close-with-panel';await control('Grant');await control('Open')
+    await expect.poll(()=>context.pages().filter(p=>match(p.url())).length).toBe(1)
+    const beforeMainClose=context.pages().find(p=>match(p.url()))
+    await expect(beforeMainClose.locator('body')).toHaveAttribute('data-ready','yes')
+    await expect.poll(()=>beforeMainClose.workers().length).toBe(1)
+    const pendingClose=workerClosing(beforeMainClose.workers()[0]),oldMain=main;pendingClose.catch(()=>{})
+    await main.evaluate(()=>window.__TAURI_INTERNALS__.invoke('plugin:window|close')).catch(()=>{})
+    await pendingClose;await expect.poll(()=>beforeMainClose.isClosed()).toBe(true)
+    await expect.poll(()=>oldMain.isClosed()).toBe(true)
+    stage.mainCloseReleased=true;await expect(buddy).toBeVisible()
+    stage.phase='tray-monitor-open' // locale independent command behind the existing monitor button
+    await pop.evaluate(()=>window.__TAURI_INTERNALS__.invoke('open_main_window',{route:null}))
+    await expect.poll(()=>context.pages().filter(p=>p!==pop&&p!==petView()&&!match(p.url())&&p.url().startsWith(url.origin)).length).toBe(1)
+    main=context.pages().find(p=>p!==pop&&p!==petView()&&!match(p.url())&&p.url().startsWith(url.origin))
+    await main.locator('main').waitFor();await expect.poll(()=>control('Exists')).toBe(false)
+    stage.trayMonitorReopened=true
+    await control('Revoke')
     await control('ClosePopover');await expect.poll(async()=>Boolean(await findPopover())).toBe(false)
     await call('manage_extension',{id:pet.id,action:'Disable'});stage.phase='finished';stage.observer=observed.counts
   }
