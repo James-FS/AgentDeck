@@ -4,7 +4,7 @@
 
 <h1 align="center">AgentDeck</h1>
 
-<p align="center"><strong>在 Windows 上管理 AI 编程客户端的 Skills、Plugins 和 MCP，实时监控 Token 用量，按项目分析性能。</strong></p>
+<p align="center"><strong>面向 AI 编程的 Windows 工作台。集中管理 Skills、Plugins 和 MCP，按项目整理文档，查看本机 Token 用量、订阅额度和任务性能。</strong></p>
 
 <p align="center">
   <a href="https://github.com/James-FS/AgentDeck/releases">下载桌面版</a> ·
@@ -15,14 +15,14 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img alt="AgentDeck 总览，展示今日 Token、七天用量趋势、各模型占比、订阅额度和需要处理的资源" src="docs/screenshots/overview.png" width="100%">
+  <img alt="AgentDeck 工作台总览，展示今日 Token、七天折线趋势、各模型占比、订阅额度和待处理资源" src="docs/screenshots/overview.png" width="100%">
 </picture>
 
-> 截图来自 `main` 分支，使用合成数据。项目工作空间、Skill 正文搜索、新版窗口布局、Codex 任务计时、实时监控和统一托盘面板均在 [v0.1.0 预发行版](docs/releases/v0.1.0.md) 之后加入。要体验图中的功能，请[从源码构建](docs/desktop-development.md#windows-构建)。
+> 本文按 `main` 分支编写，截图使用合成数据。新版工作台、项目工作空间、Skill 正文搜索、Codex 任务计时、实时监控、统一托盘面板和内置扩展「栗子」均在 v0.1.0 预发行版之后加入。体验当前功能请从源码构建。[v0.1.0 发布说明](docs/releases/v0.1.0.md) · [Windows 源码构建](docs/desktop-development.md#windows-构建)
 
 ## 快速开始
 
-需要 **Windows x64** 和 **Microsoft Edge WebView2 Runtime**。想先试用，可以下载免安装版。
+需要 **Windows x64** 和 **Microsoft Edge WebView2 Runtime**。可下载 v0.1.0 预发行版试用基础功能，或从 `main` 构建当前桌面版。
 
 | 下载 v0.1.0 | 启动方式 |
 | --- | --- |
@@ -37,7 +37,7 @@
 
 ## 能做什么
 
-[资源管理](#查找和对比同名-skill) · [项目工作空间](#按项目整理指令文档和资源) · [用量分析](#从用量峰值查到具体会话) · [性能指标](#性能指标) · [实时监控](#实时监控) · [统一托盘面板](#统一托盘面板)
+[资源管理](#查找和对比同名-skill) · [项目工作空间](#按项目整理指令文档和资源) · [用量分析](#从用量峰值查到具体会话) · [性能指标](#性能指标) · [实时监控](#实时监控) · [统一托盘面板](#统一托盘面板) · [本地扩展「栗子」](#本地扩展栗子)
 
 ### 查找和对比同名 Skill
 
@@ -64,7 +64,9 @@
 
 ### 从用量峰值查到具体会话
 
-在总览切换总量、构成、模型和缓存命中率。发现某天用量陡增时，先看哪个模型占比最高，再按客户端或项目筛选，打开会话核对请求和输出。用量分析还提供小时趋势、活动日历和历史性能统计。
+总览将今日 Token、请求数、缓存命中率和输出量放在顶部，右侧集中显示订阅额度、资源概览和待处理项。七日趋势支持折线与柱图，也可以切换总量、构成、模型和缓存命中率。选择日期后，可按模型或客户端查看当日占比，再进入会话核对请求和输出。
+
+相关后台通知会合并查询，刷新期间保留当前占比。手动刷新或切换日期、维度时会立即查询。用量分析还提供小时趋势、活动日历和历史性能统计。
 
 ![深色主题下的用量分析，按输入、缓存和输出查看选定日期范围的趋势与明细](docs/screenshots/analytics.png)
 
@@ -89,7 +91,7 @@
 
 ### 实时监控
 
-在「使用统计 → 实时监控」切换 **1 分钟、5 分钟、15 分钟、1 小时**，查看 Token 总量或输出量。悬停在柱子上查看该时段的读数，点击下方的会话名称可打开详情。
+在侧栏打开「实时监控」，可切换 **1 分钟、5 分钟、15 分钟、1 小时**，查看 Token 总量或输出量。悬停在柱子上查看该时段的读数，点击下方的会话名称可打开详情。
 
 ![实时监控的输出视图，展示近 60 秒输出均速、最近完整轮次和三个近期会话的活动状态](docs/screenshots/monitor.png)
 
@@ -122,6 +124,14 @@
 
 在「设置 → 外观 → 快捷面板」调节背景不透明度或开启自动收起。开启后，鼠标移开 3 秒会收成迷你条，移回即可展开。[查看面板操作说明](docs/refactor/p7-user-guide.md#实时监控与桌面悬浮窗)
 
+### 本地扩展「栗子」
+
+「栗子」是一只随桌面版构建交付的像素小熊猫。打开「设置 → 本地扩展 → 栗子」，查看权限后点「启用并显示」。也可以按 `Ctrl + K` 搜索「显示栗子」。
+
+栗子会根据本机采集到的任务活动切换动作。悬停可查看今日 Token 和采集或任务状态，拖动可调整位置，右键可隐藏或重置位置。隐藏后可再次通过全局搜索打开。要撤销授权，在设置中停用。
+
+栗子只读取用户授权的本机活动摘要，摘要不含会话标识或对话正文。当前桌面版随程序交付内置扩展。[栗子操作、浏览器预览和扩展开发](extensions/chestnut/README.md)
+
 ## 支持哪些客户端
 
 | 客户端 | 资源管理 | 用量来源 |
@@ -137,7 +147,7 @@
 
 ## 桌面操作
 
-按 `Ctrl + K` 全局搜索，使用方向键选择结果，按 `Enter` 打开。拖动列表和详情之间的分隔条调整宽度。在「设置 → 外观」切换浅色、深色或跟随系统，也可以单独打开液态玻璃效果。
+按 `Ctrl + K` 全局搜索，使用方向键选择结果，按 `Enter` 打开。拖动列表和详情之间的分隔条调整宽度。在「设置 → 外观」切换浅色、深色或跟随系统。液态玻璃默认关闭，开启后应用于独立按钮、选中导航、分段控件和托盘操作。
 
 托盘可用时，关闭窗口后仍会继续运行。要停止后台进程，请从设置或托盘退出。[托盘、采集状态与快捷键](docs/refactor/p7-user-guide.md#设置托盘与快捷键)
 
@@ -149,6 +159,6 @@
 
 ## 开发与贡献
 
-桌面前端使用 Vue 和 TypeScript，位于 [`src/`](src/)。桌面后端使用 Rust 和 Tauri，位于 [`src-tauri/`](src-tauri/)。提交问题时请附版本、复现步骤、预期和实际结果，以及脱敏后的截图。
+桌面前端使用 Vue 和 TypeScript，位于 [`src/`](src/)。桌面后端使用 Rust 和 Tauri，位于 [`src-tauri/`](src-tauri/)。内置扩展源码位于 [`extensions/chestnut/`](extensions/chestnut/)。Windows 源码构建需要 Node.js 24.22.3、PowerShell 7、MSVC C++ 工具集、Windows SDK 和仓库指定的 Rust 工具链。提交问题时请附版本、复现步骤、预期和实际结果，以及脱敏后的截图。
 
 [文档中心](docs/README.md) · [开发与验证范围](docs/desktop-development.md#验证范围) · [Windows 打包](src-tauri/packaging/README.md) · [旧版归档](docs/refactor/legacy-retirement.md) · [MIT 许可证](LICENSE)
