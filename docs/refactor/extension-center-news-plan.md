@@ -1,6 +1,6 @@
 # AgentDeck 扩展中心与官方资讯插件实施方案
 
-2026-12-30 · P7 增量 EXN · 基线 main / 55b9a2a · 范围已确认，工程待实施
+2026-12-30 · P7 增量 EXN 的方案基线 `main@55b9a2a`。本文记录批准范围与验收条件；当前实施状态见[项目进度](progress.md#exn-扩展中心与资讯)。
 
 [新会话交接](handoff-extension-center-news.md) · [决策记录](decisions.md#exn-扩展中心与资讯) · [正式方案](design.md) · [早期通用插件提案](extension-center-proposal.md)
 

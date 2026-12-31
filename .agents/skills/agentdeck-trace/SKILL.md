@@ -10,10 +10,10 @@ description: 从 AgentDeck 页面、报错、命令或资源字段追踪到实�
 ## 按目标工程选择路径
 
 - Vue 3 + Tauri 2 从 `src/features/` 或 `src/app/` 定位组件，从 `src/generated/bindings.ts` 对照命令名，再到 `src-tauri/src/commands/`、业务模块、客户端适配器和存储。检查返回值如何更新界面，事件订阅是否随窗口清理。
-- 旧版从 `apps/web/src/` 的组件或 store 进入 `api.ts`，再查 `apps/server/src/app.ts` 和 `packages/` 中实际调用的模块。不要混用两版的接口或测试。
+- 仅在明确追溯旧版时，从[旧版归档](../../../docs/refactor/legacy-retirement.md)打开对应快照；`apps/web/`、`apps/server/` 和 `packages/` 不在当前桌面树内。不要用历史接口或测试解释当前行为。
 
 ## 示例与交付
 
-新版手动刷新可从 `Skills.vue` 和 `Inventory.vue` 搜索 `commands.refreshSkills`，核对生成绑定中的 `refresh_skills`，再追踪 Rust 中的发现、刷新和事件通知。显式重建另查 `rebuildSkills`。
+桌面 Skills 手动刷新：[Skills.vue](../../../src/features/resources/Skills.vue) 中的 `commands.refreshSkills` → [生成绑定](../../../src/generated/bindings.ts) 的 `refresh_skills` → [Rust 命令](../../../src-tauri/src/commands/mod.rs) 中的刷新与资源事件。对比显式重建时从同一页面的 `commands.rebuildSkills` 追到 `rebuild_skills`。
 
 按“入口 → 调用 → 数据变化 → 页面反馈”列出文件、符号、相关测试和未证实的环节。区分磁盘存在、配置启用、客户端加载。若需要定位偶发偏差，转到[故障定位](../diagnosing-bugs/SKILL.md)。

@@ -1,15 +1,17 @@
 # AgentDeck 重构 · 项目进度（progress.md）
 
-> **P7 待签收。** [本机复验](p7-release-gap-audit.md#p7-额度更新数据包与插件)已完成，Q1 未达标。[产品签收材料](acceptance.md#p7-23-产品签收材料)列出 D44、D49 待决项。下文按时间保留历史状态，接续任务请读[当前交接](handoff-current.md)。
+> **P7 待签收。** [本机复验](p7-release-gap-audit.md#p7-额度更新数据包与插件)已完成，Q1 未达标。[产品签收材料](acceptance.md#p7-23-产品签收材料)列出 D44、D49 待决项。下文按时间保留历史状态，接续任务请按[重构导航](README.md)选择专项交接。
 
-维护：Lead。最后更新：2026-12-30。
+维护：Lead（集成负责人）。最后更新：2026-12-31。
 
 依据：`docs/refactor/design.md`（正式定稿，产品负责人已批准，基准提交 `fd4679c`）。
 状态取值：未开始 / 进行中 / 待独立审查 / 待修复 / 待产品负责人验收 / 已完成 / 受阻。
 
 ## EXN 扩展中心与资讯
 
-2026-12-31 · #9 独立分支进行中。已准备离线原生判定载体、扩展中心目录/旧设置入口与 Ctrl+K、V2EX 数据样板和七源[逐源实证](exn-source-evidence.md)。真实资讯包未注册、未联网；生产接线仍待 EXN-01/03 门禁。
+**2026-12-31 · 离线阶段已合入 main（`2190e715`）。** [PR #11](https://github.com/James-FS/AgentDeck/pull/11) 合并了扩展中心和离线资讯包；[Issue #9](https://github.com/James-FS/AgentDeck/issues/9) 仍开放。普通 Windows CI 通过，原生隔离和独审尚未放行，未接入生产资讯联网、存储或原文打开，未签收或发布。复验入口见[专项交接](handoff-extension-center-news.md)和[验收证据](acceptance.md#exn-扩展中心与资讯)。
+
+**合并前快照** · #9 独立分支进行中。已准备离线原生判定载体、扩展中心目录/旧设置入口与 Ctrl+K、V2EX 数据样板和七源[逐源实证](exn-source-evidence.md)。真实资讯包未注册、未联网；生产接线仍待 EXN-01/03 门禁。
 
 2026-12-30 · P7 增量。[实施方案](extension-center-news-plan.md)与[交接](handoff-extension-center-news.md)已编写，工程未开始。Lead 按方案 §6 派工。EXN-01 面板权限原型与 EXN-03 七源核验可先行，随后接入 EXN-02 中心、EXN-03 联网样板、EXN-04/05 资讯及 EXN-06 独审复测。原生 Plugins、栗子和发布暂停状态保持。后续推送和第三方市场不计入本轮交付。
 
@@ -643,6 +645,8 @@ Lead 负责总览、用量、监控、托盘、共用样式、图标、界面文
 
 
 ## EXN-01～06 独立扩展中心与资讯插件 · 2026-12-31
+
+以下为合并前的分支检查点；之后的状态见[本页 EXN 进展](#exn-扩展中心与资讯)。
 
 [Issue #9](https://github.com/James-FS/AgentDeck/issues/9) · [独立开发 PR #11](https://github.com/James-FS/AgentDeck/pull/11) · [七源核验证据](exn-source-evidence.md) · [隔离打包交接](exn-package-acceptance.md)
 
