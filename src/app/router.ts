@@ -13,10 +13,13 @@ const pages = {
   overview: Overview, skills: isTauri() ? Skills : () => import('../features/resources/BrowserSkills.vue'), plugins: Resources, mcp: Resources,
   clients: Agents, projects: Agents, analytics: Usage, monitor: () => import('../features/usage/Monitor.vue'), sessions: Usage,
   history: History, settings: Settings,
+  extensionPanel: () => import('../features/extensions/ExtensionPanel.vue'),
+  extensionCenter: () => import('../features/extensions/ExtensionCenter.vue'),
   instructions: () => import('../features/resources/InstructionsPage.vue'),
 }
 
 const last = localStorage.getItem('ui.page')
+const lastPanel = localStorage.getItem('ui.extensionPanelId')
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
@@ -32,9 +35,12 @@ export const router = createRouter({
         return { page: name }
       },
     })),
-    { path: '/:pathMatch(.*)*', redirect: { name: last && Object.hasOwn(pages, last) ? last : 'overview' } },
+    { path: '/:pathMatch(.*)*', redirect: last==='extensionPanel' ? (lastPanel?{name:'extensionPanel',query:{panel:lastPanel}}:{name:'extensionCenter'}) : { name: last && Object.hasOwn(pages, last) ? last : 'overview' } },
   ],
 })
 router.afterEach((to, _, failure) => {
-  if (!failure && (!isTauri() || getCurrentWindow().label === 'main')) localStorage.setItem('ui.page', String(to.name))
+  if (!failure && (!isTauri() || getCurrentWindow().label === 'main')) {
+    localStorage.setItem('ui.page', String(to.name))
+    if(to.name==='extensionPanel' && typeof to.query.panel==='string')localStorage.setItem('ui.extensionPanelId',to.query.panel)
+  }
 })

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { groups } from './navigation'
 import { Search, CornerDownLeft, Puzzle, X } from 'lucide-vue-next'
+import { granted,usePanelCatalog } from '../features/extensions/panelCatalog'
 import { useExtensions } from '../features/extensions/useExtensions'
 import { commands, type SearchHit } from '../generated/bindings'
 import { usePreferences } from './preferences'
@@ -18,6 +19,8 @@ const query = ref('')
 const hits = ref<SearchHit[]>([])
 const pages = groups.flatMap(group => group.links.map(([name, icon]) => ({ name, icon })))
 const { labels, entries, pending, failure, run } = useExtensions()
+const panels=usePanelCatalog()
+const panelMatches=computed(()=>panels.rows.value.filter(r=>[r.id,r.title.zh,r.title.en,r.description[ui.locale]].some(s=>s.toLowerCase().includes(query.value.trim().toLowerCase()))).map(panel=>({panel})))
 const matches = computed(() => {
   const q = query.value.trim().toLowerCase()
   return entries.value.filter(entry => entry.id === q ||
@@ -25,7 +28,7 @@ const matches = computed(() => {
       .some(text => text.toLowerCase().includes(q)) ||
     (q.length >= 2 && entry.descriptionText.toLowerCase().includes(q)))
 })
-const options = computed(() => query.value.trim() ? [...matches.value, ...hits.value] : pages)
+const options = computed(() => query.value.trim() ? [...panelMatches.value,...matches.value, ...hits.value] : pages)
 const active = ref(0)
 const error = ref('')
 const loading = ref(false)
@@ -66,20 +69,23 @@ async function choose(hit: typeof options.value[number]) {
   locating.value = true
   error.value = ''
   try {
-    if ('displayTitle' in hit) {
+    if ('panel' in hit) {
+      const r=hit.panel
+      const nav=await router.push(granted(r)?{name:'extensionPanel',query:{panel:r.id}}:{name:'extensionCenter',query:{entry:r.id}})
+      if(nav && router.currentRoute.value.name!=='extensionCenter' && router.currentRoute.value.name!=='extensionPanel')return
+      emit('close')
+      if(router.currentRoute.value.name==='extensionCenter'){await nextTick();window.dispatchEvent(new CustomEvent('focus-extension-entry',{detail:r.id}))}
+    } else if ('displayTitle' in hit) {
       if (hit.enabled) {
         if (!await run(hit,'Show')) return
         emit('close')
       } else {
-        await router.push({ name:'settings', hash:'#extensions' })
+        await router.push({ name:'extensionCenter', query:{entry:hit.id} })
         emit('close')
         await nextTick()
-        if (router.currentRoute.value.name !== 'settings') return
-        // Repeating the same command doesn't change the hash. Move focus
-        // after closing the dialog, once the previous focus has been restored.
-        const section = document.getElementById('extensions')!
-        section.focus({ preventScroll:true })
-        section.scrollIntoView({ block:'start' })
+        if (router.currentRoute.value.name !== 'extensionCenter') return
+        // Explicitly repeat the focus action even when Vue Router deduplicates the route.
+        window.dispatchEvent(new CustomEvent('focus-extension-entry', {detail:hit.id}))
       }
     } else if ('name' in hit) {
       await router.push({ name: hit.name })
@@ -127,9 +133,10 @@ async function keydown(event: KeyboardEvent) {
     <p v-else-if="query.trim() && !options.length" role="status">{{ ui.t.empty }}</p>
     <div v-else-if="!query.trim()" class="jump-title">{{ ui.t.layout.jump }}</div>
     <div v-if="options.length" id="desktop-hits" role="listbox" :aria-label="query.trim() ? ui.t.desktop.globalSearch : ui.t.layout.jump">
-      <button v-for="(hit, index) in options" :id="'desktop-hit-' + index" :key="'displayTitle' in hit ? hit.id : 'name' in hit ? hit.name : hit.target_kind + hit.id"
+      <button v-for="(hit, index) in options" :id="'desktop-hit-' + index" :key="'panel' in hit ? hit.panel.id : 'displayTitle' in hit ? hit.id : 'name' in hit ? hit.name : hit.target_kind + hit.id"
         role="option" tabindex="-1" :aria-selected="index === active" @click="choose(hit)" @mousemove="active = index">
-        <template v-if="'displayTitle' in hit">
+        <template v-if="'panel' in hit"><Puzzle :size="16" aria-hidden="true"/><span class="result"><strong>{{hit.panel.title[ui.locale]}}</strong><small>{{granted(hit.panel)?labels.label:labels.review}}</small></span></template>
+        <template v-else-if="'displayTitle' in hit">
           <Puzzle :size="16" aria-hidden="true"/>
           <span class="result"><strong>{{ hit.displayTitle }}</strong><small>{{ hit.enabled ? labels.label : labels.review }}</small></span>
         </template>

@@ -1,0 +1,21 @@
+# EXN-01 offline Windows staging fixture
+
+This is a **decision fixture**, not an installable extension platform or an enabled news feature. It only uses the second, synthetic text-deduplication package. No network, storage, application state, native command or shell API is passed to that package. The existing Chestnut package bytes and consent marker stay untouched.
+
+- `exn-native-proof` opts into Tauri's existing unstable multi-WebView API for this experiment. The command exists only in a Windows Debug feature build with an isolated test profile and is callable only by the main WebView. Release and ordinary Debug builds do not expose it.
+- The fixture creates a separate native child WebView inside the main window. Core capabilities target named WebViews, not all children of a window. The native application dispatcher denies the fixture all application commands; the main document never evaluates package code.
+- An opaque frame receives immutable fixture code and a private message port from its own trusted wrapper. A dedicated Worker performs line deduplication. Navigation/downloads/permissions/new windows are restricted and the fixture frame CSP forbids network connections. This is not a production permission grant.
+- Browser mode: `npm ci --prefix src`, install the locked Playwright browser, then `node extensions/native-proof/test.mjs --browser`. This checks the normal offline workflow only, not Windows isolation.
+- Windows mode: the dedicated pull-request workflow builds the debug feature into `work/exn-native-target`, uses a fresh synthetic data directory and WebView2 profile, opens Chestnut, repeatedly opens and closes the child, observes its worker cleanup, and inspects the declared frame/capability contract at three process scale factors. Artifacts are **only** fixture screenshots and measurement JSON, not browser profiles.
+- The CI run does not change system DPI, run the production app, exercise production news networking, or prove arbitrary third-party code safe. Keep the production network bridge closed until EXN-01's independent native security review and remaining acceptance checks are complete.
+
+Hosted job 163402584019 built the app, but its Server 2025 image (windows-2025-vs2026) timed out before obtaining the first CDP app target. A similar [runner-image investigation](https://github.com/actions/runner-images/issues/14738) reported a WebView2 startup difference on Server 2022. This workflow uses the other hosted image's installed Evergreen runtime (no downgrade, no relaxed security) and records Vite, debugger and matching-target stages separately. Passing the hosted test does not certify physical-system DPI or every version of WebView2.
+
+In the opt-in Windows feature the real Registry validates the synthetic API 1.1 package identity, opaque view and compiled content digest. Grants are confined to this in-memory isolated run. A constant canary and the current window's maximized flag test application/core bindings separately from the synthetic package, without looking at user data. Loopback counts verify network observations and a pending synthetic request exercises revocation. Explicit denial and absent native transport are reported separately; neither grants any production capability.
+
+On the alternate hosted image the primary page and child loaded. The original hidden-window smoke then timed out waiting for text after a pointer click. The isolated decision runner now explicitly asks for a visible, focused parent/child on its dedicated CI desktop only. It tests a normal no-IO Worker request, verifies the input value and requires both trusted keyboard and pointer activation with the expected rendered result. A failing stage writes only counts, a state label and the synthetic screenshot; a programmatic request never substitutes for the actual UI test.
+
+### 实例绑定与普通应用命令
+原生离线包装页在创建时拿到每实例的随机标识，只用来让注册表确认本次已授权的视图；标识不进 URL、frame、Worker、截图、结果文件或日志。关闭/撤权使旧标识失效，重新打开使用新标识。调试命令只返回确认状态，没有网络、文件或生产宿主能力。测试额外使用已有的普通 `probe({version:1})`，固定返回应用名称，无数据访问和副作用；正常应用授权与 Tauri core ACL、专用调试入口分开记录。关于 file/其它本地导航的纯策略测试从不访问实际位置，不能代替原生内容隔离独审。
+
+本轮原生补测使用本机临时 HTTP 空响应哨兵，阳性对照和夹层/Worker 请求分开；同时记录实际请求返回值、独立图片加载及普通子帧导航的零到达计数。旧授权代次与合成占位实例只返回布尔拒绝，不读取真实行情、设备文件或系统凭据。主窗关闭/托盘监视窗恢复走已有应用命令，不等于系统托盘物理鼠标或多档系统 DPI 实测。任何分项失败时暂停全部后续联网能力。

@@ -208,7 +208,7 @@ test('repeating an extension lookup returns to the permission controls', async (
   await desktop(page, 'zh', 'light')
   await page.setViewportSize({ width:1024, height:660 })
   await page.goto('/#/overview')
-  const section = page.locator('#extensions')
+  const section = page.locator('[id="extension-sample.clock"]')
   const jump = async () => {
     await page.keyboard.press('Control+k')
     const input = page.getByRole('dialog').getByRole('combobox')
@@ -221,9 +221,46 @@ test('repeating an extension lookup returns to the permission controls', async (
   }
   await expect(page.locator('main')).toBeVisible()
   await jump()
-  await page.locator('main').evaluate(el => { el.scrollTop = el.scrollHeight })
-  await expect(section).not.toBeInViewport()
+  await page.getByRole('button',{name:'已启用',exact:true}).click()
+  await expect(section).toBeHidden()
   await jump()
+  await page.goto('/#/settings#extensions')
+  await expect(page.locator('#extensions').getByRole('link',{name:'扩展中心'})).toBeInViewport()
+  await page.locator('#extensions').getByRole('link').click()
+  await expect(page.getByRole('heading',{name:'扩展中心',exact:true})).toBeVisible()
+})
+
+for(const locale of ['zh','en'] as const){
+  test('compact extension center caption, permissions and screenshot: '+locale,async({page},info)=>{
+    await desktop(page,locale,locale==='en'?'dark':'light');await page.setViewportSize({width:640,height:600})
+    await page.goto('/#/extensionCenter');const center=page.locator('.extension-center')
+    await expect(center.getByRole('group',{name:locale==='zh'?'时钟':'Clock',exact:true}).getByRole('button')).toBeInViewport({ratio:1})
+    const [title,controls]=await Promise.all([center.locator('h1').boundingBox(),page.locator('.window-actions').boundingBox()])
+    expect(title!.x+title!.width<=controls!.x || title!.y>=controls!.y+controls!.height).toBe(true)
+    expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+    const image=info.outputPath('extension-center-'+locale+'.png')
+    await page.screenshot({path:image});await info.attach('extension-center-'+locale,{path:image,contentType:'image/png'})
+  })
+}
+
+test('extension-center link and search both respect a cancelled draft navigation', async ({page}) => {
+  await desktop(page,'en','dark')
+  await page.setViewportSize({width:800,height:600})
+  await page.goto('/#/skills')
+  await page.getByRole('button',{name:'Edit',exact:true}).click()
+  const draft=page.locator('textarea')
+  await draft.fill('Keep this local edit')
+  page.once('dialog',dialog=>dialog.dismiss())
+  await page.getByRole('link',{name:'Extension Center',exact:true}).click()
+  await expect(draft).toHaveValue('Keep this local edit')
+  await page.keyboard.press('Control+k')
+  const input=page.getByRole('dialog').getByRole('combobox')
+  await input.fill('clock')
+  page.once('dialog',dialog=>dialog.dismiss())
+  await input.press('Enter')
+  await expect(page).toHaveURL(/#\/skills/)
+  await expect(draft).toHaveValue('Keep this local edit')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('command menu restores focus and the keyboard can move across resource rows', async ({ page }) => {

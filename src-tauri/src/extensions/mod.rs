@@ -1,6 +1,8 @@
 //! Local overlay packages. Only the shipped package and explicit development
 //! packages in an isolated debug profile participate. No install scripts.
 mod overlay;
+#[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+pub(crate) mod panel_fixture;
 
 use crate::desktop::{self, DesktopError, extension_activity};
 use serde::{Deserialize, Serialize};
@@ -112,7 +114,11 @@ struct Installed {
     changing: AtomicBool,
 }
 
-pub(crate) struct Registry(Vec<Installed>);
+pub(crate) struct Registry(
+    Vec<Installed>,
+    #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+    Option<panel_fixture::ProofRecord>,
+);
 
 fn valid_name(value: &str) -> bool {
     !value.is_empty()
@@ -261,7 +267,20 @@ impl Registry {
             }
             entries
         };
-        Ok(Self(entries))
+        Self::from_entries(entries)
+    }
+    fn from_entries(entries: Vec<Installed>) -> io::Result<Self> {
+        #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+        let proof = if desktop::isolated() {
+            Some(panel_fixture::ProofRecord::register(&entries)?)
+        } else {
+            None
+        };
+        Ok(Self(
+            entries,
+            #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
+            proof,
+        ))
     }
     pub(crate) fn list(&self) -> Vec<ExtensionInfo> {
         self.0.iter().map(Installed::info).collect()
@@ -402,6 +421,12 @@ pub(crate) fn authorized(message: &tauri::ipc::InvokeMessage<tauri::Wry>) -> boo
 }
 
 fn allowed(label: &str, command: &str) -> bool {
+    // An embedded child never inherits the main document's application commands.
+    if label == "extension-native-proof"
+        || (!matches!(label, "main" | "popover") && !label.starts_with(PREFIX))
+    {
+        return false;
+    }
     if command == "manage_extension" {
         return label == "main";
     }
@@ -415,6 +440,32 @@ fn allowed(label: &str, command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn child_view_does_not_inherit_main_or_overlay_grants() {
+        for command in [
+            "probe",
+            "manage_extension",
+            "overlay_source",
+            "overlay_summary",
+        ] {
+            assert!(!allowed("extension-native-proof", command));
+        }
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let grants = config["app"]["security"]["capabilities"]
+            .as_array()
+            .unwrap();
+        for grant in grants {
+            assert!(grant.get("windows").is_none());
+            let views = grant["webviews"].as_array().unwrap();
+            assert!(
+                views
+                    .iter()
+                    .all(|v| matches!(v.as_str(), Some("main" | "popover")))
+            );
+        }
+    }
+
     #[test]
     fn bundled_overlay_is_disabled_until_granted_and_bound_to_its_package() {
         let root = tempfile::tempdir().unwrap();
@@ -430,13 +481,18 @@ mod tests {
         assert!(allowed("main", "manage_extension"));
         assert!(!allowed("popover", "manage_extension"));
         pkg.set_enabled(true).unwrap();
-        let registry = Registry(vec![load()]);
+        let registry = Registry::from_entries(vec![load()]).unwrap();
         assert!(registry.owner(&id).is_ok());
         assert!(registry.owner("main").is_err());
         let other = Installed::load(root.path(), format!("{BUILTIN} ").as_bytes()).unwrap();
         assert!(!other.enabled.load(Ordering::Acquire));
         pkg.set_enabled(false).unwrap();
-        assert!(Registry(vec![load()]).owner(&id).is_err());
+        assert!(
+            Registry::from_entries(vec![load()])
+                .unwrap()
+                .owner(&id)
+                .is_err()
+        );
     }
     #[test]
     fn invalid_extensions_cannot_register_unknown_powers_or_out_of_bounds_surfaces() {

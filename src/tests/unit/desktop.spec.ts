@@ -1,5 +1,8 @@
+import ExtensionPanel from '../../features/extensions/ExtensionPanel.vue'
+import {panelCatalog,catalogKey,type Catalog,type PanelRecord} from '../../features/extensions/panelCatalog'
+import ExtensionCenter from '../../features/extensions/ExtensionCenter.vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -66,20 +69,22 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function open(page = 'overview') {
+async function open(page = 'overview',catalog?:Catalog) {
   const pinia = createPinia()
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       {path:'/overview', name:'overview', component:Overview},
       {path:'/settings', name:'settings', component:Settings},
+      {path:'/extensionCenter',name:'extensionCenter',component:ExtensionCenter},
+      {path:'/extensionPanel',name:'extensionPanel',component:ExtensionPanel},
       {path:'/clients', name:'clients', component:Agents, props:{page:'clients'}},
       {path:'/projects', name:'projects', component:Agents, props:{page:'projects'}},
       ...['skills', 'mcp', 'plugins', 'instructions', 'analytics', 'monitor', 'sessions', 'history'].map(name => ({path:'/' + name, name, component:empty})),
     ],
   })
   await router.push({name:page})
-  const view = mount(App, { attachTo: document.body, global: { plugins: [pinia, router] } })
+  const view = mount(App, { attachTo: document.body, global: { plugins: [pinia, router],provide: catalog?{[catalogKey as symbol]:catalog}:{} } })
   wrapper = view
   await flushPromises()
   const click = async (text: string) => {
@@ -326,7 +331,7 @@ it('requires an explicit grant and keeps overlay visibility separate from enabli
     await flushPromises()
   }
   await search()
-  expect(router.currentRoute.value.fullPath).toBe('/settings#extensions')
+  expect(router.currentRoute.value.fullPath).toBe('/extensionCenter?entry=sample.clock')
   expect(actions).toEqual([])
   expect(view.get('#extensions').text()).not.toContain("today's token count")
   await click('Enable and show')
@@ -863,4 +868,29 @@ it('client quota snapshots react to scoped events without reading the full overv
   await flushPromises()
   expect(document.activeElement).toBe(actions.get('.project-menu summary').element)
   expect(calls.mock.calls.some(([command]) => command === 'unregister')).toBe(false)
+})
+
+it('navigates a synthetic registered panel through center, sidebar and Ctrl+K after unpin; restores focus after revocation',async()=>{
+  mockIPC(cmd=>{
+    if(cmd==='get_desktop_state')return state
+    if(cmd==='set_tray_language')return null
+    if(cmd==='global_search'||cmd==='list_agents')return []
+    throw Error(cmd)
+  },{shouldMockEvents:true})
+  const entry:PanelRecord={id:'fixture.reader',digest:'known',granted:null,title:{zh:'阅读台',en:'Offline Reader'},description:{zh:'测试',en:'Synthetic'},retained:{zh:'无',en:'None'},domains:[],version:'1.0'}
+  const records=ref<PanelRecord[]>([entry]),close=vi.fn()
+  const catalog=panelCatalog({records,grant:async()=>{records.value=[{...entry,granted:'known'}]},revoke:async()=>{records.value=[entry]},open:async()=>close},localStorage)
+  const {view,router,click}=await open('extensionCenter',catalog)
+  expect(view.find('nav a[aria-label="Offline Reader"]').exists()).toBe(false)
+  await click('Enable…');await click('Enable and open');expect(router.currentRoute.value.name).toBe('extensionPanel')
+  expect(view.get('nav a[aria-label="Offline Reader"]').attributes('aria-current')).toBe('page')
+  await router.push({name:'extensionCenter'});await flushPromises();expect(close).toHaveBeenCalledOnce()
+  await click('Unpin');expect(view.find('nav a[aria-label="Offline Reader"]').exists()).toBe(false)
+  window.dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,key:'k'}));await flushPromises()
+  await view.get('[role=combobox]').setValue('Offline Reader');await flushPromises()
+  await view.get('[role=option]').trigger('click');await flushPromises()
+  expect(router.currentRoute.value).toMatchObject({name:'extensionPanel',query:{panel:entry.id}})
+  records.value=[{...entry,digest:'updated',granted:'known'}];await flushPromises()
+  expect(router.currentRoute.value).toMatchObject({name:'extensionCenter',query:{entry:entry.id,panelStatus:'unavailable'}})
+  expect(view.text()).toContain('review permissions again');expect(document.activeElement?.id).toBe('extension-'+entry.id)
 })

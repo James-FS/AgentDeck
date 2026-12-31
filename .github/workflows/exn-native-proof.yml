@@ -1,0 +1,56 @@
+name: EXN offline panel proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/exn-native-proof.yml'
+      - 'extensions/native-proof/**'
+      - 'src-tauri/src/extensions/**'
+      - 'src-tauri/src/desktop/mod.rs'
+      - 'src-tauri/tauri.conf.json'
+      - 'src-tauri/Cargo.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: exn-native-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-panel:
+    # Real WebView2 on a hosted image; no mock and no weakening of browser policy.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - run: npm.cmd ci --prefix src
+      - name: Test bounded, offline evidence collectors
+        run: node --test extensions/native-proof/test-start-process.mjs extensions/native-proof/test-grant-observation.mjs
+      - name: Record hosted desktop and Evergreen version
+        run: |
+          $pv = Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -Name pv -ErrorAction SilentlyContinue
+          Write-Host "image=$env:ImageOS version=$env:ImageVersion; interactive=$([Environment]::UserInteractive); session=$((Get-Process -Id $PID).SessionId); WebView2=$pv"
+      - name: Build isolated debug application with offline fixture (no release feature)
+        working-directory: src-tauri
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'work/exn-native-target'
+          cargo test --locked --features exn-native-proof grant_is_specific_to_registered_identity_and_exact_bytes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --features exn-native-proof
+      - name: Exercise native WebView2 child, Worker cleanup and Chestnut coexistence
+        run: node extensions/native-proof/test.mjs
+      - name: Collect only synthetic evidence (never the WebView user profile)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exn-offline-proof
+          path: |
+            work/exn-evidence-*/result.json
+            work/exn-evidence-*/panel-*.png
+          if-no-files-found: warn

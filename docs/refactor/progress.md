@@ -9,6 +9,8 @@
 
 ## EXN 扩展中心与资讯
 
+2026-12-31 · #9 独立分支进行中。已准备离线原生判定载体、扩展中心目录/旧设置入口与 Ctrl+K、V2EX 数据样板和七源[逐源实证](exn-source-evidence.md)。真实资讯包未注册、未联网；生产接线仍待 EXN-01/03 门禁。
+
 2026-12-30 · P7 增量。[实施方案](extension-center-news-plan.md)与[交接](handoff-extension-center-news.md)已编写，工程未开始。Lead 按方案 §6 派工。EXN-01 面板权限原型与 EXN-03 七源核验可先行，随后接入 EXN-02 中心、EXN-03 联网样板、EXN-04/05 资讯及 EXN-06 独审复测。原生 Plugins、栗子和发布暂停状态保持。后续推送和第三方市场不计入本轮交付。
 
 ## P7 · 首个本地扩展「栗子」 · 2026-12-30
@@ -638,3 +640,10 @@ Lead 负责总览、用量、监控、托盘、共用样式、图标、界面文
 总览合并后台刷新（F9、F28、F29、F31）。同一查询进行中时，后续后台通知合并为一次补查。手动刷新和统计范围切换立即执行，并使旧查询结果失效。隔离验证目录为 `work/overview-refresh-queue-1230`。
 
 2026-12-30 15:43（UTC+8）按用户授权启动[合并后台刷新的预览版](../../work/overview-refresh-queue-live-1230/AgentDeck.exe)，继续使用现有数据。程序及原生窗口已启动，最新实例的总览检查在用户按 Esc 后停止。接手先读[桌面交接](handoff-desktop-optimization.md)。
+
+
+## EXN-01～06 独立扩展中心与资讯插件 · 2026-12-31
+
+[Issue #9](https://github.com/James-FS/AgentDeck/issues/9) · [独立开发 PR #11](https://github.com/James-FS/AgentDeck/pull/11) · [七源核验证据](exn-source-evidence.md) · [隔离打包交接](exn-package-acceptance.md)
+
+已实现通用面板目录、确认启用、固定与排序、Ctrl+K 及回退焦点，宿主未授予生产面板。零权限独立资讯包可重建，合成界面和读取状态、稍后读通过；V2EX / IT之家日榜 / GitHub Trending 的官方响应已用于独立匿名适配器观测，其余四源受阻。Windows 原生隔离、实例和撤权负例需在确切提交上完成并独审。当前不接生产网络/存储/外链，不合并或关闭 Issue，不签收 EXN-06/P7。云端 Chromium、Windows 进程缩放及系统 DPI 是不同验证。最新证据见 PR 的具体 commit/checks；任何运行中的测试尚不算通过。

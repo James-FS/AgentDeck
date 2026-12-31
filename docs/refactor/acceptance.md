@@ -8,6 +8,8 @@
 
 ## EXN 扩展中心与资讯
 
+2026-12-31 · #9 阶段验证（非产品签收）：隔离 Chromium 跑通离线文本面板与 Worker；前端 build、155 项单测、87 项全量浏览器回归及额外的取消离页保护测试通过，UI token 零发现。资讯纯函数 5 项离线测试通过。首次 Windows 原生专用 CI 在编译处失败，不能作为原生隔离证据；带 Wry 类型修复后须复跑。原生 WebView2、安全否定证据、桌面成品新闻链路、DPI/P7/Q1 不据此签收。[七源联网核验](exn-source-evidence.md)单列，不等同宿主联网授权。
+
 2026-12-30 · Windows / PowerShell，main / 55b9a2a。本次仅交付[方案](extension-center-news-plan.md)与[交接](handoff-extension-center-news.md)。已核对 Git 现场、现有扩展契约、导航、网络边界及回归入口。git diff --check 通过，Git 提示后续会按工作树设置转换 CRLF。PowerShell 已核对新增文档的本地链接、六张任务卡编号和行尾空白。
 
 未运行工程构建、自动化测试、真实来源连通、Windows 原生面板隔离、三档缩放或独审。上一轮可交互示意仅用模拟数据，不能作为产品验收结果。EXN-01 至 EXN-06 待下一会话逐项记录，P7 状态不变。
@@ -762,3 +764,11 @@ Windows x64，Node.js 24.22.3，Rust 1.100.1。隔离副本 `work/neutral-ui-123
 **总览后台通知合并复验（F9、F28、F29、F31）。** Windows 隔离副本 `work/overview-refresh-queue-1230` 通过前端构建、单元测试 140/140、端到端 78/78。延迟 IPC 验证同一查询未返回时，4 次通知只启动 1 次查询，返回后补查 1 次。旧版在相同场景发出 4 次请求。验证手动刷新和切换维度立即执行，旧结果和旧范围的待执行请求失效。Edge 三档 DPR 的 12 对同场景截图像素一致，沿用原调试后端的 WebView2 三档各通过 11 页。实机仍为上一预览版。[端到端日志](../../work/overview-refresh-queue-1230/e2e.log) · [旧版对照](../../work/overview-refresh-queue-1230/baseline-e2e.log) · [WebView2](../../work/overview-refresh-queue-1230/webview.log)
 
 **总览后台通知合并实机启动。** 2026-12-30 15:43（UTC+8）按用户授权启动基于当前工作树的 Release 预览版。构建前复制并核对 211 个输入，包含 26 个「栗子」专属输入。隔离副本 `work/overview-refresh-queue-live-1230` 通过 `npm.cmd ci`、`npm.cmd run build`、`npm.cmd test`（140/140）、`npm.cmd run test:e2e -- --config playwright.live-check.config.ts --workers=2`（78/78）、`cargo.exe build --offline --locked --release --features custom-protocol -j 5` 和版本自检。链接提示 LNK4099。原生窗口可见，用户在进入总览前按 Esc 停止了界面操作。16:21 复核进程路径、单实例响应和文件摘要，构建输入与工作树一致；总览加载与请求合并仍待在最新实例核对。[端到端日志](../../work/overview-refresh-queue-live-1230/e2e.log) · [版本自检](../../work/overview-refresh-queue-live-1230/verify-preview.log)
+
+### EXN-05：门禁前离线阅读包验收
+
+独立的零权限 `extensions/news/news.adext` 未注册到发行版。在两套合成 Chromium 流程中验证中英、宽窄与明暗模式、七源状态、纯文本摘要、外部打开拒绝/成功、稍后读、焦点返回、来源显隐与排序、清除确认及取消；实际打包的 Worker 空授权无资讯。打包可重复；本项不验收七源生产联网、宿主落盘、系统实际外链或 Windows 原生布局。
+
+### EXN-02：目录交互（无新增生产宿主权限）
+
+真实 Shell、目录、侧栏、Ctrl+K 及单一 `extensionPanel?panel=<id>` 路由共享同一面板注册快照。准入状态只来自宿主；排序、固定和最近路由只是本地显示偏好。无注册表时不显示假资讯。桌宠仍使用原方法，不显示面板开关。合成注册关卡覆盖取消零授权/打开、内容过期需重审、异步打开失败不丢已启用状态、重试、离开/迟到释放、键盘排序、取消固定后搜索打开、未知或被撤权路由回中心。真实宿主连接、实际停止在途请求、系统 DPI/托盘/发行包和七源生产回归后续单列，不能以合成注册验收。
