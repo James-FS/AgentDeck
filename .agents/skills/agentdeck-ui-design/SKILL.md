@@ -1,6 +1,6 @@
 ---
 name: agentdeck-ui-design
-description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆盖 Vue 页面、导航、分栏、用量图表、液态玻璃、弹窗与托盘浮窗，要求对照实图和 Windows 三档缩放验收。
+description: 设计、实现或审查 AgentDeck 客户端界面时使用。覆盖 Vue 页面、导航、分栏、用量图表、液态玻璃、弹窗与托盘浮窗；按任务选择实图与交互证据，正式 UI 验收保留 Windows 三档缩放。
 ---
 
 # AgentDeck 桌面工作台
@@ -117,7 +117,7 @@ npm.cmd run test:e2e -- --workers=2
 ```
 
 - 在 `test-results/playwright` 查看 [工作台用例](../../../src/tests/e2e/workbench.spec.ts)、[P1 基线](../../../src/tests/e2e/p1.spec.ts) 和 [项目文档](../../../src/tests/e2e/project-documents.spec.ts)。Edge 合成 IPC 验证三档 DPR、页面几何、键盘与材质。保留浏览器演示页字号 ≤5 档、最大最小比 ≤2、图标 ≤3 档的约束。
-- Windows 每轮核对 100%、125%、150%。在副本 `src-tauri` 设置 `$env:CARGO_TARGET_DIR = Join-Path (Resolve-Path ..) 'target'`，运行 `cargo.exe build --offline --locked`。回副本 `src` 运行 `node ../../../.agents/skills/agentdeck-ui-design/scripts/webview.mjs`。该[脚本](scripts/webview.mjs)在新建的 `ui-webview-*` 下使用隔离调试程序与合成配置，记录实际 DPR、CSS 视口和 11 页截图。不要传入正式程序、现有配置或用户资料。
+- 正式 UI 验收按项目约定核对 Windows 100%、125%、150%。日常迭代按受影响页面和风险先做定向检查，不能将局部验证记作三档验收通过。在副本 `src-tauri` 设置 `$env:CARGO_TARGET_DIR = Join-Path (Resolve-Path ..) 'target'`，运行 `cargo.exe build --offline --locked`。回副本 `src` 运行 `node ../../../.agents/skills/agentdeck-ui-design/scripts/webview.mjs`。该[脚本](scripts/webview.mjs)在新建的 `ui-webview-*` 下使用隔离调试程序与合成配置，记录实际 DPR、CSS 视口和 11 页截图。不要传入正式程序、现有配置或用户资料。
 - 改动相关页覆盖中文和英文、浅色和深色、普通和玻璃。核对 1280×800、1440×900、1920×1080、960/961px 断点、800×600。对照改前改后，检查最窄详情栏、长路径、错误和选中状态。涉及浮窗时单独核对浮窗。
 - 区分 Edge 模拟 IPC、Windows WebView2 进程级缩放、系统显示缩放和实际托盘点击。缺少哪一层就明确写出，不自行更改用户全局显示设置。
 

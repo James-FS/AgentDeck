@@ -1,6 +1,6 @@
 # AgentDeck 持续集成与本机检查
 
-**GitHub Actions 尚未运行。** [工作流](../../.github/workflows/p0-checks.yml)调用 [check.ps1](../../src-tauri/check.ps1)，执行格式、Rust 测试、严格 Clippy、绑定一致性、前端依赖安装与构建、Windows Release 构建。Vitest、Playwright 和发行包验证单独执行。[最近一次完整本机复验](p7-release-gap-audit.md#p7-额度更新数据包与插件)记录了这些检查的实际范围。
+**已验证的示例**：`main@2190e715` 的 [Windows P0 运行通过](https://github.com/James-FS/AgentDeck/actions/runs/52898892198)。旧快照的“尚未运行”只指当时。 [工作流](../../.github/workflows/p0-checks.yml)调用 [check.ps1](../../src-tauri/check.ps1)，执行格式、Rust 测试、严格 Clippy、绑定一致性、前端依赖安装与构建、Windows Release 构建。Vitest、Playwright 和发行包验证单独执行。[最近一次完整本机复验](p7-release-gap-audit.md#p7-额度更新数据包与插件)记录了这些检查的实际范围。
 
 以下为 P0 工作流建立过程与历史复验。请按[开发指南](p7-developer-guide.md)隔离本地构建，避免在工作树原件直接运行会安装依赖和导出绑定的检查脚本。
 

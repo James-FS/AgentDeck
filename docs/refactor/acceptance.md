@@ -2,11 +2,13 @@
 
 > **P7 待产品负责人签收。** [签收材料](#p7-23-产品签收材料)汇总当前缺项。查[本机能力复验](#p7-本机能力复验)和 [Q1 复验](#q1-本机隔离复验结果)时，请按各自的构建与样本区分结论。P0–P6 的记录仅适用于当时的范围。
 
-维护：Lead。最后更新：2026-12-30。
+维护：Lead（集成负责人）。最后更新：2026-12-31。
 
 规则（AGENTS.md）：区分**通过 / 失败 / 未运行 / 受阻**；记录环境、命令及结果；不能用旧工程测试替代新工程验证；不得削弱断言或隐藏失败；未验证项不得记为通过。
 
 ## EXN 扩展中心与资讯
+
+**2026-12-31 · 离线阶段合并记录（非产品签收）。** [PR #11](https://github.com/James-FS/AgentDeck/pull/11) 合并到 `main@2190e715`，[普通 Windows P0 检查通过](https://github.com/James-FS/AgentDeck/actions/runs/52898892198)。分支末次 [EXN 专项原生检查](https://github.com/James-FS/AgentDeck/actions/runs/52799159693)（`51619d04`）未通过；普通 CI 不能替代 WebView2 隔离、撤权、销毁及独立复核。[剩余验证](exn-package-acceptance.md)仍适用：[Issue #9](https://github.com/James-FS/AgentDeck/issues/9) 未关闭，生产资讯联网未开放，未签收 EXN-06/P7 或发布。以下条目分别保留各次验证的基准。
 
 2026-12-31 · #9 阶段验证（非产品签收）：隔离 Chromium 跑通离线文本面板与 Worker；前端 build、155 项单测、87 项全量浏览器回归及额外的取消离页保护测试通过，UI token 零发现。资讯纯函数 5 项离线测试通过。首次 Windows 原生专用 CI 在编译处失败，不能作为原生隔离证据；带 Wry 类型修复后须复跑。原生 WebView2、安全否定证据、桌面成品新闻链路、DPI/P7/Q1 不据此签收。[七源联网核验](exn-source-evidence.md)单列，不等同宿主联网授权。
 

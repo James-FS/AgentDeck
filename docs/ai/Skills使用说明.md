@@ -1,10 +1,11 @@
 # AgentDeck Skills 使用说明
 
-项目技能存放在当前工作树的 `.agents/skills/<名称>/SKILL.md`。可在对话中点名技能并给出工作目录、目标和边界。若客户端没有自动发现技能，直接提供对应文件路径即可。
+从[根指引的任务入口](../../AGENTS.md#按任务读取技能)选用技能，以下是对应的使用示例。项目技能存放在当前工作树的 `.agents/skills/<名称>/SKILL.md`。可在对话中点名技能并给出工作目录、目标和边界。若客户端没有自动发现技能，直接提供对应文件路径即可。
 
 | 技能 | 适用情况 | 可直接使用的请求 |
 | --- | --- | --- |
 | [agentdeck-trace](../../.agents/skills/agentdeck-trace/SKILL.md) | 定位功能入口和调用方 | 用 agentdeck-trace 只读追踪手动刷新和重建分别调用哪些 Rust 函数。 |
+| [agentdeck-ui-design](../../.agents/skills/agentdeck-ui-design/SKILL.md) | 桌面布局、交互与视觉核对 | 用 agentdeck-ui-design 对照用量分析前后截图，检查筛选范围和窄窗布局；只评审，不改界面。 |
 | [agentdeck-review](../../.agents/skills/agentdeck-review/SKILL.md) | 独立审查与复测 | 用 agentdeck-review 对照指定基准审查窗口重建后的监听释放，单列未验证项。 |
 | [agentdeck-file-safety](../../.agents/skills/agentdeck-file-safety/SKILL.md) | 导入、恢复、链接和写入 | 用 agentdeck-file-safety 审查解除链接时是否可能误删原目录，仅检查代码。 |
 | [diagnosing-bugs](../../.agents/skills/diagnosing-bugs/SKILL.md) | 偶发故障、性能回退 | 用 diagnosing-bugs 分析重复刷新，区分重复事件和重复订阅。 |
