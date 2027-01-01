@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { usePreferences } from '../../app/preferences'
-import { useDesktop } from '../../app/desktop'
+import { Download, Upload } from 'lucide-vue-next'
+import SettingRow from '../../shared/SettingRow.vue'
+import SettingGroup from '../../shared/SettingGroup.vue'
+import { useDesktop, protectDraft } from '../../app/desktop'
 import { commands, type PackageApplied, type PackageError, type PackageExport, type PackagePreview, type PackageSettings } from '../../generated/bindings'
 import PackageContents from './PackageContents.vue'
 
@@ -14,6 +17,7 @@ const importError = ref<PackageError | 'FileRead' | 'SettingsWrite' | 'Event'>()
 const exported = ref<PackageExport>()
 const preview = ref<PackagePreview>()
 const applied = ref<PackageApplied>()
+protectDraft(() => !!preview.value)
 let json = ''
 const settings = (): PackageSettings => ({ theme: ui.theme, language: ui.language })
 function errorText(error: PackageError | 'FileRead' | 'SettingsWrite' | 'Event') {
@@ -109,16 +113,17 @@ async function confirmImport() {
 </script>
 
 <template>
-  <section class="setting packages" aria-labelledby="data-package-heading">
-    <h2 id="data-package-heading">{{ ui.t.desktop.packages }}</h2>
+  <section class="setting packages" :aria-label="ui.t.desktop.packages">
     <p>{{ t.scope }}</p>
     <p class="package-trust">{{ t.trust }}</p>
-    <div>
-      <h3>{{ t.exportTitle }}</h3>
-      <div class="package-actions">
-        <button type="button" :disabled="!!busy" @click="exportPackage(true)">{{ t.export }}</button>
-        <button type="button" :disabled="!!busy" @click="exportPackage(false)">{{ t.exportPreferences }}</button>
-      </div>
+    <SettingGroup>
+      <SettingRow :title="t.exportTitle" :icon="Download">
+        <template #action>
+          <button type="button" :disabled="!!busy" @click="exportPackage(true)">{{ t.export }}</button>
+          <button type="button" :disabled="!!busy" @click="exportPackage(false)">{{ t.exportPreferences }}</button>
+        </template>
+      </SettingRow>
+      <div v-if="busy === 'export' || exportError || exported" class="package-preview">
       <p v-if="busy === 'export'" role="status">{{ t.working }}</p>
       <p v-if="exportError" role="alert">{{ errorText(exportError) }}</p>
       <template v-if="exported">
@@ -127,10 +132,11 @@ async function confirmImport() {
         <p v-if="exported.summary.library_items > exported.content.length">{{ t.omittedItems(exported.summary.library_items - exported.content.length) }}</p>
         <button type="button" :disabled="!!busy" @click="savePackage">{{ t.save }}</button>
       </template>
-    </div>
-    <div>
-      <h3>{{ t.importTitle }}</h3>
-      <label>{{ t.choose }} <input type="file" accept=".json,application/json" :disabled="!!busy" @change="selectFile"></label>
+      </div>
+      <SettingRow :title="t.importTitle" :icon="Upload">
+        <template #action><label>{{ t.choose }} <input type="file" accept=".json,application/json" :disabled="!!busy" @change="selectFile"></label></template>
+      </SettingRow>
+      <div v-if="busy === 'import' || importError || preview || applied" class="package-preview">
       <p v-if="busy === 'import'" role="status">{{ t.working }}</p>
       <p v-if="importError" role="alert">{{ errorText(importError) }}</p>
       <template v-if="preview">
@@ -151,13 +157,16 @@ async function confirmImport() {
         <p>{{ t.beforeImportBackup(applied.backup_file) }}</p>
         <p v-if="applied.credentials_require_rebinding">{{ t.rebind }}</p>
       </div>
-    </div>
+      </div>
+    </SettingGroup>
   </section>
 </template>
 
 <style scoped>
-.packages > div { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; padding-top: 6px }
-.packages > div > * { max-width: 100% }
+.packages > p { margin:0 }
+.package-preview { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-2); padding:var(--s-3) var(--s-4); border-top:1px solid var(--line); min-width:0 }
+.package-preview > * { max-width:100%; min-width:0; overflow-wrap:anywhere }
+.package-preview > button { justify-self:start }
 .package-actions, label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 label { font-size: var(--meta); color: var(--quiet) }
 input[type=file] { max-width: 100%; min-width: 0 }

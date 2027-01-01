@@ -70,7 +70,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function open(page = 'overview',catalog?:Catalog) {
+async function open(page = 'overview',catalog?:Catalog,hash?:string) {
   const pinia = createPinia()
   const router = createRouter({
     history: createMemoryHistory(),
@@ -84,7 +84,7 @@ async function open(page = 'overview',catalog?:Catalog) {
       ...['skills', 'mcp', 'plugins', 'instructions', 'analytics', 'monitor', 'sessions', 'history'].map(name => ({path:'/' + name, name, component:empty})),
     ],
   })
-  await router.push({name:page})
+  await router.push({name:page,hash})
   const view = mount(App, { attachTo: document.body, global: { plugins: [pinia, router],provide: catalog?{[catalogKey as symbol]:catalog}:{} } })
   wrapper = view
   await flushPromises()
@@ -205,9 +205,11 @@ it('syncs tray language, honors unsupported startup and updates pause and startu
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#general')
   expect(calls).toHaveBeenCalledWith('set_tray_language', { language:'en' })
-  expect(view.get('.startup input[type=checkbox]').attributes('disabled')).toBeDefined()
+  expect(view.get('.startup [role=switch]').isVisible()).toBe(true)
+  expect(view.get('.startup [role=switch]').attributes('disabled')).toBeDefined()
+  await click('Collection and data')
   expect(view.text()).toContain('This run')
   expect(view.text()).toContain('Watched folder is missing')
   await click('Pause collection')
@@ -215,14 +217,16 @@ it('syncs tray language, honors unsupported startup and updates pause and startu
   current = { ...current, autostart_supported:true, autostart_enabled:false }
   await emit('desktop-state-changed', {})
   await flushPromises()
-  view.get<HTMLInputElement>('.startup input[type=checkbox]').element.click()
+  await click('General')
+  expect(view.get('.startup [role=switch]').isVisible()).toBe(true)
+  view.get<HTMLButtonElement>('.startup [role=switch]').element.click()
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('set_autostart', { enabled:true })
   await click('简体中文')
   expect(calls).toHaveBeenCalledWith('set_tray_language', { language:'zh' })
 })
 
-it('restores the autostart checkbox when writing startup settings fails', async () => {
+it('restores the autostart switch when writing startup settings fails', async () => {
   const current = { ...state, autostart_supported: true, autostart_enabled: false }
   const calls = vi.fn(command => {
     if (command === 'get_desktop_state') return current
@@ -233,15 +237,16 @@ it('restores the autostart checkbox when writing startup settings fails', async 
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, store } = await open('settings')
-  const checkbox = view.get<HTMLInputElement>('.startup input[type=checkbox]').element
-  expect(checkbox.checked).toBe(false)
-  checkbox.click()
+  const { view, store } = await open('settings',undefined,'#general')
+  const toggle = view.get<HTMLButtonElement>('.startup [role=switch]')
+  expect(toggle.isVisible()).toBe(true)
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  toggle.element.click()
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('set_autostart', { enabled:true })
   expect(store.state?.autostart_enabled).toBe(false)
   expect(view.findAll('[role=alert]').map(alert => alert.text())).toContain('Could not change start-on-sign-in settings')
-  expect(checkbox.checked).toBe(false)
+  expect(toggle.attributes('aria-checked')).toBe('false')
 })
 
 it('shows a startup tray language error on the overview and clears it on the next successful sync', async () => {
@@ -260,7 +265,7 @@ it('shows a startup tray language error on the overview and clears it on the nex
   const { view, router, click, store } = await open()
   expect(calls).toHaveBeenCalledWith('set_tray_language', { language:'en' })
   expect(view.get('footer [role=alert]').text()).toBe('Could not update the tray menu')
-  await router.push('/settings')
+  await router.push('/settings#general')
   await flushPromises()
   await click('简体中文')
   expect(calls).toHaveBeenCalledWith('set_tray_language', { language:'zh' })
@@ -552,7 +557,8 @@ it('requires update verification before confirmation and sends the verified revi
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#version')
+  expect(view.get('#version').isVisible()).toBe(true)
   await click('Check for updates')
   expect(view.text()).toContain('has a verified manifest')
   expect(view.text()).not.toContain('Confirm and stage update')
@@ -584,7 +590,8 @@ it('shows offline, current, update source failures and signature rejection', asy
     if (command === 'preview_app_update') throw 'InvalidSignature'
     throw Error(command)
   }, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#version')
+  expect(view.get('#version').isVisible()).toBe(true)
   await click('Check for updates')
   expect(view.text()).toContain('Offline. The update source is unavailable.')
   result = { Current: { current:'0.1.0' } }
@@ -628,8 +635,9 @@ it('shows the isolated replacement target before confirmation and identifies the
     }
     throw Error(command)
   }, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#version')
   const section = () => view.get('section[aria-labelledby="app-update-heading"]')
+  expect(view.get('#version').isVisible()).toBe(true)
   await click('Check for updates')
   await click('Preview and verify')
   expect(section().text()).toContain('portable/AgentDeck.exe')
@@ -657,7 +665,8 @@ it('separates exported files from informational counts and saves the JSON return
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#packages')
+  expect(view.get('#packages').isVisible()).toBe(true)
   await click('Preview export')
   expect(calls).toHaveBeenCalledWith('export_data_package', { settings:{theme:'system',language:'en'} })
   expect(view.text()).toContain('Files included in the package')
@@ -702,7 +711,8 @@ it('re-previews stale imports and applies settings only after confirmation of th
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#packages')
+  expect(view.get('#packages').isVisible()).toBe(true)
   const input = view.get('input[type=file]')
   Object.defineProperty(input.element,'files',{value:[new File([json],'fixture.json')]})
   await input.trigger('change')
@@ -739,7 +749,8 @@ it('shows actionable managed library errors in data package export and import', 
     if (command === 'export_data_package' || command === 'preview_data_import') throw 'LibraryIo'
     throw Error(command)
   }, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#packages')
+  expect(view.get('#packages').isVisible()).toBe(true)
   await click('Preview export')
   const input = view.get('input[type=file]')
   Object.defineProperty(input.element,'files',{value:[new File(['{}'],'fixture.json')]})
@@ -782,7 +793,8 @@ it('rejects malformed UTF-8 before sending a data package to IPC', async () => {
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view } = await open('settings')
+  const { view } = await open('settings',undefined,'#packages')
+  expect(view.get('#packages').isVisible()).toBe(true)
   const input = view.get('input[type=file]')
   const invalid = new Uint8Array([0x7b, 0xc3, 0x28, 0x7d])
   Object.defineProperty(input.element,'files',{value:[new File([invalid],'fixture.json')]})
@@ -804,7 +816,8 @@ it('distinguishes a pending installer from a completed replacement', async () =>
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#version')
+  expect(view.get('#version').isVisible()).toBe(true)
   await click('Check for updates')
   await click('Preview and verify')
   expect(view.text()).toContain('backs up and replaces')
@@ -824,7 +837,8 @@ it('exports preferences without accessing library content only when selected', a
     throw Error(command)
   })
   mockIPC(calls, { shouldMockEvents: true })
-  const { view, click } = await open('settings')
+  const { view, click } = await open('settings',undefined,'#packages')
+  expect(view.get('#packages').isVisible()).toBe(true)
   await click('Export settings, preferences and counts only')
   expect(calls.mock.calls.some(([key]) => key === 'export_data_package')).toBe(false)
   expect(view.text()).toContain('Library items omitted: 3')
@@ -954,4 +968,64 @@ it('navigates a synthetic registered panel through center, sidebar and Ctrl+K af
   records.value=[{...entry,digest:'updated',granted:'known'}];await flushPromises()
   expect(router.currentRoute.value).toMatchObject({name:'extensionCenter',query:{entry:entry.id,panelStatus:'unavailable'}})
   expect(view.text()).toContain('review permissions again');expect(document.activeElement?.id).toBe('extension-'+entry.id)
+})
+
+it('keeps a verified update draft across settings categories and guards leaving the page', async () => {
+  const calls = vi.fn(command => {
+    if (command === 'get_desktop_state') return state
+    if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas' || command === 'list_agents') return []
+    if (command === 'check_app_update') return { Available:{current:'0.1.0',version:'0.2.0'} }
+    if (command === 'preview_app_update') return { version:'0.2.0',sha256:'fixture',bytes:101,revision:'pinned',fixture:null }
+    throw Error(command)
+  })
+  mockIPC(calls, { shouldMockEvents:true })
+  const { view, router, click } = await open('settings',undefined,'#about')
+  expect(view.get('#version').isVisible()).toBe(true)
+  expect(view.get('#general').isVisible()).toBe(false)
+  await click('Check for updates')
+  await click('Preview and verify')
+  const confirm = vi.spyOn(window,'confirm').mockReturnValue(false)
+  try {
+    await click('General')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(view.get('#general').isVisible()).toBe(true)
+    expect(view.get('#version').isVisible()).toBe(false)
+    await router.push('/overview')
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(router.currentRoute.value.name).toBe('settings')
+    await click('About')
+    expect(view.get('#version').isVisible()).toBe(true)
+    expect(view.get('#version').text()).toContain('pinned')
+    expect(calls.mock.calls.some(([command]) => command === 'confirm_app_update')).toBe(false)
+  } finally { confirm.mockRestore() }
+})
+
+it('copies the actual feedback URL without navigating or using native IPC', async () => {
+  mockIPC(command => {
+    if (command === 'get_desktop_state') return state
+    if (command === 'set_tray_language') return null
+    if (command === 'get_overview_quotas' || command === 'list_agents') return []
+    throw Error(command)
+  }, { shouldMockEvents:true })
+  const { view, router } = await open('settings',undefined,'#version')
+  const writeText = vi.fn(async (_url:string) => {})
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator,'clipboard')
+  Object.defineProperty(navigator,'clipboard',{ configurable:true,value:{writeText} })
+  try {
+    const link = view.get('button[aria-label="Copy link: Report an issue"]')
+    expect(link.isVisible()).toBe(true)
+    await link.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('https://github.com/James-FS/AgentDeck/issues')
+    expect(view.get('#version').text()).toContain('Copied')
+    expect(router.currentRoute.value.hash).toBe('#version')
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await link.trigger('click')
+    await flushPromises()
+    expect(view.get('#version [role=alert]').text()).toContain('Select the address')
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator,'clipboard',oldClipboard)
+    else Reflect.deleteProperty(navigator,'clipboard')
+  }
 })

@@ -116,8 +116,8 @@ async function closeSearch(projectId?: string | null) {
 }
 
 if (current && !popover) {
-  unlisteners.push(router.beforeEach((_to, from) => {
-    if (from.name === 'skills' || from.name === 'plugins' || from.name === 'mcp'
+  unlisteners.push(router.beforeEach((to, from) => {
+    if ((from.name === 'settings' && to.name !== 'settings') || from.name === 'skills' || from.name === 'plugins' || from.name === 'mcp'
       || (from.name === 'projects' && from.query.tab === 'mcp')) {
       return desktop.confirmClose(ui.t.layout.leave)
     }

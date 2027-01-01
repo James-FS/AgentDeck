@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-vue-next'
-import { useDesktop } from '../../app/desktop'
+import { useDesktop, protectDraft } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import { commands, type Agent, type QuotaError, type QuotaState_Serialize, type QuotaSummary_Serialize } from '../../generated/bindings'
 import { antigravity, instanceLabel, planSources, zcodePlans } from '../../shared/display'
@@ -9,7 +9,7 @@ import PlanQuota from './PlanQuota.vue'
 import DeckSelect from '../../shared/DeckSelect.vue'
 import { discoverQuotaOptions, quotaNeedsExpiryUpdate, selectOverviewQuotas, useQuotaDisplay, watchQuotaExpiry, type QuotaOption } from './quotaDisplay'
 
-const props = withDefaults(defineProps<{ agents: Agent[]; quotas?: QuotaSummary_Serialize[] }>(), { quotas: () => [] })
+const props = withDefaults(defineProps<{ agents: Agent[]; quotas?: QuotaSummary_Serialize[]; showHeading?: boolean }>(), { quotas: () => [], showHeading:true })
 const ui = usePreferences()
 const state = useDesktop()
 const displayPrefs = useQuotaDisplay()
@@ -58,6 +58,7 @@ const isAgy = computed(() => quotaAgent.value === antigravity.value)
 const plan = computed(() => zcodePlans.find(item => item.value === quotaAgent.value))
 const isPlan = computed(() => isAgy.value || !!plan.value)
 const apiKey = ref('')
+protectDraft(() => !!apiKey.value)
 const selected = computed(() => props.agents.find(a => a.id === quotaAgent.value))
 const instanceId = computed(() => isPlan.value ? quotaAgent.value : selected.value?.id)
 const quotaState = ref<QuotaState_Serialize>()
@@ -121,7 +122,7 @@ watch(() => state.usage, () => {
 
 <template>
     <section id="quota" tabindex="-1" :aria-label="t.quota" class="quota">
-      <h2>{{ t.quota }}</h2>
+      <h2 v-if="showHeading">{{ t.quota }}</h2>
       <div class="quota-display">
         <div class="display-head">
           <h3 class="quota-subhead">{{ t.quotaDisplayTitle }}</h3>
