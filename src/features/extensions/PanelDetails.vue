@@ -21,7 +21,7 @@ const words=computed(()=>ui.locale==='zh'?{
 }:{
   builtin:'Built-in · Panel',registered:'Registered · Panel',enable:'Enable…',open:'Open',disable:'Disable',pin:'Pin to sidebar',unpin:'Unpin',confirm:'Enable and open',cancel:'Cancel',
   permissions:'Permissions and data',access:'Allowed domains',none:'None',retained:'Stored locally',stop:'Disabling stops reads and removes the sidebar entry. Existing data is kept.',
-  placement:'Sidebar entry',pinned:'Shown in the sidebar',up:'Move up',down:'Move down',enabled:'Enabled',off:'Disabled',changed:'Package updated; review again',
+  placement:'Sidebar entry',pinned:'Show in the sidebar',up:'Move up',down:'Move down',enabled:'Enabled',off:'Disabled',changed:'Package updated; review again',
   error:'Action did not finish. Check the current status and try again.',
 })
 const index=computed(()=>panels.pinned.value.findIndex(p=>p.id===props.panel.id&&p.digest===props.panel.digest))
@@ -118,6 +118,7 @@ async function disable(){
 </template>
 <style scoped>
 .panel-consent { min-width:0; border:1px solid var(--line); border-radius:var(--r-sm); display:grid; gap:var(--s-3); padding:var(--s-4); margin-block:var(--s-4); overflow-wrap:anywhere }
+.panel-consent:focus-visible { outline-width:1px; outline-offset:2px }
 .panel-consent legend,.permission-copy strong { color:var(--ink); font-weight:600; font-size:var(--body) }
 .panel-consent p { margin:0; font-size:var(--meta) }
 .panel-consent label { display:flex; gap:var(--s-2); align-items:center }

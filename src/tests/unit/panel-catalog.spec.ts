@@ -6,6 +6,7 @@ import { createPinia } from 'pinia'
 import { catalogKey,panelCatalog,type PanelKey,type PanelRecord } from '../../features/extensions/panelCatalog'
 import Center from '../../features/extensions/ExtensionCenter.vue'
 import { useDesktop } from '../../app/desktop'
+import type { DesktopState_Serialize } from '../../generated/bindings'
 import Page from '../../features/extensions/ExtensionPanel.vue'
 const record=(id:string):PanelRecord=>({id,digest:'v1',granted:null,version:'1.0',title:{zh:id,en:id},description:{zh:'离线',en:'Local panel'},domains:['example.invalid'],retained:{zh:'偏好',en:'Preferences'}})
 function fixture(initial:PanelRecord[]|null,storage:Pick<Storage,'getItem'|'setItem'>=localStorage) {
@@ -47,18 +48,20 @@ describe('Registered panel UX; no production bridge',()=>{
     const pending=f.c.open(a,document.createElement('div'));f.records.value=[{...a,digest:'changed'}];resolve(close)
     await expect(pending).rejects.toThrow();expect(close).toHaveBeenCalledOnce()
   })
-  async function openCenter(f:ReturnType<typeof fixture>, entry?:string) {
+  async function openCenter(f:ReturnType<typeof fixture>, entry?:string, loaded=true) {
     const router=createRouter({history:createMemoryHistory(),routes:[{name:'extensionCenter',path:'/center',component:Center},{name:'extensionPanel',path:'/panel',component:Page}]})
     await router.push({name:'extensionCenter',query:entry?{entry}:{}})
     const pinia=createPinia()
-    useDesktop(pinia).state={extensions:[],version:'0.1.0',collection_paused:false,autostart_enabled:false,autostart_supported:true,autostart_error:null,tray_ready:true,tray_reason:null,app_data_dir:'/fixture',watcher_sources:[],watcher_error:null,refresh_error:null,last_scan_at:null,last_usage_refresh_at:null,scan_failure:null,usage_failed:false,library_error:null}
+    const desktop=useDesktop(pinia)
+    const initial:DesktopState_Serialize={extensions:[],version:'0.1.0',collection_paused:false,autostart_enabled:false,autostart_supported:true,autostart_error:null,tray_ready:true,tray_reason:null,app_data_dir:'/fixture',watcher_sources:[],watcher_error:null,refresh_error:null,last_scan_at:null,last_usage_refresh_at:null,scan_failure:null,usage_failed:false,library_error:null}
+    if(loaded)desktop.state=initial
     wrapper=mount(defineComponent(()=>()=>h(RouterView)),{attachTo:document.body,global:{plugins:[pinia,router],provide:{[catalogKey as symbol]:f.c}}})
     await flushPromises()
     const view=wrapper
     const button=(label:string)=>view.findAll('button').find(b=>b.text()===label)!
     const click=async(label:string)=>{await button(label).trigger('click');await flushPromises()}
     const detail=async(id:string)=>{await view.get('#extension-'+id).trigger('click');await flushPromises();expect(router.currentRoute.value.query.entry).toBe(id)}
-    return {router,view,button,click,detail}
+    return {router,view,button,click,detail,desktop,initial}
   }
   it('from actual center: catalog, cancel, grant/open failure, retry, return, unpin, reorder, revoke and expired route',async()=>{
     const a=record('one'),b=record('two'),f=fixture([a,b])
@@ -81,6 +84,13 @@ describe('Registered panel UX; no production bridge',()=>{
     await detail('two');await click('Enable…');await click('Enable and open')
     await view.get('.panel-host header a').trigger('click');await flushPromises()
     await click('Move up');expect(f.c.pinned.value.map(r=>r.id)).toEqual(['two','one'])
+    await view.get('.extension-back').trigger('click');await flushPromises()
+    const rows=view.findAll('.extension-enabled-row')
+    expect(rows.map(row=>row.get('.extension-entry').attributes('id'))).toEqual(['extension-two','extension-one'])
+    await rows[0].get('.extension-drag').trigger('dragstart',{dataTransfer:{setData:vi.fn()}})
+    await rows[1].trigger('drop');await flushPromises()
+    expect(f.c.pinned.value.map(r=>r.id)).toEqual(['one','two'])
+    await detail('two')
     await click('Disable');expect(f.c.pinned.value.map(r=>r.id)).toEqual(['one']);expect(button('Enable…').exists()).toBe(true)
     await router.push({name:'extensionPanel',query:{panel:'two'}});await flushPromises();expect(router.currentRoute.value).toMatchObject({name:'extensionCenter',query:{entry:'two',panelStatus:'unavailable'}})
     await router.push({name:'extensionPanel',query:{panel:'unknown'}});await flushPromises();expect(router.currentRoute.value.name).toBe('extensionCenter')
@@ -89,6 +99,15 @@ describe('Registered panel UX; no production bridge',()=>{
     expect(router.currentRoute.value.query).toMatchObject({panel:'one',returnFocus:'one'})
     await view.get('.panel-host header a').trigger('click');await flushPromises()
     expect(router.currentRoute.value.query.focus).toBe('one')
+    expect(document.activeElement?.id).toBe('extension-one')
+  })
+  it('focuses an existing panel deep link when the desktop state arrives without any overlays',async()=>{
+    const f=fixture([record('one')])
+    const {view,desktop,initial}=await openCenter(f,'one',false)
+    expect(view.find('#extension-one').exists()).toBe(false)
+    desktop.state=initial
+    await flushPromises()
+    expect(view.find('#extension-one').exists()).toBe(true)
     expect(document.activeElement?.id).toBe('extension-one')
   })
   it('does not reuse a confirmation after the package digest changes',async()=>{

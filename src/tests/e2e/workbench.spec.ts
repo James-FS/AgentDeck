@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // Load the desktop routes without a WebView or a real client profile.
-async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false) {
-  await page.addInitScript(({ language, theme, label, longTrend, scanFault }) => {
+async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false) {
+  await page.addInitScript(({ language, theme, label, longTrend, scanFault, news }) => {
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
@@ -26,8 +26,10 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
       state: 'Enabled', favorite: false, authored: false, path: instance.root, target: instance.root + '\\example.json',
       definition: kind === 'Plugin' ? { Plugin: { name: 'project-notes' } } : { Mcp: { key: 'local-docs', transport: 'Stdio' } },
     }))
+    let newsEnabled=false
+    const newsCalls:Array<{action:unknown,version:string}>=[]
     Object.assign(window, {
-      isTauri: true,
+      isTauri: true, __AGENTDECK_NEWS__:news,
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label }, currentWebview: { label } },
@@ -37,6 +39,19 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
           switch (command) {
             case 'plugin:window|is_maximized': return false
             case 'set_tray_language': return
+            case 'news_panel': {
+              if(!news)throw Error('News fixture not registered')
+              const {action,version}=args as unknown as {action:unknown,version:string}
+              newsCalls.push({action,version})
+              sessionStorage.setItem('fixture.newsCalls',JSON.stringify(newsCalls))
+              if(action==='Status')return {digest:'news-fixture-digest',enabled:newsEnabled}
+              if(version!=='news-fixture-digest')throw Error('Digest mismatch')
+              if(action==='Grant'){newsEnabled=true;return {digest:version,enabled:true}}
+              if(action==='Revoke'){newsEnabled=false;return {digest:version,enabled:false}}
+              if(action==='Close')return null
+              if(newsEnabled&&action&&typeof action==='object'&&('Open' in action||'Resize' in action))return null
+              throw Error('Missing grant')
+            }
             case 'get_desktop_state': return {
               extensions: [{id:'sample.clock', name:'时钟', name_en:'Clock', version:'0.1.0', title:'显示时钟',
                 title_en:'Show Clock', enabled:false, visible:false, failed:false, activity:false, icon:null,
@@ -116,7 +131,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
         },
       },
     })
-  }, { language, theme, label, longTrend, scanFault })
+  }, { language, theme, label, longTrend, scanFault, news })
 }
 
 const pages = {
@@ -920,4 +935,41 @@ test('compact settings retain the category chooser and navigate existing anchors
   await expect(page.locator('#paths')).toBeVisible()
   await expect(page.getByRole('heading',{name:'Collection and data'})).toBeVisible()
   expect(await page.locator('main').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0)
+})
+
+test('built-in news gallery requires explicit digest-bound review and restores its detail after closing', async ({page})=>{
+  await desktop(page,'en','light','main',false,false,true)
+  await page.setViewportSize({width:800,height:600})
+  await page.goto('/#/extensionCenter')
+  const card=page.locator('[id="extension-agentdeck.news"]')
+  const calls=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture.newsCalls')||'[]') as {action:unknown,version:string}[])
+  await expect(page.locator('.extension-card')).toHaveCount(2)
+  await expect(card.locator('img')).toBeVisible()
+  await expect(card).toContainText('Sample data')
+  await card.click()
+  await expect(page.getByRole('button',{name:'Enable…'})).toBeVisible()
+  await expect(page.getByText('api.zhihu.com',{exact:false})).toBeVisible()
+  await page.getByRole('button',{name:'Enable…'}).click()
+  await expect(page.locator('fieldset')).toContainText('Existing data is kept.')
+  await page.getByRole('button',{name:'Cancel'}).click()
+  expect((await calls()).map(call=>call.action)).toEqual(['Status'])
+  await page.getByRole('button',{name:'Enable…'}).click()
+  await page.getByRole('button',{name:'Enable and open'}).click()
+  await expect(page).toHaveURL(/extensionPanel\?panel=agentdeck.news&returnEntry=agentdeck.news/)
+  await expect.poll(async()=> (await calls()).some(call=>call.version==='news-fixture-digest'&&typeof call.action==='object'&&call.action!==null&&'Open' in call.action)).toBe(true)
+  expect((await calls()).filter(call=>call.action==='Grant')).toEqual([{action:'Grant',version:'news-fixture-digest'}])
+  await expect(page.locator('nav a[aria-label="News"]')).toHaveAttribute('aria-current','page')
+  await page.locator('.panel-host header a').click()
+  await expect(page).toHaveURL(/extensionCenter\?entry=agentdeck.news/)
+  await expect.poll(async()=> (await calls()).some(call=>call.action==='Close'&&call.version==='news-fixture-digest')).toBe(true)
+  await expect(card).toBeFocused()
+  await page.getByRole('button',{name:'Unpin',exact:true}).click()
+  await expect(page.locator('nav a[aria-label="News"]')).toHaveCount(0)
+  await page.getByRole('button',{name:'Disable',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Enable…'})).toBeVisible()
+  expect((await calls()).filter(call=>call.action==='Revoke')).toEqual([{action:'Revoke',version:'news-fixture-digest'}])
+  await page.getByRole('link',{name:'Back to Extension Center'}).click()
+  await expect(page.locator('.extension-card')).toHaveCount(2)
+  await expect(card).toBeFocused()
+  await expect(page.getByRole('button',{name:/install|download/i})).toHaveCount(0)
 })

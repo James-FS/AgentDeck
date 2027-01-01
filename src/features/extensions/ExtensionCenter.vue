@@ -85,7 +85,7 @@ async function locate(id:unknown){
 function repeat(event:Event){if(route.query.entry===(event as CustomEvent<unknown>).detail)void locate(route.query.entry)}
 onMounted(()=>window.addEventListener('focus-extension-entry',repeat))
 onUnmounted(()=>window.removeEventListener('focus-extension-entry',repeat))
-watch(()=>[route.query.entry,route.query.focus,items.value.map(item=>item.id).join('|'),selected.value?.kind==='panel'?selected.value.panel.digest:undefined],()=>{void locate(route.query.entry??route.query.focus)},{flush:'post',immediate:true})
+watch(()=>[route.query.entry,route.query.focus,catalogLoading.value,items.value.map(item=>item.id).join('|'),selected.value?.kind==='panel'?selected.value.panel.digest:undefined],()=>{void locate(route.query.entry??route.query.focus)},{flush:'post',immediate:true})
 </script>
 
 <template>
@@ -135,6 +135,7 @@ watch(()=>[route.query.entry,route.query.focus,items.value.map(item=>item.id).jo
                 <div class="extension-card-title"><strong>{{ item.name }}</strong><small>v{{ item.version }}</small></div>
                 <small>{{ item.type }} · {{ item.status }}</small>
                 <p>{{ item.description }}</p>
+                <small v-if="item.preview" class="extension-compact-preview-label">{{ text.preview }}</small>
                 <span class="extension-card-cta">{{ text.details }} <ChevronRight :size="14" aria-hidden="true"/></span>
               </div>
             </RouterLink>
@@ -179,17 +180,31 @@ watch(()=>[route.query.entry,route.query.focus,items.value.map(item=>item.id).jo
 .extension-card-copy { display:grid; flex:1; gap:var(--s-1); min-width:0; padding:var(--s-3) }
 .extension-card-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--s-2) }
 .extension-card-title strong { font-size:var(--body); font-weight:600 }
+.extension-compact-preview-label { display:none }
 .extension-card-copy p { margin:var(--s-1) 0; color:var(--quiet); font-size:var(--meta); overflow-wrap:anywhere }
 .extension-card-cta { display:flex; align-items:center; gap:var(--s-1); color:var(--accent); font-size:var(--meta); margin-top:auto; padding-top:var(--s-2) }
 .extension-back { display:flex; gap:var(--s-1); align-items:center; width:max-content; max-width:100%; color:var(--quiet); font-size:var(--meta); text-decoration:none }
 .extension-back:hover { color:var(--ink) }
 .extension-detail { min-width:0 }
 .extension-detail-hero { display:flex; gap:var(--s-3); align-items:flex-start; flex-wrap:wrap; padding-block:var(--s-2); min-width:0 }
+.extension-detail-hero:focus-visible { outline-width:1px; outline-offset:2px; border-radius:var(--r-xs) }
 .extension-detail-mark { width:48px; height:48px }
 .extension-detail-copy { flex:1 1 250px; min-width:0; overflow-wrap:anywhere }
-.extension-detail-copy h2 { margin:0; font-size:var(--title) }
+.extension-detail-copy h2 { margin:0; font-size:var(--title); color:var(--ink); font-weight:600 }
 .extension-detail-copy p { margin:var(--s-1) 0 0 }
 .extension-detail-actions { display:flex; gap:var(--s-2); flex-wrap:wrap; align-items:center; margin-inline-start:auto }
 .extension-state-active { color:var(--accent) }
-@container (max-width:560px) { .extension-gallery { grid-template-columns:1fr }.extension-card { max-width:none } }
+@container (max-width:560px) {
+  .extension-gallery { grid-template-columns:1fr }
+  .extension-card { display:grid; grid-template-columns:minmax(90px,32%) minmax(0,1fr); align-items:center; max-width:none }
+  .extension-preview,.extension-card-mark { margin:var(--s-3) 0 var(--s-3) var(--s-3); border:1px solid var(--line); border-radius:var(--r-xs) }
+  .extension-preview small { display:none }
+  .extension-compact-preview-label { display:block; font-size:var(--small) }
+}
+@container (max-width:340px) {
+  .extension-card { display:flex }
+  .extension-preview,.extension-card-mark { margin:0; border:0; border-bottom:1px solid var(--line); border-radius:0 }
+  .extension-preview small { display:block }
+  .extension-compact-preview-label { display:none }
+}
 </style>
