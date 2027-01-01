@@ -1,16 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { DesktopState_Serialize, ProjectDocument, UsageGroup_Serialize } from '../../generated/bindings'
 
 async function fixture(page: Page, theme = 'light', material = 'plain', language = 'en') {
   await page.addInitScript(({ theme, material, language }) => {
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', material)
     localStorage.setItem('ui.language', language)
-    type RecordRow = {
-      id: string; path: string; external: boolean; status: string
-      properties: { alias: string; pinned: boolean; category: string; position: number }
-    }
+    type RecordRow = ProjectDocument
     const document: RecordRow = {
-      id: 'doc:design', path: 'docs/architecture-and-acceptance-with-a-long-file-name.md', external: false,
+      id: 'doc:design', path: 'docs/architecture-and-acceptance-with-a-long-file-name.md', external: false, target:'D:\\isolated\\Workspace\\docs\\architecture-and-acceptance-with-a-long-file-name.md',
       properties: { alias: 'Design notes', pinned: true, category: 'Design', position: 0 }, status: 'Available',
     }
     let documents = [document]
@@ -25,11 +23,13 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
       measured_tps: 60, estimated_tps: 30, unavailable: 1, avg_ttft_ms: 1500, avg_request_ms: 4333.33,
       measured_samples: 2, estimated_samples: 1, ttft_samples: 2, duration_samples: 3,
       cache_samples: 0, cache_hits: null, cache_input: null, complete_tokens: 4,
-    }
+      turn_samples:0, turn_ttft_samples:0, avg_turn_ms:null, avg_turn_ttft_ms:null, turn_tps:null,
+    } satisfies UsageGroup_Serialize
     const historical = { record_key: 'd', occurred_at_ms: now, model: 'test-model', output_tokens: 90,
       effective_ms: null, ttft_ms: null, request_duration_ms: null, speed: null, evidence: 'HistoricalUnknown' }
     Object.assign(window, {
       isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
         transformCallback: () => 1,
@@ -61,7 +61,7 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
               if (++nextSelection === 1) return null
               return { token: 'selection', documents: [{ path: 'D:\\isolated\\reference.md', external: true }] }
             case 'confirm_project_documents':
-              documents = [...documents, { ...document, id: 'doc:external', path: 'D:\\isolated\\reference.md', external: true,
+              documents = [...documents, { ...document, id: 'doc:external', path: 'D:\\isolated\\reference.md', external: true, target:'D:\\isolated\\reference.md',
                 properties: (args.properties as RecordRow['properties'][])[0] }]
               return ['doc:external']
             case 'unbind_project_document':
@@ -73,7 +73,12 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
               editable: command === 'read_project_document', template_tracking: null,
               text: '# Local design\n\n**Only local content**\n\n- First\n- Second\n\n[Reference](https://example.test/ref)\n\n![remote image](https://example.test/img)\n\n<img src="https://example.test/raw" onerror="window.xss=true">',
             }
-            case 'get_desktop_state': return { extensions: [], paused: true, autostart: false, refreshing: false, tray_ready: true }
+            case 'get_desktop_state': return {
+              extensions:[], collection_paused:false, autostart_enabled:false,autostart_supported:true,autostart_error:null,
+              tray_ready:true,tray_reason:null,version:'0.1.0',app_data_dir:'D:\\isolated\\AgentDeck',
+              watcher_sources:[instance.root],watcher_error:null,refresh_error:null,scan_failure:null,
+              usage_failed:false,library_error:null,last_scan_at:null,last_usage_refresh_at:null,
+            } satisfies DesktopState_Serialize
             default: return command.startsWith('plugin:event|') ? 1 : null
           }
         },
@@ -83,11 +88,13 @@ async function fixture(page: Page, theme = 'light', material = 'plain', language
 }
 
 test('binds a selected external file, previews inert Markdown, and unbinds only that entry', async ({ page }) => {
-  const requests: string[] = []
+  const requests: string[] = [], errors: string[] = []
+  page.on('pageerror',error=>errors.push(error.message))
   await page.route('https://example.test/**', route => { requests.push(route.request().url()); return route.abort() })
   await fixture(page)
   await page.goto('/#/projects')
-  await page.getByRole('link', { name: 'Open workspace' }).click()
+  await page.getByRole('link', { name: 'Open workspace · Workspace', exact:true }).click()
+  await expect(page).toHaveURL(/#\/projects\?workspace=project:demo$/)
   await expect(page.getByRole('link', { name: 'Skills', exact: true }).and(page.locator('.workspace-overview a'))).toHaveAttribute('href', /workspace=project:demo&tab=skills/)
   await expect(page.locator('.workspace-overview a[href*="tab=mcp"]')).toHaveAttribute('href', /workspace=project:demo&tab=mcp/)
   await expect(page.getByRole('navigation', { name: 'Project workspace' }).getByRole('link', { name: 'Sessions' })).toHaveAttribute('href', /project=D:/)
@@ -124,9 +131,11 @@ test('binds a selected external file, previews inert Markdown, and unbinds only 
   await page.locator('.remove .cancel').click()
   await expect(menu).toBeFocused()
   await expect(page.locator('.remove')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
 
 test('shows instruction bytes, template composition and read-only profile impact', async ({ page }, info) => {
+  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message))
   await fixture(page, 'dark', 'glass')
   await page.goto('/#/projects?workspace=project:demo&tab=instructions')
   await page.getByRole('combobox', { name: 'Instance', exact: true }).click()
@@ -138,6 +147,7 @@ test('shows instruction bytes, template composition and read-only profile impact
   await expect(page.locator('.markdown-preview')).toContainText('Only local content')
   await page.screenshot({ path: info.outputPath('instructions.png'), fullPage: true })
   await page.getByRole('link', { name: 'Documents', exact: true }).click()
+  await expect(page).toHaveURL(/#\/projects\?workspace=project:demo&tab=documents$/)
   await page.getByRole('button', { name: 'Design notes' }).click()
   await page.getByRole('button', { name: 'View source' }).click()
   await page.getByRole('button', { name: 'Edit document' }).click()
@@ -165,6 +175,7 @@ test('shows instruction bytes, template composition and read-only profile impact
   await expect(page.getByText('Would change', { exact: true })).toBeVisible()
   await expect(page.getByText(/affect its other projects/)).toBeVisible()
   await page.screenshot({ path: info.outputPath('profile.png'), fullPage: true })
+  expect(errors).toEqual([])
 })
 
 test('explains session coverage and missing timing from indexed usage', async ({ page }, info) => {
