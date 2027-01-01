@@ -1,7 +1,7 @@
 //! Local overlay packages. Only the shipped package and explicit development
 //! packages in an isolated debug profile participate. No install scripts.
-mod overlay;
 pub(crate) mod news;
+mod overlay;
 #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
 pub(crate) mod panel_fixture;
 
