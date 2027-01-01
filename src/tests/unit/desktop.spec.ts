@@ -1015,6 +1015,8 @@ it('copies the actual feedback URL without navigating or using native IPC', asyn
   try {
     const link = view.get('button[aria-label="Copy link: Report an issue"]')
     expect(link.isVisible()).toBe(true)
+    const address = link.element.closest('.setting-row')!.querySelector('details')!
+    expect(address.open).toBe(false)
     await link.trigger('click')
     await flushPromises()
     expect(writeText).toHaveBeenCalledWith('https://github.com/James-FS/AgentDeck/issues')
@@ -1024,6 +1026,8 @@ it('copies the actual feedback URL without navigating or using native IPC', asyn
     await link.trigger('click')
     await flushPromises()
     expect(view.get('#version [role=alert]').text()).toContain('Select the address')
+    expect(address.open).toBe(true)
+    expect(address.querySelector('code')?.textContent).toBe('https://github.com/James-FS/AgentDeck/issues')
   } finally {
     if (oldClipboard) Object.defineProperty(navigator,'clipboard',oldClipboard)
     else Reflect.deleteProperty(navigator,'clipboard')

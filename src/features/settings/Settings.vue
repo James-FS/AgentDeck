@@ -310,6 +310,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
 .settings-layout { display:grid; grid-template-columns:196px minmax(0,760px); align-items:start; gap:var(--s-6); padding:0 var(--gutter) 0 0 }
 .settings-page { min-width:0; width:100%; max-width:760px; padding:var(--s-4) 0 var(--s-6); margin:0; container-type:inline-size }
 .settings-category-heading { color:var(--ink); font-size:var(--title); font-weight:600; margin:0; width:fit-content }
+.settings-category-heading:focus-visible { outline-width:1px; outline-offset:3px; border-radius:var(--r-xs) }
 .settings-nav { position:sticky; top:var(--bar-height); display:grid; align-content:start; gap:2px; padding:var(--s-4) 10px; height:calc(100dvh - var(--bar-height) - 24px); overflow:auto; background:var(--panel); border-right:1px solid var(--line) }
 .settings-nav button { display:flex; align-items:center; gap:9px; padding:7px 10px; min-height:34px; text-align:start; border:0; border-radius:var(--r-sm); font-size:var(--meta); color:var(--quiet); background:transparent }
 .settings-nav button:hover { background:var(--hover); color:var(--ink) }

@@ -164,6 +164,7 @@ async function confirmImport() {
 
 <style scoped>
 .packages > p { margin:0 }
+.packages > .setting-group { width:100% }
 .package-preview { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-2); padding:var(--s-3) var(--s-4); border-top:1px solid var(--line); min-width:0 }
 .package-preview > * { max-width:100%; min-width:0; overflow-wrap:anywhere }
 .package-preview > button { justify-self:start }
