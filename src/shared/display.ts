@@ -1,4 +1,4 @@
-import type { Client, LocalUsageSource } from '../generated/bindings'
+import type { Client, LocalUsageSource, Project } from '../generated/bindings'
 
 export function shortPath(path: string) {
   const clean = path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')
@@ -51,4 +51,31 @@ export function instanceLabel(id: string) {
 
 export function localTime(ms: number, locale: string) {
   return new Date(ms).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+// Labels never replace the stable project root/ID used by navigation and queries.
+export function projectLabel(entry:Project,projects:readonly Project[]){
+  const peers=projects.filter(other=>other.root!==entry.root&&other.name===entry.name)
+  if(!peers.length)return entry.name
+  const parts=(item:Project)=>{
+    const segments=item.root.split(/[\\/]+/).filter(Boolean)
+    if(segments.at(-1)?.toLowerCase()===item.name.toLowerCase())segments.pop()
+    return segments
+  }
+  const own=parts(entry),others=peers.map(parts)
+  for(let depth=1;depth<=own.length;depth++){
+    const tail=own.slice(-depth).join('/')
+    if(others.every(other=>other.slice(-depth).join('/').toLowerCase()!==tail.toLowerCase()))return entry.name+' · '+tail
+  }
+  return entry.name+' · '+entry.root
+}
+
+// The indexed group supplies a real session identifier, not a conversation title.
+export function recordedSessionId(bucket:string|null):string|null {
+  if(bucket===null)return null
+  const [,id]:[string,string]=JSON.parse(bucket)
+  return id
+}
+export function shortSessionId(id:string):string {
+  return id.length>20?id.slice(0,8)+'…'+id.slice(-6):id
 }

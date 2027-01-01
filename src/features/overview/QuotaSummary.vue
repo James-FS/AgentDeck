@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   offlineKeys?: ReadonlySet<string>
   emptyText?: string
   compact?: boolean
+  groupAccounts?: boolean
 }>(), { heading: true, preserveOrder: false })
 const emit = defineEmits<{ details:[] }>()
 const ui = usePreferences()
@@ -25,6 +26,30 @@ const date = computed(() => new Intl.DateTimeFormat(ui.locale, {
 const ordered = computed(() => props.preserveOrder
   ? props.quotas
   : [...props.quotas].sort((a, b) => Number(!!b.state.snapshot) - Number(!!a.state.snapshot)))
+const groups=computed(()=>{
+  const entries=new Map<string,QuotaSummary_Serialize[]>()
+  for(const quota of ordered.value){
+    const group=entries.get(quota.instance_id)??[]
+    group.push(quota);entries.set(quota.instance_id,group)
+  }
+  return [...entries.values()]
+})
+function groupLabel(group:QuotaSummary_Serialize[]){
+  return ui.locale==='zh'
+    ? group.length+' 个'+(group.every(q=>q.account_id!==null)?'账户':'额度条目')
+    : group.length+' '+(group.every(q=>q.account_id!==null)?'accounts':'quota entries')
+}
+function groupStatus(group:QuotaSummary_Serialize[]){
+  const statuses=new Map<string,number>()
+  for(const quota of group){
+    const name=statusLabel(quota)
+    statuses.set(name,(statuses.get(name)??0)+1)
+  }
+  return [...statuses.entries()].map(([status,count])=>count+' '+status).join(' · ')
+}
+function highAccounts(group:QuotaSummary_Serialize[]){
+  return group.filter(quota=>quota.status==='Available'&&!isOffline(quota)&&quota.state.snapshot?.windows.some(window=>window.used_ratio!==null&&window.used_ratio>=.9)).length
+}
 const utcTime = (ms: number) => new Date(ms).toISOString()
 function entryKey(quota: QuotaSummary_Serialize) {
   return quotaKey(quota.instance_id, quota.account_id)
@@ -54,6 +79,18 @@ function period(ms: number) {
     <slot name="empty"/>
   </div>
   <p v-else-if="!preserveOrder && quotas.every(q => !q.state.snapshot && q.status === 'Unavailable')">{{ t.quotaNoSnapshot }}</p>
+  <template v-else-if="groupAccounts && groups.some(group=>group.length>1)">
+    <template v-for="group in groups" :key="group[0].instance_id">
+      <details v-if="group.length>1" class="quota-account-group">
+        <summary>
+          <span><strong v-if="!compact" :title="group[0].instance_id">{{ instanceLabel(group[0].instance_id) }} · </strong>{{ groupLabel(group) }}</span>
+          <small>{{ groupStatus(group) }}<span v-if="highAccounts(group)" class="quota-pressure"> · {{ ui.locale==='zh'?highAccounts(group)+' 个接近上限':highAccounts(group)+' near limit' }}</span></small>
+        </summary>
+        <QuotaSummary :quotas="group" :heading="false" :compact="compact" :preserve-order="preserveOrder" :offline-keys="offlineKeys" :interactive="interactive" @details="emit('details')"/>
+      </details>
+      <QuotaSummary v-else :quotas="group" :heading="false" :compact="compact" :preserve-order="preserveOrder" :offline-keys="offlineKeys" :interactive="interactive" @details="emit('details')"/>
+    </template>
+  </template>
   <template v-else>
     <section v-for="quota in ordered" :key="entryKey(quota)"
       class="quota-row" :class="{ compact, stale: quota.status === 'Expired', offline: isOffline(quota) }">
@@ -108,7 +145,14 @@ function period(ms: number) {
 .quota-heading { margin-bottom:10px; font-size:var(--meta) }
 .quota-heading h2 { margin:0; color:var(--ink); font-weight:600; font-size:var(--body) }
 .quota-row { padding-block:9px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
-.quota-row + .quota-row { border-top:1px solid var(--line) }
+.quota-row + .quota-row, .quota-row + .quota-account-group, .quota-account-group + .quota-row, .quota-account-group + .quota-account-group { border-top:1px solid var(--line) }
+.quota-account-group { padding-block:var(--s-2) }
+.quota-account-group summary { color:var(--ink); cursor:pointer; font-size:var(--meta); overflow-wrap:anywhere }
+.quota-account-group summary small { display:block; margin-top:var(--s-1); margin-left:var(--s-3); color:var(--quiet); font-size:var(--small) }
+.quota-account-group summary strong { font-weight:600 }
+.quota-pressure { color:var(--warn); font-weight:600 }
+.quota-account-group[open] > summary { margin-bottom:var(--s-2) }
+.quota-account-group[open] > :deep(.quota-row) { margin-inline-start:var(--s-3) }
 .identity { align-items:center; color:var(--quiet); font-size:var(--small) }
 .quota-row button.identity { display:flex; width:100%; border:0; border-radius:0; padding:0; min-height:24px; background:transparent; text-align:left }
 button.identity:hover strong { color:var(--accent); text-decoration:underline }

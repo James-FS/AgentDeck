@@ -7,7 +7,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Usage from '../../features/usage/Usage.vue'
 import QuotaControls from '../../features/usage/QuotaControls.vue'
 import { localDay, localDayKey } from '../../features/usage/insights'
-import type { Agent, UsageGroup_Serialize } from '../../generated/bindings'
+import type { Agent, UsageGroup_Serialize, UsageQuery_Deserialize } from '../../generated/bindings'
 import { chooseSelectOption } from './selectHelper'
 
 afterEach(() => {
@@ -149,14 +149,18 @@ it('switches scenes, filters using the registered root, preserves unavailable me
     project_id: '/fixture/project', model: 'fixture-model', instance_id: 'fixture-agent', dimension: 'Project',
   }) })
   expect(view.get('tbody th').text()).toBe('Fixture project')
-  await click('Activity')
+  await click('Performance')
+  await click('Request heatmap')
   expect(view.get('table[aria-label="Requests by weekday and hour (UTC)"]').findAll('tbody td')).toHaveLength(168)
-  expect(view.get('.total-tokens strong').text()).toBe('50')
+  expect(view.find('.metric-control').exists()).toBe(false)
+  expect(view.get('.total-tokens strong').text()).toBe('5')
+  expect(view.get('.metrics-head').text()).toContain('Recorded slots')
   await view.get('button.heat').trigger('click')
   await flushPromises()
   expect(view.get('button.heat').attributes('aria-label')).toBe('Sun 10 · Requests · 2')
   expect(view.get('.heat-summary').text()).toContain('Sun 10:00 UTC')
-  expect(view.get('.total-tokens strong').text()).toBe('50')
+  expect(view.get('.heat-summary').text()).toContain('17')
+  expect(view.get('.total-tokens strong').text()).toBe('5')
   await chooseSelectOption(view, 'Project', 'Unassigned')
   await flushPromises()
   expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension: 'Project', project_id: 'unassigned' }) })
@@ -366,7 +370,7 @@ it('uses local natural day presets matching Overview and drills into the selecte
   await click('All time')
   await click('Performance')
   expect(view.get('table.metrics').classes()).toContain('performance')
-  await click('Token breakdown')
+  await click('Tokens')
   expect(view.get('table.metrics').classes()).not.toContain('performance')
   expect(view.get('.total-tokens strong').text()).toBe('34')
   expect(view.findAll('.timeline .maximum')).toHaveLength(2)
@@ -751,7 +755,8 @@ it('keeps session scope consistent across Token, cache and performance detail an
   const { view, click } = await open('sessions')
   await view.get('.session-list button').trigger('click')
   await flushPromises()
-  expect(view.get('.session-list button').text()).toBe('Fixture project')
+  expect(view.get('.session-list button').text()).toBe('019b-lon…n-1234')
+  expect(view.get('.session-project').text()).toContain('Fixture project')
   expect(view.get('.session-id code').text()).toBe('019b-long-session-1234')
   expect(view.find('[aria-label="Copy session ID"]').exists()).toBe(true)
   expect(view.get('.session-total strong').text()).toBe('17')
@@ -766,5 +771,62 @@ it('keeps session scope consistent across Token, cache and performance detail an
   await click('In range')
   expect(calls.mock.calls).toContainEqual(['list_session_performance', { sessionId:bucket, query:expect.objectContaining({dimension:'Session'}), offset:0 }])
   expect(view.get('.session-total strong').text()).toBe('2')
+  view.unmount()
+})
+
+it('honors same-route session deep links without selecting an unrelated row, even if requests are equal', async()=>{
+  const one=JSON.stringify(['fixture-agent','session-one']),two=JSON.stringify(['fixture-agent','session-two'])
+  const first={...metrics,bucket:one,project_id:projects[0].root,output_total:17}
+  const second={...first,bucket:two,output_total:23}
+  const full={...first,output_total:70,start_ms:timestamp-60000,end_ms:timestamp+60000}
+  const missing=JSON.stringify(['fixture-agent','missing-session'])
+  const calls=vi.fn((command,args)=>{
+    if(command==='list_agents')return agents
+    if(command==='list_projects')return projects
+    if(command==='list_sessions')return [first,second]
+    if(command==='get_session')return args.sessionId===one?full:args.sessionId===two?second:null
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,router}=await open('sessions')
+  const filters={project:projects[0].root,start:'2026-12-20T00:00:00.000',end:'2026-12-21T00:00:00.000',agent:agents[0].id}
+  let before=calls.mock.calls.length
+  await router.replace({name:'sessions',query:{...filters,session:one}});await flushPromises()
+  expect(view.get('.session-id code').text()).toBe('session-one')
+  expect(view.get('.scope-compare').text()).toContain('17')
+  expect(view.get('.scope-compare').text()).toContain('70')
+  expect(view.get('.scope-compare').text()).toContain('2026-12-20 09:59:00')
+  expect(view.get('.session-evidence').text()).toContain('/fixture/project')
+  expect(calls.mock.calls.slice(before).filter(([c])=>c==='list_sessions')).toHaveLength(1)
+  expect(calls.mock.calls.slice(before).filter(([c])=>c==='get_session')).toEqual([['get_session',{sessionId:one}]])
+  before=calls.mock.calls.length
+  await router.replace({name:'sessions',query:{...filters,session:two}});await flushPromises()
+  expect(view.get('.session-id code').text()).toBe('session-two')
+  expect(calls.mock.calls.slice(before).filter(([c])=>c==='get_session')).toEqual([['get_session',{sessionId:two}]])
+  expect(calls.mock.calls.slice(before).filter(([c])=>c==='list_sessions')).toHaveLength(1)
+  await router.replace({name:'sessions',query:{...filters,session:missing}});await flushPromises()
+  expect(view.text()).toContain('This session is no longer available.')
+  expect(view.find('.session-heading').exists()).toBe(false)
+  expect(view.find('.session-list button[aria-pressed=true]').exists()).toBe(false)
+  expect(calls).toHaveBeenLastCalledWith('get_session',{sessionId:missing})
+  expect(calls.mock.calls.filter(([c])=>c==='list_sessions').at(-1)?.[1]).toEqual({query:expect.objectContaining({project_id:projects[0].root,instance_id:agents[0].id,start_ms:Date.parse(filters.start+'Z'),end_ms:Date.parse(filters.end+'Z')}),offset:0})
+  view.unmount()
+})
+
+it('retains a scene switch when a filtered heatmap is empty and restores the chosen metric',async()=>{
+  mockIPC((command,args)=>{
+    if(command==='list_agents'||command==='list_projects')return []
+    if(command==='get_usage_summary')return (args as {query:UsageQuery_Deserialize}).query.dimension==='Heatmap'?[]:[metrics]
+    throw Error(command)
+  })
+  const {view,click}=await open('analytics')
+  await click('Cache')
+  await click('Request heatmap')
+  expect(view.find('.heatmap').exists()).toBe(false)
+  expect(view.get('.empty-state').text()).toContain('No usage in this range.')
+  expect(view.find('.metric-control').exists()).toBe(false)
+  await click('Trend')
+  expect(view.get('.metric-control button[aria-pressed=true]').text()).toBe('Cache')
+  expect(view.get('.chart-heading h2').text()).toBe('Cache hit rate trend')
   view.unmount()
 })

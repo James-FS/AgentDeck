@@ -12,7 +12,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { commands, type Agent, type Client, type Project, type QuotaSummary_Serialize, type UsageGroup_Serialize } from '../../generated/bindings'
 import { usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
-import { shortPath, instanceLabel, localTime } from '../../shared/display'
+import { shortPath, instanceLabel, localTime, projectLabel, recordedSessionId, shortSessionId } from '../../shared/display'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { quotaNeedsExpiryUpdate } from '../usage/quotaDisplay'
 import { allTimeBounds } from '../usage/insights'
@@ -271,7 +271,7 @@ if (native) {
 <template>
   <header v-if="workspace" class="directory-heading workspace-heading" data-tauri-drag-region="deep">
     <RouterLink class="toolbar-button ghost" :aria-label="ui.t.documents.back" :title="ui.t.documents.back" :to="{ name:'projects', query:{ target:workspace.id } }"><ArrowLeft :size="16" aria-hidden="true"/></RouterLink>
-    <h1 ref="workspaceHeading" tabindex="-1" :title="workspace.name">{{ workspace.name }}</h1>
+    <h1 ref="workspaceHeading" tabindex="-1" :title="workspace.root">{{ projectLabel(workspace,projects) }}</h1>
     <code :title="workspace.root" data-tauri-drag-region="false">{{ workspace.root }}</code>
     <span>{{ ui.t.desktop.proof[workspace.proof] }}</span>
   </header>
@@ -288,7 +288,8 @@ if (native) {
       <p v-if="recentLoading" role="status">{{ ui.t.desktop.loading }}</p>
       <p v-else-if="recentError" role="alert">{{ recentError }}</p>
       <RouterLink v-else-if="recentSession" :to="recentDestination(workspace, recentSession)" class="recent-session" :title="recentSession.bucket ?? undefined">
-        <span><strong>{{ recentSession.instance_id ? instanceLabel(recentSession.instance_id) : ui.t.usageUi.unassigned }}</strong>
+        <span><strong>{{ recentSession.bucket ? shortSessionId(recordedSessionId(recentSession.bucket)!) : ui.t.usageUi.session }}</strong>
+          <small>{{ recentSession.instance_id ? instanceLabel(recentSession.instance_id) : ui.t.usageUi.unassigned }}</small>
           <small>{{ recentSession.models.join(' · ') || ui.t.insights.unknown }}</small>
           <small>{{ recentSession.end_ms === null ? ui.t.usageUi.unavailable : localTime(recentSession.end_ms, ui.locale) }}</small>
         </span>
@@ -358,8 +359,8 @@ if (native) {
               <ClientIcon :client="item.client" :label="ui.t[`client${item.client}`]"/>
               {{ item.discovery === 'DefaultHome' ? instanceLabel(item.id) : item.name }}
             </span>
-            <RouterLink v-else class="project-name" :to="{ name:'projects', query:{ workspace:item.id } }" :aria-label="ui.t.documents.open + ' · ' + item.name" :title="ui.t.documents.open">
-              <Folder :size="16" aria-hidden="true"/>{{ item.name }}<ChevronRight :size="14" aria-hidden="true"/>
+            <RouterLink v-else class="project-name" :to="{ name:'projects', query:{ workspace:item.id } }" :aria-label="ui.t.documents.open + ' · ' + projectLabel(item,projects)" :title="item.root">
+              <Folder :size="16" aria-hidden="true"/>{{ projectLabel(item,projects) }}<ChevronRight :size="14" aria-hidden="true"/>
             </RouterLink>
             <small v-if="'client' in item">{{ ui.t.desktop.discovery[item.discovery] }}</small>
           </h2>
@@ -392,7 +393,7 @@ if (native) {
           </template>
         </div>
         <div v-if="'client' in item" class="quota-block">
-          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)" :heading="false" compact/>
+          <QuotaSummary :quotas="quotas.filter(quota => quota.instance_id === item.id)" :heading="false" compact group-accounts/>
         </div>
         <template v-else>
           <span class="project-proof">{{ ui.t.desktop.proof[item.proof] }}</span>
@@ -469,6 +470,7 @@ if (native) {
 }
 .is-project { grid-template-columns: minmax(0, 1fr) minmax(124px, 20%) 64px; align-items: center; padding-block: 10px }
 .entity.is-project:hover:not(.located) { background: var(--panel) }
+.entity:not(.is-project) { padding-block:var(--s-3); gap:var(--s-4) }
 .entity-main { min-width: 0 }
 .entity.is-project .entity-path { margin-left: 24px }
 .directory-columns { padding-block: var(--s-2); color: var(--quiet); font-size: var(--small); font-weight: 500 }
@@ -505,7 +507,8 @@ if (native) {
   .enroll label:last-of-type { flex-basis: 100% }
   .directory-columns { display: none }
   .entity { grid-template-columns: minmax(0, 1fr); gap: var(--s-2) }
+  .entity:not(.is-project) { gap:var(--s-2) }
   .entity.is-project { grid-template-columns: minmax(0, 1fr) auto auto }
-  .quota-block { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); padding-top: var(--s-3) }
+  .quota-block { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); padding-top: var(--s-2) }
 }
 </style>

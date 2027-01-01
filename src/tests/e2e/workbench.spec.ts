@@ -650,6 +650,11 @@ test('session filters release space and switching metrics keeps the controls in 
   await desktop(page, 'en', 'dark')
   await page.goto('/#/sessions')
   const workspace = page.locator('.session-workspace')
+  // A restored session opens in compact detail and temporarily folds filters.
+  // Explicitly open them to retain the expanded-to-collapsed size assertion.
+  const toggle=page.locator('.filter-toggle')
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
+  await expect(page.locator('#usage-controls')).toBeVisible()
   const height = await workspace.evaluate(el => el.clientHeight)
   await page.getByRole('button', { name: 'Hide filters' }).click()
   expect(await workspace.evaluate(el => el.clientHeight)).toBeGreaterThan(height)
