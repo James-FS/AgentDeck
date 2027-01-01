@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {inject,ref,watch} from 'vue'
+import {computed,inject,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {usePreferences} from '../../app/preferences'
 import {granted,usePanelCatalog} from './panelCatalog'
@@ -24,10 +24,16 @@ watch(()=>[route.query.panel,panels.ready.value,panels.find(route.query.panel)?.
   }catch{if(active)status.value='failed'}
  },{immediate:true,flush:'post'})
 const zh=()=>ui.locale==='zh'
+const backTo=computed(()=>{
+  const id=route.query.panel
+  if(typeof id==='string'&&route.query.returnEntry===id)return {name:'extensionCenter',query:{entry:id}}
+  if(typeof id==='string'&&route.query.returnFocus===id)return {name:'extensionCenter',query:{focus:id}}
+  return {name:'extensionCenter'}
+})
 </script>
 <template>
   <section class="panel-host">
-    <header data-tauri-drag-region="deep"><RouterLink :to="{name:'extensionCenter'}">{{ui.t.extensionCenter}}</RouterLink></header>
+    <header data-tauri-drag-region="deep"><RouterLink :to="backTo">{{ui.t.extensionCenter}}</RouterLink></header>
     <h1 class="sr-only">{{panels.find(route.query.panel)?.title[ui.locale]||ui.t.extensionCenter}}</h1>
     <p v-if="status==='failed'" role="alert">{{zh()?'面板仍已启用，但打开失败。':'The panel is enabled but could not open.'}}
       <button @click="attempt++">{{zh()?'重试':'Retry'}}</button>

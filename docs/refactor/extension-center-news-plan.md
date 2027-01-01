@@ -25,7 +25,7 @@
 | --- | --- |
 | [Rust 注册表与授权](../../src-tauri/src/extensions/mod.rs) 只嵌入 builtin.adext，单包一个命令和一个 overlay，按内容摘要授权 | 保留单命令单视图，增加 panel 变体。内置清单添加独立 news.adext，保留栗子包原始字节和原授权。可信调试包仍限隔离 Debug |
 | [栗子开发约定](../../extensions/chestnut/README.md)、[视图桥](../../src/features/extensions/bridge.js)、[浮窗](../../src/features/extensions/overlay.ts) | 保留 Worker、私有消息和原浮窗行为。面板在主内容区显示，与主应用权限隔离。不可把第三方安全能力写成既有事实 |
-| [本地扩展](../../src/features/extensions/LocalExtensions.vue)、[动作](../../src/features/extensions/useExtensions.ts) 目前启用后统一 Show | 管理界面归扩展中心，按视图区分打开与显示。保留设置中的直达链接，状态与权限只有一份来源 |
+| [本地扩展](../../src/features/extensions/LocalExtensionDetails.vue)、[动作](../../src/features/extensions/useExtensions.ts) 目前启用后统一 Show | 管理界面归扩展中心，按视图区分打开与显示。保留设置中的直达链接，状态与权限只有一份来源 |
 | [侧栏](../../src/app/App.vue)、[静态分组](../../src/app/navigation.ts)、[路由](../../src/app/router.ts)、[搜索](../../src/app/GlobalSearch.vue) | 新增中心页和一个带扩展 ID 的面板路由，动态项来自已授权注册表。保留现有离页守卫和路由恢复 |
 | [HTTPS 客户端](../../src-tauri/src/https.rs) 为同步 WinHTTP GET，已有超时、大小限制、禁重定向及凭据限制 | 优先复用受限请求，阻塞工作离开 UI 线程。禁止为资讯削弱额度、更新或 GitHub 既有约束 |
 | [原生库存](../../src/features/resources/Inventory.vue) 与客户端插件管理 | 路由、名称、来源证据、详情、启停和客户端写入路径均不动。不跟扩展目录合并 |
