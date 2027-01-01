@@ -40,17 +40,19 @@ fn ok(result: i32) -> Result<()> {
 
 impl Client {
     pub(crate) fn new(host: &str) -> Result<Self> {
+        Self::connect(host, WINHTTP_ACCESS_TYPE_NO_PROXY)
+    }
+
+    pub(crate) fn for_news(host: &str) -> Result<Self> {
+        Self::connect(host, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY)
+    }
+
+    fn connect(host: &str, access: u32) -> Result<Self> {
         let host: Vec<u16> = host.encode_utf16().chain([0]).collect();
         let started = Instant::now();
-        // A direct HTTPS connection, with OS certificate validation and no ambient credentials.
+        // Both modes use OS certificate validation. Requests disable auth, cookies and redirects.
         unsafe {
-            let session = Handle::new(WinHttpOpen(
-                w!("AgentDeck"),
-                WINHTTP_ACCESS_TYPE_NO_PROXY,
-                null(),
-                null(),
-                0,
-            ))?;
+            let session = Handle::new(WinHttpOpen(w!("AgentDeck"), access, null(), null(), 0))?;
             let protocol = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
             ok(WinHttpSetOption(
                 session.0,

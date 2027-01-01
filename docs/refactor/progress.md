@@ -9,6 +9,12 @@
 
 ## EXN 扩展中心与资讯
 
+**2026-12-31 · 资讯 1.1.0**。V2EX 的 WinHTTP 直连超时已修复，新增微博和百度实时榜。隔离原生验证五源可读，知乎和哔哩哔哩仅可跳转官网。[逐源结果](exn-source-evidence.md) · [验收记录](acceptance.md#exn-扩展中心与资讯)。未完成独审与发布签收。
+
+**2026-12-31 本地试用增量**。Windows 打包入口已接入资讯中心，默认未启用。IT之家和 GitHub 实测有数据，V2EX 本次失败，其他四源仍显示限制。[原生验证与未验范围](acceptance.md#exn-扩展中心与资讯)。独审、正式签收及对外发布仍待办。下方为历史检查点。
+
+2026-12-31 本机隔离增量。资讯包 Windows 换行校验已修复。EXN-01 原生内层页面三项调用未返回明确结果，生产面板与联网仍未放行。扫描错误详情、恢复状态与扩展目录调整见[复验证据](acceptance.md#扫描恢复与扩展目录复验)。IPC 变更待独审。
+
 **2026-12-31 · 离线阶段已合入 main（`2190e715`）。** [PR #11](https://github.com/James-FS/AgentDeck/pull/11) 合并了扩展中心和离线资讯包；[Issue #9](https://github.com/James-FS/AgentDeck/issues/9) 仍开放。普通 Windows CI 通过，原生隔离和独审尚未放行，未接入生产资讯联网、存储或原文打开，未签收或发布。复验入口见[专项交接](handoff-extension-center-news.md)和[验收证据](acceptance.md#exn-扩展中心与资讯)。
 
 **合并前快照** · #9 独立分支进行中。已准备离线原生判定载体、扩展中心目录/旧设置入口与 Ctrl+K、V2EX 数据样板和七源[逐源实证](exn-source-evidence.md)。真实资讯包未注册、未联网；生产接线仍待 EXN-01/03 门禁。

@@ -290,9 +290,12 @@ header span { font-size: var(--small); color: var(--quiet) }
 }
 #collection-details h2 { display: flex; justify-content: space-between; gap: 10px; color: var(--ink); font-size: var(--meta); font-weight: 600 }
 #collection-details h2 span { color: var(--quiet); font-weight: 400 }
-#collection-details dl { grid-template-columns: auto 1fr; padding: 10px 0 0; margin: 10px 0 0; gap: 8px }
+#collection-details dl { grid-template-columns: auto 1fr; padding: 12px 0; margin: 12px 0 0; gap: 10px }
 #collection-details dd { text-align: end; font-weight: 500 }
 #collection-details p { color: var(--warn); margin-top: 10px; overflow-wrap: anywhere }
+#collection-details .scan-detail { display: grid; gap: var(--s-1) }
+#collection-details .scan-detail span { color: var(--quiet) }
+.collection-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-3); flex-wrap: wrap }
 #collection-details progress { width: 100%; margin-top: 8px }
 @media (prefers-reduced-motion:no-preference) {
   .activity-toggle .scanning { animation: scanning 1.3s linear infinite }
@@ -949,8 +952,7 @@ pre { white-space: pre-wrap; padding: var(--s-3); background: var(--panel); bord
     [data-material=glass] :is(nav a.router-link-active, .settings-nav button[aria-current]) {
       background: linear-gradient(178deg, light-dark(#d7d7df, #38383f), light-dark(#e8e8f0, #505059) 54%, light-dark(#fdfdfe, #38383e));
       border-radius: var(--r-pill);
-      box-shadow: inset 0 -2px 3px light-dark(#fff, #fff2), inset 0 2px 3px light-dark(#5555682e, #fff3),
-        0 0 1px 1px var(--rim), 0 5px 7px -3px light-dark(#25253238, #0009);
+      box-shadow: inset 0 0 0 1px var(--rim), 0 2px 4px -2px light-dark(#25253226, #0006);
     }
     :root[data-material=glass] :is(.segmented, .segmented button, [role=radiogroup], [role=radio], .periods > button, .calendar-toggle) {
       border-radius: var(--r-pill);

@@ -82,7 +82,7 @@ $env:TAURI_CONFIG = $null
 Write-Host "Packaging run: $run"
 Assert-NoSourceTarget $PSScriptRoot
 $frontendRoot = Join-Path $repo 'src'
-$frontendInputs = @('app', 'features', 'generated', 'shared', 'index.html', 'overlay.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts')
+$frontendInputs = @('app', 'features', 'generated', 'shared', 'index.html', 'overlay.html', 'news.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts')
 $backendInputs = @('src', 'icons', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml', 'tauri.conf.json')
 $setupInput = 'packaging\setup.cpp'
 $packagingInputs = @('packaging.ps1', $setupInput)
@@ -126,9 +126,11 @@ $config.build.frontendDist = '../dist'
 $config.build.PSObject.Properties.Remove('devUrl')
 [IO.File]::WriteAllText((Join-Path $backend 'tauri.conf.json'), ($config | ConvertTo-Json -Depth 20))
 
+& "$repo/extensions/native-proof/prepare-wry.ps1" -Backend $backend -Stage $run
+Invoke-Checked 'node.exe' @("$repo/extensions/news/build.mjs", '--desktop', "$backend/news.adext")
 Push-Location $backend
 try {
-    Invoke-Checked 'cargo.exe' @('build', '--offline', '--locked', '--release', '--features', 'custom-protocol')
+    Invoke-Checked 'cargo.exe' @('build', '--offline', '--locked', '--release', '--features', 'custom-protocol,news-panel')
 } finally { Pop-Location }
 
 $release = Join-Path $run 'AgentDeck.exe'

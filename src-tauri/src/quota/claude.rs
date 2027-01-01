@@ -50,6 +50,7 @@ fn observe(input: impl Read, now: i64) -> Result<Option<Snapshot>, QuotaError> {
             used_ratio: Some(w.used_percentage / 100.),
             period_ms: Some(hours * 3600000),
             reset_at_ms: Some(reset),
+            ..Default::default()
         });
     }
     let Some(expires) = windows.iter().filter_map(|w| w.reset_at_ms).min() else {

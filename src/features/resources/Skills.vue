@@ -510,6 +510,7 @@ void discover('open')
             <div class="resource-facts">
               <span v-if="current.summary.status !== 'Normal'" class="issue">{{ t[current.summary.status] }}</span>
               <small>{{ t.snapshot }}</small>
+              <small v-if="desktop.state?.scan_failure" class="issue">{{ ui.locale === 'zh' ? '扫描失败，快照可能已过期' : 'Scan failed. Snapshot may be outdated.' }}</small>
             </div>
             <div class="pref-group">
               <button v-for="k in (['favorite','authored'] as const)" :key="k" :disabled="busy || editing || !!pendingToggle || !!pendingNative"
@@ -518,10 +519,12 @@ void discover('open')
           </div>
         </div>
         <template v-for="group in groups" :key="group.ids[0]">
-          <div v-if="group.ids.length > 1 && group.ids.includes(current.summary.id)" class="copy-switcher">
+          <div v-if="group.copy_clients && group.ids.includes(current.summary.id)" class="copy-switcher">
             <small>{{ t.copies }}</small>
             <div class="segmented">
-              <button v-for="(id, i) in group.ids" :key="id" :aria-pressed="id === selected" :disabled="busy" @click="select(id)">{{ i + 1 }}</button>
+              <button v-for="(id, i) in group.ids" :key="id" :aria-pressed="id === selected" :disabled="busy" @click="select(id)">
+                {{ i + 1 }} · {{ group.copy_clients[id].map(c => ui.t[`client${c}`]).join(' / ') }}
+              </button>
             </div>
           </div>
         </template>
@@ -629,7 +632,7 @@ void discover('open')
 
 <style scoped>
 .subview-bar { display: flex; align-items: center; padding: 6px var(--s-3); border-bottom: 1px solid var(--line); background: var(--panel) }
-.scan-actions { display: flex; align-items: center }
+.scan-actions { display: flex; align-items: center; border-radius:var(--r-sm); background:var(--hover) }
 .scan-actions summary { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; list-style: none }
 .scan-actions summary:hover, .scan-actions details[open] summary { border-radius: var(--r-xs); background: var(--hover) }
 .compact-tool { min-height: 28px; padding: 2px 6px; font-size: var(--small) }
@@ -726,7 +729,8 @@ void discover('open')
 .detail-hero { padding-bottom: var(--s-4); border-bottom: 1px solid var(--line) }
 .detail-desc { margin: 8px 0 0; font-size: var(--body); line-height: 1.6; color: var(--quiet); max-width: 78ch }
 .copy-switcher { display: flex; align-items: center; gap: var(--s-2); flex-wrap:wrap; padding-top: var(--s-3) }
-.copy-switcher .segmented { flex-wrap:wrap }
+.copy-switcher .segmented { flex-wrap:wrap; min-width:0 }
+.copy-switcher .segmented button { white-space:normal; overflow-wrap:anywhere }
 .copy-switcher small { color: var(--quiet); font-size: var(--small) }
 
 .editor { display: grid; gap: var(--s-2); margin-block: var(--s-3); padding: var(--s-3); background: var(--panel); border-radius: var(--r-md) }

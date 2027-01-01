@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createBoards,parseV2ex,SOURCES,TTL} from '../model.mjs'
+import {createBoards,parseV2ex,parseSearchBoard,SOURCES,TTL} from '../model.mjs'
 const json=s=>JSON.stringify(s)
 const row=(id,title='A')=>({id,title,replies:0,content:'body that must not be copied'})
 const add=(s,id,rank=1)=>({source:s,id,rank,title:'Sample',url:'https://www.v2ex.com/t/1'})
@@ -62,4 +62,16 @@ test('a failed board cannot contaminate a different source; tied ranks preserve 
   const m=createBoards({readSource:key=>key==='v2ex'?[add(key,'1',2),add(key,'2',2)]:Promise.reject(Error('offline'))})
   m.setActive(true,true);assert.deepEqual(await Promise.all([m.refresh('v2ex'),m.refresh('baidu')]),['ok','offline'])
   assert.deepEqual(m.snapshot().boards.v2ex.items.map(i=>i.id),['1','2']);assert.equal(m.snapshot().boards.baidu,undefined)
+})
+
+test('search boards ignore injected links, skip pinned content and encode the full query',()=>{
+  const content=[{isTop:true,word:'pin'},{word:' A & B ',url:'file:///bad'},{word:'A & B'},{word:'热'}]
+  const baidu=items=>json({success:true,data:{cards:[{content:[{content:items}]}]}})
+  const items=parseSearchBoard('baidu',baidu(content))
+  assert.deepEqual(items.map(i=>[i.rank,i.id,i.url]),[
+    [1,'A & B','https://www.baidu.com/s?wd=A+%26+B'],[2,'热','https://www.baidu.com/s?wd=%E7%83%AD']])
+  assert.equal(parseSearchBoard('weibo',json({data:[{word:'#a/b?'}]}))[0].url,'https://s.weibo.com/weibo?q=%23a%2Fb%3F')
+  for (const body of [baidu([content[0]]),baidu([{word:42}]),baidu([{word:'a\nb'}]),json({success:false}),'<html>'])
+    assert.throws(()=>parseSearchBoard('baidu',body),/shape/)
+  assert.throws(()=>parseSearchBoard('weibo',json({data:[]})),/shape/)
 })

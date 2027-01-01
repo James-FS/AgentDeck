@@ -6,7 +6,25 @@
 
 规则（AGENTS.md）：区分**通过 / 失败 / 未运行 / 受阻**；记录环境、命令及结果；不能用旧工程测试替代新工程验证；不得削弱断言或隐藏失败；未验证项不得记为通过。
 
+## 扫描恢复与扩展目录复验
+
+2026-12-31，基于 `main@a6ed4b9` 的未提交增量。Windows 隔离副本 `work/scan-ui-exn-1231`，使用合成数据。未替换实机程序。
+
+- 通过。Rust 离线测试（含 `exn-native-proof`）204 项、Clippy、前端构建、165 项单测、UI Token 检查。工作台与外观 48 项通过，调整扩展数量和设置跳转后再跑工作台 35 项通过。IPC 生成绑定已更新，待独审。
+- 通过。隔离 WebView2 进程缩放 100%、125%、150%。登记合成 Codex 后写入无效 TOML，刷新全部返回 Scan，面板显示 InvalidConfig 与脱敏来源。修正样本、手动刷新资源后告警消失，再点刷新全部，用量时间更新。截图见本机 `ui-webview-vG9O5a/<倍率>/`。未诊断真实配置，不代表系统 DPI 签收。
+- 通过。`node extensions/news/build.mjs --check` 在统一 LF 后通过。资讯和离线验证工具的 Node 测试共 17 项通过。
+- 失败。EXN-01 原生离线用例首次本地 CDP 连接返回 400，设置本进程 NO_PROXY 排除回环地址后进入原生测试。倍率 1 的 wrapper 三项均 denied，frame 三项均 not-settled，在 `extensions/native-proof/test.mjs` 第 189 行停止。见本机 `work/scan-ui-exn-1231/work/exn-evidence-7lxCjJ/result.json`。后续阶段未验，不能将超时视为拒绝。需定位内层请求未完成原因，原生复验与独审通过前不接入生产资讯。
+
 ## EXN 扩展中心与资讯
+
+**2026-12-31 · 五源增量**。基于 `a6ed4b9` 未提交工作树。隔离 Windows WebView2 + custom-protocol 的 `work/news-live-0101/boards-live.log` 与 `ui-webview-p8frN7/1` 验证启用、五源加载、稍后读、重开、停用。详情见[逐源实证](exn-source-evidence.md)。桌面资讯包摘要 `2D05FFB28CD8564EAF979CE7585AE12144C9068F92E315727BFA2A448E61B8DC`。Rust 204 项、Clippy、前端构建、Node 17 项、Edge 中英文合成阅读流程通过。官网操作验证到固定链接和模拟点击，未实际打开系统浏览器。公共接口和网络权限变更待独审。
+
+**2026-12-31 · Windows 本地接入，单 Agent 验证，独审待办。** 在 `a6ed4b9` 工作树增量中将 Wry 补丁应用到隔离的打包副本，未改全局 Cargo 缓存。普通不带 `news-panel` 的构建不加载资讯。前面的 EXN-01 失败记录保留用于追溯。
+
+- 本地打包 `work/windows-local/build-20261231-231239-9095`。安装包和便携包内容检查、`--verify-install` 通过。正常退出旧程序后启动新程序，实机显示资讯面板和 IT之家刷新时间。开发构建中 Tauri 子视图 API 的功能开关已对齐，普通构建依然不注册资讯包。普通 Rust 测试和 news-panel 测试各 204 项通过，前端单测 165 项、资讯离线测试 15 项通过。
+- 先前隔离样板 `work/exn-frame-0101/work/exn-evidence-yxAhof/result.json` 通过 WebView2 100%、125%、150% 的外层拒绝、子帧和 Worker 无 Tauri 调用接口、网络哨兵、关闭、撤权与栗子共存。该记录仅代表离线样板。
+- 本次使用 `work/news-live-0101` 合成目录和 WebView2 独立配置，Debug + custom-protocol 加载打包资源。取消未授权，启用后沙箱无 ipc 和 __TAURI_INTERNALS__，IT之家 12 条、GitHub 11 条。稍后读、隐藏、离开释放、重开后读取保存项、停用通过。见本机 `verified.log` 和 `ui-webview-735krf/1`。包 SHA-256 与本地打包副本一致。
+- V2EX 请求失败；知乎、微博、百度和哔哩哔哩未接通。未实测打开外部浏览器、七源全部可用或正式包全套隔离验证。用户指定单 Agent 开发试用，公共接口、存储与隔离尚未独审，未对外发布或签收 P7。
 
 **2026-12-31 · 离线阶段合并记录（非产品签收）。** [PR #11](https://github.com/James-FS/AgentDeck/pull/11) 合并到 `main@2190e715`，[普通 Windows P0 检查通过](https://github.com/James-FS/AgentDeck/actions/runs/52898892198)。分支末次 [EXN 专项原生检查](https://github.com/James-FS/AgentDeck/actions/runs/52799159693)（`51619d04`）未通过；普通 CI 不能替代 WebView2 隔离、撤权、销毁及独立复核。[剩余验证](exn-package-acceptance.md)仍适用：[Issue #9](https://github.com/James-FS/AgentDeck/issues/9) 未关闭，生产资讯联网未开放，未签收 EXN-06/P7 或发布。以下条目分别保留各次验证的基准。
 

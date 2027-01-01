@@ -34,6 +34,15 @@ channel.port1.onmessage = ({data}) => {
 }
 frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><script>'+
   '('+(function bootstrap() {
+    // This panel has no navigation grant. Keep link activations in the reader
+    // from replacing its document with a WebView2 cancellation page.
+    const blockLink = event => {
+      if (event.composedPath().some(node => node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement)) {
+        event.preventDefault()
+      }
+    }
+    window.addEventListener('click', blockLink, true)
+    window.addEventListener('auxclick', blockLink, true)
     window.agentdeck = new Promise(resolve => {
       window.addEventListener('message', function connect(e) {
         if (e.source !== parent || e.data?.kind !== 'fixture' || e.ports.length !== 1) return

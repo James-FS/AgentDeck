@@ -82,6 +82,9 @@ fn watch(tx: Sender<Signal>) -> notify::Result<notify::RecommendedWatcher> {
 struct Sources {
     roots: Vec<PathBuf>,
     logs: Vec<PathBuf>,
+    conversations: Vec<PathBuf>,
+    zcode: Option<PathBuf>,
+    workbuddy: Vec<PathBuf>,
     client_roots: Vec<PathBuf>,
     projects: Vec<PathBuf>,
     library: PathBuf,
@@ -89,8 +92,33 @@ struct Sources {
 fn sources(app: &AppHandle) -> Result<Sources, DesktopError> {
     let db = commands::open_index(app).map_err(|_| DesktopError::Database)?;
     let mut s = Sources::default();
+    let (home, _) = commands::roots(app).map_err(|_| DesktopError::WatchIo)?;
+    for (_, root) in crate::agents::workbuddy::roots(&home) {
+        if root.is_dir() && crate::backup::check(&root).is_ok() {
+            let logs = root.join("projects");
+            if logs.is_dir() && crate::backup::check(&logs).is_ok() {
+                s.roots.push(logs);
+            }
+            s.workbuddy.push(root.clone());
+            s.roots.push(root);
+        }
+    }
+    let ledger = crate::agents::zcode::ledger(&home);
+    let dir = ledger.parent().unwrap();
+    if dir.is_dir() && crate::backup::check(dir).is_ok() {
+        s.roots.push(dir.to_owned());
+        s.zcode = Some(ledger);
+    }
+    for dir in crate::agents::antigravity::roots(&home) {
+        if dir.is_dir() && crate::backup::check(&dir).is_ok() {
+            s.conversations.push(dir.clone());
+            s.roots.push(dir);
+        }
+    }
     for a in resources::agents(&db).map_err(|_| DesktopError::Database)? {
-        if let Some(shared) = crate::agents::shared_skills(&a).map_err(|_| DesktopError::Scan)? {
+        if let Some(shared) =
+            crate::agents::shared_skills(&a).map_err(|_| DesktopError::WatchSharedSkills)?
+        {
             s.client_roots.push(shared.clone());
             s.roots.push(shared);
         }
@@ -150,14 +178,62 @@ fn project_resource(path: &Path, project: &Path) -> bool {
 
 impl Batch {
     fn add(&mut self, s: &Sources, paths: Vec<PathBuf>, content: bool) {
-        for p in paths {
-            if s.logs.iter().any(|root| below(&p, root)) {
+        for mut p in paths {
+            let buddy = s.workbuddy.iter().find(|root| p.starts_with(root));
+            if let Some(root) = buddy {
+                let logs = root.join("projects");
+                if p == logs {
+                    if !s.roots.contains(&logs) || !logs.is_dir() {
+                        self.reconcile();
+                    }
+                    continue;
+                }
+                if p.parent() == Some(root.as_path())
+                    && matches!(
+                        p.file_name().and_then(|v| v.to_str()),
+                        Some("workbuddy.db" | "workbuddy.db-wal")
+                    )
+                {
+                    p.set_extension("db");
+                } else if !p.starts_with(&logs) || p.extension().is_none_or(|v| v != "jsonl") {
+                    continue;
+                }
+            }
+            let zcode = s.zcode.as_ref().is_some_and(|db| p.parent() == db.parent());
+            if zcode {
+                if !matches!(
+                    p.file_name().and_then(|f| f.to_str()),
+                    Some("db.sqlite" | "db.sqlite-wal")
+                ) {
+                    continue;
+                }
+                p.set_extension("sqlite");
+            }
+            let conversation = s.conversations.iter().any(|root| below(&p, root));
+            if buddy.is_some() || zcode || conversation || s.logs.iter().any(|root| below(&p, root))
+            {
+                // SQLite readers touch shared memory. Only actual databases
+                // and WAL changes can publish usage, including checkpoints.
+                if conversation
+                    && !matches!(
+                        p.extension().and_then(|ext| ext.to_str()),
+                        Some("db" | "db-wal")
+                    )
+                {
+                    continue;
+                }
                 self.usage = true;
-                if !content || self.dirty.len() >= 1024 {
+                if (buddy.is_none() && !conversation && !zcode && !content)
+                    || self.dirty.len() >= 1024
+                {
                     self.full_usage = true;
                     self.dirty.clear();
                 } else if !self.full_usage {
-                    self.dirty.insert(p);
+                    self.dirty.insert(if conversation {
+                        p.with_extension("db")
+                    } else {
+                        p
+                    });
                 }
             } else if !s.library.as_os_str().is_empty() && below(&p, &s.library) {
                 self.library = true;
@@ -242,7 +318,18 @@ fn run(app: AppHandle, tx: Sender<Signal>, rx: Receiver<Signal>) {
                         match watch(tx.clone()) {
                             Ok(mut w) => {
                                 for path in &desired.roots {
-                                    match w.watch(path, RecursiveMode::Recursive) {
+                                    let mode = if desired.workbuddy.contains(path)
+                                        || desired.conversations.contains(path)
+                                        || desired
+                                            .zcode
+                                            .as_ref()
+                                            .is_some_and(|db| db.parent() == Some(path))
+                                    {
+                                        RecursiveMode::NonRecursive
+                                    } else {
+                                        RecursiveMode::Recursive
+                                    };
+                                    match w.watch(path, mode) {
                                         Ok(()) => active.push(path.clone()),
                                         Err(e) => error = Some(failure(e)),
                                     }
@@ -404,6 +491,102 @@ fn library_review_also_runs_in_a_mixed_batch() {
         review_library(&db, &activity, batch.source()),
         Err(DesktopError::Library)
     ));
+}
+
+#[test]
+fn workbuddy_routes_only_metering_events_to_the_usage_collector() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join(".workbuddy");
+    let s = Sources {
+        workbuddy: vec![root.clone()],
+        ..Default::default()
+    };
+    let mut batch = Batch::default();
+    batch.add(
+        &s,
+        vec![
+            root.join("workbuddy.db-shm"),
+            root.join("config.json"),
+            root.join("projects/project/other.txt"),
+        ],
+        true,
+    );
+    assert!(!batch.pending());
+    let file = root.join("projects/project/session/subagents/agent.jsonl");
+    batch.add(
+        &s,
+        vec![
+            root.join("workbuddy.db-wal"),
+            root.join("workbuddy.db"),
+            file.clone(),
+        ],
+        false,
+    );
+    assert!(batch.usage && !batch.resources && !batch.full_usage);
+    assert_eq!(
+        batch.dirty,
+        BTreeSet::from([root.join("workbuddy.db"), file])
+    );
+}
+
+#[test]
+fn zcode_wal_and_database_events_share_one_dirty_ledger() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = crate::agents::zcode::ledger(tmp.path());
+    let sources = Sources {
+        zcode: Some(db.clone()),
+        ..Default::default()
+    };
+    let mut batch = Batch::default();
+    batch.add(
+        &sources,
+        vec![
+            db.with_extension("sqlite-shm"),
+            db.with_file_name("other.sqlite"),
+        ],
+        false,
+    );
+    assert!(!batch.pending());
+    batch.add(
+        &sources,
+        vec![db.with_extension("sqlite-wal"), db.clone()],
+        false,
+    );
+    assert!(batch.usage && !batch.resources && !batch.full_usage);
+    assert_eq!(batch.dirty, BTreeSet::from([db]));
+}
+
+#[test]
+fn antigravity_watches_commits_without_listening_to_its_own_shm_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("00000000-0000-4000-8000-000000000001.db");
+    let source = rusqlite::Connection::open(&path).unwrap();
+    source
+        .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE steps(idx INTEGER)")
+        .unwrap();
+    let sources = Sources {
+        conversations: vec![dir.path().into()],
+        ..Default::default()
+    };
+    let mut batch = Batch::default();
+    batch.add(&sources, vec![path.with_extension("db-shm")], false);
+    assert!(!batch.pending());
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = watch(tx).unwrap();
+    watcher
+        .watch(dir.path(), RecursiveMode::NonRecursive)
+        .unwrap();
+    source.execute_batch("INSERT INTO steps VALUES(1)").unwrap();
+    let mut saw_wal = false;
+    while let Ok(Signal::Paths(paths, content)) = rx.recv_timeout(Duration::from_secs(2)) {
+        saw_wal |= paths.contains(&path.with_extension("db-wal"));
+        batch.add(&sources, paths, content);
+        if saw_wal {
+            break;
+        }
+    }
+    assert!(saw_wal && batch.usage && !batch.resources && !batch.full_usage);
+    assert_eq!(batch.dirty, BTreeSet::from([path]));
 }
 
 #[test]

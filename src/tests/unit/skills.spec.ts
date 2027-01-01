@@ -72,7 +72,7 @@ it('compares actual same-name copy IDs across pages and clears a successful diff
 it('uses generated IPC for search, physical copy selection, preferences and localized failure', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   localStorage.setItem('ui.language', 'zh')
-  const page: Page_Serialize = { items: [{ name: 'demo-skill', description: 'fixture', ids: ['a','b'], clients:['ClaudeCode','Codex'], status: 'Normal' }], next: null }
+  const page: Page_Serialize = { items: [{ name: 'demo-skill', description: 'fixture', ids: ['a','b'], copy_clients:{a:['Codex'],b:['ClaudeCode']}, clients:['ClaudeCode','Codex'], status: 'Normal' }], next: null }
   const calls = vi.fn((cmd, args) => {
     switch (cmd) {
       case 'list_agents': return []
@@ -120,7 +120,7 @@ it('uses generated IPC for search, physical copy selection, preferences and loca
   await view.get('form').trigger('submit')
   await flushPromises()
   expect(calls).toHaveBeenCalledWith('register_agent', {client:'Codex',root:'/fixture/client'})
-  await click('article button', '2')
+  await click('article button', '2 · Claude Code')
   expect(view.get('article').text()).toContain('/fixture/b')
   await click('article button', '收藏')
   expect(calls).toHaveBeenCalledWith('set_preference', { id: 'b', favorite: true, authored: false })
@@ -207,7 +207,7 @@ async function writableSkill(source: 'User' | 'Builtin' = 'User') {
     switch (cmd) {
       case 'list_agents':
       case 'refresh_skills': return agents
-      case 'list_resources': return { items: [{ name: 'fixture', description: '', ids: ['skill:a', 'skill:b'], status: 'Normal' }], next: null }
+      case 'list_resources': return { items: [{ name: 'fixture', description: '', ids: ['skill:a', 'skill:b'], copy_clients:{'skill:a':['Codex'],'skill:b':['Codex']}, status: 'Normal' }], next: null }
       case 'get_resource': return {
         summary: { kind: 'Skill', id: args.id, name: 'fixture', description: '', path: '/' + args.id + '/SKILL.md',
           status: 'Normal', version: 'version:' + args.id, favorite: false, authored: false },
@@ -299,7 +299,7 @@ it.each([
   expect(view.get('[role="alert"]').text()).toContain(message)
   expect(view.text()).not.toContain('hash-hidden')
   expect(view.get('textarea').element.value).toBe('my full draft')
-  await click('2')
+  await click('2 · Codex')
   expect(view.get('article').text()).toContain('/skill:b/SKILL.md')
   expect(view.find('[role="alert"]').exists()).toBe(false)
   await click('Edit')

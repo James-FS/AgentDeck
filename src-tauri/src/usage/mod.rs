@@ -51,6 +51,10 @@ pub mod ingest {
         KimiSplit,
         GeminiInclusivePrompt,
         OpenCodeSplit,
+        AntigravityDesktopSplit,
+        AntigravityCliSplit,
+        ZCodeInclusiveInput,
+        WorkBuddyInclusiveInput,
         CodexDeltaOrSnapshot,
         CodexThread,
     }
@@ -337,7 +341,7 @@ pub mod ingest {
         Ok(commit_scan(db, s, c, records, Vec::new(), None)?.inserted)
     }
 
-    fn commit_scan(
+    pub(super) fn commit_scan(
         db: &mut Connection,
         s: Source,
         c: CursorUpdate,
@@ -494,7 +498,8 @@ params![key,r.record_key,r.session_id,r.occurred_at_ms,r.model,project,r.account
             count += inserted;
             if inserted == 0 && c.restart && (project.is_some() || r.model.is_some()) {
                 existing_records_changed |= tx.execute("UPDATE usage_records SET project_id=coalesce(project_id,?1), model=coalesce(model,?2)
-                    WHERE source_key=?3 AND record_key=?4 AND occurred_at_ms=?5 AND (project_id IS NULL OR model IS NULL)",
+                    WHERE source_key=?3 AND record_key=?4 AND occurred_at_ms=?5
+                    AND ((project_id IS NULL AND ?1 IS NOT NULL) OR (model IS NULL AND ?2 IS NOT NULL))",
                     params![project,r.model,key,r.record_key,r.occurred_at_ms])? > 0;
             }
         }

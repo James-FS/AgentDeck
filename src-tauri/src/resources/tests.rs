@@ -40,6 +40,9 @@ fn snapshot_identity_and_preferences() {
     assert_eq!(page.items.len(), 3);
     let group = page.items.iter().find(|x| x.name == "sample").unwrap();
     assert_eq!(group.ids.len(), 2);
+    for id in &group.ids {
+        assert_eq!(group.copy_clients[id], [Client::Codex]);
+    }
     let details: Vec<_> = group
         .ids
         .iter()

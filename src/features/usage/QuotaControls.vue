@@ -4,9 +4,10 @@ import { ArrowDown, ArrowUp, Plus, X } from 'lucide-vue-next'
 import { useDesktop } from '../../app/desktop'
 import { savedText, usePreferences } from '../../app/preferences'
 import { commands, type Agent, type QuotaError, type QuotaState_Serialize, type QuotaSummary_Serialize } from '../../generated/bindings'
-import { instanceLabel } from '../../shared/display'
+import { antigravity, instanceLabel, planSources, zcodePlans } from '../../shared/display'
+import PlanQuota from './PlanQuota.vue'
 import DeckSelect from '../../shared/DeckSelect.vue'
-import { discoverQuotaOptions, quotaNeedsExpiryUpdate, selectOverviewQuotas, useQuotaDisplay, type QuotaOption } from './quotaDisplay'
+import { discoverQuotaOptions, quotaNeedsExpiryUpdate, selectOverviewQuotas, useQuotaDisplay, watchQuotaExpiry, type QuotaOption } from './quotaDisplay'
 
 const props = withDefaults(defineProps<{ agents: Agent[]; quotas?: QuotaSummary_Serialize[] }>(), { quotas: () => [] })
 const ui = usePreferences()
@@ -18,6 +19,8 @@ const autoCount = computed(() => selectOverviewQuotas(props.quotas, { mode: 'aut
 const discoveredCount = computed(() => options.value.watched.filter(item => item.discovered).length + options.value.available.length)
 
 function optionAccount(option: QuotaOption) {
+  if (option.instance_id === antigravity.value) return t.value.agyAccount
+  if (zcodePlans.some(plan => plan.value === option.instance_id)) return t.value.zcodePlan
   return option.account_id ?? t.value.quotaUnverifiedAccount
 }
 function optionStatus(option: QuotaOption) {
@@ -51,35 +54,47 @@ function display(value: number) {
 }
 
 const quotaAgent = savedText('usage.analytics.quotaAgent')
+const isAgy = computed(() => quotaAgent.value === antigravity.value)
+const plan = computed(() => zcodePlans.find(item => item.value === quotaAgent.value))
+const isPlan = computed(() => isAgy.value || !!plan.value)
+const apiKey = ref('')
 const selected = computed(() => props.agents.find(a => a.id === quotaAgent.value))
+const instanceId = computed(() => isPlan.value ? quotaAgent.value : selected.value?.id)
 const quotaState = ref<QuotaState_Serialize>()
 const quotaError = ref<QuotaError>()
 const quotaBusy = ref(false)
 let quotaRevision = 0
 async function quotaAction(next: 'read' | 'sync' | 'authorize' | 'refresh'): Promise<void> {
   const request = ++quotaRevision
-  const instance = selected.value?.id
+  const instance = instanceId.value
   if (next !== 'sync') quotaError.value = undefined
   if (next === 'read') quotaState.value = undefined
   quotaBusy.value = !!instance
   if (!instance) return
   try {
     if (next === 'authorize') {
-      const result = await commands.setQuotaAuthorization(instance, !quotaState.value!.authorized)
+      const enable = !quotaState.value!.authorized
+      const key = plan.value && enable ? apiKey.value.trim() : null
+      apiKey.value = ''
+      const result = await commands.setQuotaAuthorization(instance, enable, key)
       if (request !== quotaRevision) return
       if (result.status === 'error') {
         quotaError.value = result.error
+        if (plan.value && !enable) await quotaAction('sync')
         return
       }
     }
     const result = await (next === 'refresh' ? commands.refreshQuota(instance, null) : commands.getQuota(instance, null))
     if (request !== quotaRevision) return
-    if (result.status === 'error') quotaError.value ??= result.error
+    if (result.status === 'error') {
+      quotaError.value ??= result.error
+      if (isPlan.value && next === 'refresh' && quotaState.value?.snapshot) await quotaAction('sync')
+    }
     else {
       quotaState.value = result.data
       if (next === 'authorize') state.quota++
       if (next === 'read' && result.data.authorized && result.data.status === 'Expired'
-        && selected.value?.client === 'Codex') {
+        && (selected.value?.client === 'Codex' || isPlan.value)) {
         await quotaAction('refresh')
       }
     }
@@ -89,10 +104,15 @@ async function quotaAction(next: 'read' | 'sync' | 'authorize' | 'refresh'): Pro
 }
 onBeforeUnmount(() => { ++quotaRevision })
 watch(() => props.agents, agents => {
-  if (quotaAgent.value && agents.length && !agents.some(agent => agent.id === quotaAgent.value)) quotaAgent.value = ''
+  if (quotaAgent.value && !isPlan.value && agents.length && !agents.some(agent => agent.id === quotaAgent.value)) quotaAgent.value = ''
 }, { immediate: true })
-watch(() => selected.value?.id,
-  () => quotaAction('read'), { immediate: true })
+watch(instanceId, () => {
+  apiKey.value = ''
+  void quotaAction('read')
+}, { immediate: true })
+watchQuotaExpiry(() => isPlan.value ? quotaState.value : undefined, () => {
+  if (!quotaBusy.value) void quotaAction('sync')
+})
 watch(() => state.quota, () => { if (!quotaBusy.value) void quotaAction('sync') })
 watch(() => state.usage, () => {
   if (!quotaBusy.value && quotaState.value && quotaNeedsExpiryUpdate(quotaState.value)) void quotaAction('sync')
@@ -192,6 +212,7 @@ watch(() => state.usage, () => {
             :options="[
               { value: '', label: t.chooseAgent },
               ...agents.map(entry => ({ value: entry.id, label: entry.name, title: entry.root })),
+              ...planSources,
             ]"
           />
         </label>
@@ -207,9 +228,12 @@ watch(() => state.usage, () => {
           </span>
         </span>
       </div>
-      <p v-if="quotaError" role="alert">{{ t.quotaErrors[quotaError] }}</p>
+      <p v-if="quotaError" role="alert">{{ isAgy && quotaError === 'ProviderUnavailable' ? t.agyUnavailable : t.quotaErrors[quotaError] }}</p>
+      <p v-if="isAgy">{{ t.agyNotice }}</p>
+      <p v-if="plan">{{ t.zcodeNotice(plan.host) }}</p>
       <template v-if="quotaState?.snapshot">
-        <ul class="quota-windows">
+        <PlanQuota v-if="isPlan" :zcode="!!plan" :snapshot="quotaState.snapshot" :expired="quotaState.status === 'Expired'"/>
+        <ul v-else class="quota-windows">
           <li v-for="(window, index) in quotaState.snapshot.windows" :key="index" class="quota-window"
             :class="{ high: quotaState.status === 'Available' && window.used_ratio !== null && window.used_ratio >= .9 }">
             <div class="window-line">
@@ -229,13 +253,16 @@ watch(() => state.usage, () => {
         </ul>
       </template>
       <p v-else-if="quotaState">{{ t.quotaNoSnapshot }}</p>
-      <details v-if="quotaAgent" class="quota-manage" :open="!quotaState?.snapshot || quotaError !== undefined">
+      <details v-if="quotaAgent" class="quota-manage" :open="isPlan || !quotaState?.snapshot || quotaError !== undefined">
         <summary>{{ ui.t.insights.manageQuota }}</summary>
         <div class="manage-body">
+          <label v-if="plan && quotaState && !quotaState.authorized" class="plan-key">Coding Plan API Key
+            <input v-model="apiKey" :disabled="quotaBusy" type="password" autocomplete="off" spellcheck="false" maxlength="1024" :placeholder="plan.host"/>
+          </label>
           <div class="manage-actions">
-            <button :disabled="!quotaState || quotaBusy" :aria-pressed="quotaState?.authorized ?? false"
-              @click="quotaAction('authorize')">{{ t.quotaAuthorize }}</button>
-            <button :disabled="!quotaAgent || quotaBusy" @click="quotaAction('refresh')">{{ t.quotaRefresh }}</button>
+            <button :disabled="!quotaState || quotaBusy || (!!plan && !quotaState.authorized && !apiKey.trim())" :aria-pressed="quotaState?.authorized ?? false"
+              @click="quotaAction('authorize')">{{ plan ? (quotaState?.authorized ? t.zcodeRevoke : t.zcodeAuthorize) : isAgy && quotaState?.authorized ? t.revokeQuota : t.quotaAuthorize }}</button>
+            <button :disabled="!quotaAgent || quotaBusy || (isPlan && !quotaState?.authorized)" @click="quotaAction('refresh')">{{ t.quotaRefresh }}</button>
           </div>
           <p v-if="selected?.client === 'Codex'">{{ t.codexQuotaNotice }}</p>
           <p v-if="quotaState?.snapshot?.source === 'Local'">{{ t.localQuotaScope }}</p>
@@ -300,6 +327,8 @@ watch(() => state.usage, () => {
 .quota-manage summary:hover { color: var(--ink) }
 .manage-body { padding: var(--s-2) 0 0; display: grid; gap: var(--s-2) }
 .manage-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) }
+.plan-key { display:grid; gap:var(--s-1); width:min(100%, 380px); font-size:var(--small); color:var(--quiet) }
+.plan-key input { min-width:0; width:100% }
 .quota-manage button[aria-pressed=true] { background: var(--active); border-color: var(--active-line); color: var(--accent) }
 .quota-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 4px 0 0; font-size: var(--small); font-variant-numeric: tabular-nums }
 .quota-meta dt { color: var(--quiet) }

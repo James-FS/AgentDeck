@@ -41,6 +41,8 @@ pub fn bindings() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             probe,
             manage_extension,
+            crate::extensions::news::news_panel,
+            crate::extensions::news::news_request,
             overlay_source,
             overlay_summary,
             configure_overlay,
@@ -203,7 +205,7 @@ pub(crate) fn refresh(
         resources::ScanMode::Refresh,
     )
 }
-fn roots(
+pub(crate) fn roots(
     app: &tauri::AppHandle,
 ) -> Result<(std::path::PathBuf, Option<std::path::PathBuf>), Failure> {
     let environment = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from);
@@ -225,9 +227,8 @@ async fn list_agents(app: tauri::AppHandle) -> Result<Vec<Agent>, Failure> {
 }
 #[tauri::command]
 async fn refresh_skills(app: tauri::AppHandle) -> Result<Vec<Agent>, Failure> {
-    let agents = refresh(&app, None)?;
-    desktop::resource_event(&app, "manual".into());
-    desktop::rewatch(&app);
+    let agents = refresh(&app, None).inspect_err(|e| desktop::scan_failed(&app, e))?;
+    desktop::scan_completed(&app, "manual".into());
     Ok(agents)
 }
 #[tauri::command]
@@ -240,9 +241,9 @@ async fn rebuild_skills(app: tauri::AppHandle) -> Result<Vec<Agent>, Failure> {
         environment,
         None,
         resources::ScanMode::Rebuild,
-    )?;
-    desktop::resource_event(&app, "rebuild".into());
-    desktop::rewatch(&app);
+    )
+    .inspect_err(|e| desktop::scan_failed(&app, e))?;
+    desktop::scan_completed(&app, "rebuild".into());
     Ok(agents)
 }
 #[tauri::command]
@@ -258,8 +259,7 @@ async fn register_agent(
             root: root.into(),
         }),
     )?;
-    desktop::resource_event(&app, "registration".into());
-    desktop::rewatch(&app);
+    desktop::scan_completed(&app, "registration".into());
     Ok(agents)
 }
 #[tauri::command]
@@ -1047,9 +1047,24 @@ async fn set_quota_authorization(
     app: tauri::AppHandle,
     instance_id: String,
     authorized: bool,
+    api_key: Option<String>,
 ) -> Result<(), QuotaError> {
     let db = open_index(&app).map_err(|_| QuotaError::Database)?;
     quota::registered(&db, &instance_id)?;
+    if let Some(plan) = quota::zcode::Plan::for_id(&instance_id) {
+        let result = plan.set_authorization(&db, authorized, api_key);
+        if (result.is_ok() || !authorized)
+            && let Err(e) = (QuotaUpdated {
+                instance_id,
+                snapshot_at: None,
+                status: "Unavailable".into(),
+            })
+            .emit(&app)
+        {
+            eprintln!("quota event: {e}");
+        }
+        return result;
+    }
     quota::authorize(&db, &instance_id, authorized)
 }
 #[tauri::command]
@@ -1062,7 +1077,13 @@ async fn refresh_quota(
     quota::registered(&db, &instance_id)?;
     let id = instance_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        quota::refresh(&db, &id, account_id.as_deref(), &quota::Codex(&db))
+        if id == crate::agents::antigravity::SOURCE {
+            quota::refresh(&db, &id, account_id.as_deref(), &quota::Antigravity)
+        } else if let Some(plan) = quota::zcode::Plan::for_id(&id) {
+            quota::refresh(&db, &id, account_id.as_deref(), &plan)
+        } else {
+            quota::refresh(&db, &id, account_id.as_deref(), &quota::Codex(&db))
+        }
     })
     .await
     .map_err(|_| QuotaError::ProviderUnavailable)?;

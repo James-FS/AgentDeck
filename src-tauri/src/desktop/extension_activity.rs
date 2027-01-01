@@ -42,7 +42,7 @@ enum ActivityCollection {
 
 impl ActivityCollection {
     fn from_activity(a: &Activity) -> Self {
-        if a.error.is_some() || a.refresh_error.is_some() {
+        if a.error.is_some() || a.refresh_error().is_some() {
             Self::Unavailable
         } else if a.paused {
             Self::Paused
@@ -309,7 +309,7 @@ mod tests {
             );
         }
         for (error, status) in [(None, "paused"), (Some(DesktopError::Usage), "unavailable")] {
-            a.refresh_error = error;
+            a.usage_failed = error.is_some();
             let row = serde_json::to_value(
                 snapshot(&db, noon, ActivityCollection::from_activity(&a), &a.live).unwrap(),
             )

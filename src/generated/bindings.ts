@@ -8,6 +8,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	probe: (request: Request, options?: InvokeOptions) => typedError<Status, ProbeError>(__TAURI_INVOKE("probe", { request }, options)),
 	manageExtension: (id: string, action: ExtensionAction, options?: InvokeOptions) => typedError<null, DesktopError>(__TAURI_INVOKE("manage_extension", { id, action }, options)),
+	newsPanel: (action: Action, version: string, options?: InvokeOptions) => typedError<NewsStatus | null, DesktopError>(__TAURI_INVOKE("news_panel", { action, version }, options)),
+	newsRequest: (instance: string, op: string, value: string, options?: InvokeOptions) => typedError<string, DesktopError>(__TAURI_INVOKE("news_request", { instance, op, value }, options)),
 	overlaySource: (options?: InvokeOptions) => typedError<OverlaySource, DesktopError>(__TAURI_INVOKE("overlay_source", undefined, options)),
 	overlaySummary: (options?: InvokeOptions) => typedError<ActivitySummary_Serialize, DesktopError>(__TAURI_INVOKE("overlay_summary", undefined, options)),
 	configureOverlay: (request: PlacementRequest, scale: number | null, options?: InvokeOptions) => typedError<Placement, DesktopError>(__TAURI_INVOKE("configure_overlay", { request, scale }, options)),
@@ -44,7 +46,7 @@ export const commands = {
 	configurePanel: (pinned: boolean | null, mini: boolean, scale: number | null, options?: InvokeOptions) => typedError<boolean, DesktopError>(__TAURI_INVOKE("configure_panel", { pinned, mini, scale }, options)),
 	clearUsageRange: (scope: ClearScope_Deserialize, options?: InvokeOptions) => typedError<null, UsageError>(__TAURI_INVOKE("clear_usage_range", { scope }, options)),
 	getQuota: (instanceId: string, accountId: string | null, options?: InvokeOptions) => typedError<QuotaState_Serialize, QuotaError>(__TAURI_INVOKE("get_quota", { instanceId, accountId }, options)),
-	setQuotaAuthorization: (instanceId: string, authorized: boolean, options?: InvokeOptions) => typedError<null, QuotaError>(__TAURI_INVOKE("set_quota_authorization", { instanceId, authorized }, options)),
+	setQuotaAuthorization: (instanceId: string, authorized: boolean, apiKey: string | null, options?: InvokeOptions) => typedError<null, QuotaError>(__TAURI_INVOKE("set_quota_authorization", { instanceId, authorized, apiKey }, options)),
 	refreshQuota: (instanceId: string, accountId: string | null, options?: InvokeOptions) => typedError<QuotaState_Serialize, QuotaError>(__TAURI_INVOKE("refresh_quota", { instanceId, accountId }, options)),
 	batchSetBindingEnabled: (items: ToggleRequest[], options?: InvokeOptions) => typedError<BatchItemResult_Serialize[], LibraryError>(__TAURI_INVOKE("batch_set_binding_enabled", { items }, options)),
 	batchSetAuthored: (targetIds: string[], authored: boolean, options?: InvokeOptions) => typedError<BatchItemResult_Serialize[], LibraryError>(__TAURI_INVOKE("batch_set_authored", { targetIds, authored }, options)),
@@ -175,6 +177,8 @@ export const tauriEvents = {
 };
 
 /* Types */
+export type Action = "Status" | "Grant" | "Revoke" | ({ Open: Bounds }) & { Resize?: never } | ({ Resize: Bounds }) & { Open?: never } | "Close";
+
 export type Activity = {
 	phase: Phase,
 	at: number | null,
@@ -288,6 +292,13 @@ export type Binding = {
 	operations: Operation[],
 };
 
+export type Bounds = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+};
+
 export type Capability = "ReadUserSkills" | "ReadSkillControls" | 
 /**  Directory access is governed by the agent, independently of Skill configuration. */
 "AgentManagedSkillPermissions";
@@ -383,7 +394,7 @@ export type DesktopAction = {
 	route: string,
 };
 
-export type DesktopError = "Database" | "Library" | "Settings" | "Unsupported" | "StartupRead" | "StartupWrite" | "InvalidQuery" | "InvalidLanguage" | "TraySetup" | "TrayMenu" | "WatchPathMissing" | "WatchIo" | "WatchNotify" | "Window" | "Busy" | "Scan" | "Usage" | "Event";
+export type DesktopError = "Database" | "Library" | "Settings" | "Unsupported" | "StartupRead" | "StartupWrite" | "InvalidQuery" | "InvalidLanguage" | "TraySetup" | "TrayMenu" | "WatchPathMissing" | "WatchIo" | "WatchNotify" | "WatchSharedSkills" | "Window" | "Busy" | "Scan" | "Usage" | "Event";
 
 export type DesktopState = DesktopState_Serialize | DesktopState_Deserialize;
 
@@ -402,6 +413,9 @@ export type DesktopState_Deserialize = {
 	watcher_sources: string[],
 	watcher_error?: DesktopError | null,
 	refresh_error?: DesktopError | null,
+	scan_failure?: Failure | null,
+	usage_failed: boolean,
+	library_error?: DesktopError | null,
 	last_scan_at?: number | null,
 	last_usage_refresh_at?: number | null,
 };
@@ -419,6 +433,9 @@ export type DesktopState_Serialize = {
 	watcher_sources: string[],
 	watcher_error: DesktopError | null,
 	refresh_error: DesktopError | null,
+	scan_failure: Failure | null,
+	usage_failed: boolean,
+	library_error: DesktopError | null,
 	last_scan_at: number | null,
 	last_usage_refresh_at: number | null,
 };
@@ -661,11 +678,23 @@ export type GithubSource = {
 	commit: string,
 };
 
-export type Group = {
+export type Group = Group_Serialize | Group_Deserialize;
+
+export type Group_Deserialize = {
 	name: string,
 	description: string,
 	status: FileStatus,
 	ids: string[],
+	copy_clients: { [key in string]: Client[] },
+	clients: Client[],
+};
+
+export type Group_Serialize = {
+	name: string,
+	description: string,
+	status: FileStatus,
+	ids: string[],
+	copy_clients?: { [key in string]: Client[] },
 	clients: Client[],
 };
 
@@ -1080,6 +1109,11 @@ export type NativeTarget_Serialize = {
 	actions: NativeAction[],
 };
 
+export type NewsStatus = {
+	digest: string,
+	enabled: boolean,
+};
+
 export type Operation = "Inspect";
 
 export type Origin = "User" | "Custom" | "Project" | "Plugin" | "Builtin" | "CacheOnly" | "Unknown";
@@ -1166,12 +1200,12 @@ export type PackageTheme = "system" | "light" | "dark";
 export type Page = Page_Serialize | Page_Deserialize;
 
 export type Page_Deserialize = {
-	items: Group[],
+	items: Group_Deserialize[],
 	next?: number | null,
 };
 
 export type Page_Serialize = {
-	items: Group[],
+	items: Group_Serialize[],
 	next: number | null,
 };
 
@@ -1315,7 +1349,7 @@ export type Query_Serialize = {
 	offset: number,
 };
 
-export type QuotaError = "AuthorizationRequired" | "ProviderUnavailable" | "Database" | "InvalidAccount" | "InvalidInstance" | "InvalidSnapshot";
+export type QuotaError = "AuthorizationRequired" | "ProviderUnavailable" | "Database" | "InvalidAccount" | "InvalidInstance" | "InvalidSnapshot" | "InvalidPlanKey" | "CredentialStore";
 
 export type QuotaSource = "Local" | "Official";
 
@@ -1368,12 +1402,22 @@ export type QuotaUpdated_Serialize = {
 export type QuotaWindow = QuotaWindow_Serialize | QuotaWindow_Deserialize;
 
 export type QuotaWindow_Deserialize = {
+	/**  Recorded local charges, never a balance or a utilization ratio. */
+	spent_credits?: number | null,
+	model_group?: string | null,
+	window_label?: string | null,
+	remaining_amount?: number | null,
 	used_ratio?: number | null,
 	reset_at_ms?: number | null,
 	period_ms?: number | null,
 };
 
 export type QuotaWindow_Serialize = {
+	/**  Recorded local charges, never a balance or a utilization ratio. */
+	spent_credits?: number | null,
+	model_group?: string,
+	window_label?: string,
+	remaining_amount?: number,
 	used_ratio: number | null,
 	reset_at_ms: number | null,
 	period_ms: number | null,
@@ -1498,22 +1542,29 @@ export type SkillBodyExcerpt = {
 	after: string,
 };
 
-export type SkillBodyHit = {
-	group: Group,
+export type SkillBodyHit = SkillBodyHit_Serialize | SkillBodyHit_Deserialize;
+
+export type SkillBodyHit_Deserialize = {
+	group: Group_Deserialize,
+	excerpt: SkillBodyExcerpt,
+};
+
+export type SkillBodyHit_Serialize = {
+	group: Group_Serialize,
 	excerpt: SkillBodyExcerpt,
 };
 
 export type SkillBodyPage = SkillBodyPage_Serialize | SkillBodyPage_Deserialize;
 
 export type SkillBodyPage_Deserialize = {
-	items: SkillBodyHit[],
+	items: SkillBodyHit_Deserialize[],
 	next?: number | null,
 	checked: number,
 	skipped: number,
 };
 
 export type SkillBodyPage_Serialize = {
-	items: SkillBodyHit[],
+	items: SkillBodyHit_Serialize[],
 	next: number | null,
 	checked: number,
 	skipped: number,

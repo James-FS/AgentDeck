@@ -131,6 +131,17 @@ it('switches scenes, filters using the registered root, preserves unavailable me
   await click('Project')
   await click('More filters')
   await chooseSelectOption(view, 'Project', 'Fixture project')
+  await chooseSelectOption(view, 'Agent', 'Antigravity')
+  expect(calls).toHaveBeenCalledWith('get_usage_summary', { query: expect.objectContaining({
+    project_id: '/fixture/project', instance_id: 'antigravity', dimension: 'Project',
+  }) })
+  for (const [label, id] of [['Antigravity CLI','antigravity:cli'], ['Antigravity Desktop','antigravity:desktop'], ['ZCode','zcode'],
+    ['WorkBuddy','workbuddy'], ['WorkBuddy · CN','workbuddy:cn'], ['WorkBuddy AI','workbuddy:ai']]) {
+    await chooseSelectOption(view, 'Agent', label)
+    expect(calls).toHaveBeenCalledWith('get_usage_summary', { query: expect.objectContaining({
+      instance_id: id, dimension: 'Project',
+    }) })
+  }
   await chooseSelectOption(view, 'Agent', 'Fixture agent')
   await view.get('input[aria-label="Model"]').setValue('fixture-model')
   await flushPromises()
@@ -203,6 +214,80 @@ it('requires confirmation for a rebuild and a bounded half-open clear', async ()
   view.unmount()
 })
 
+it('isolates ZCode provider keys, clears the form and never saves a secret in preferences', async () => {
+  let approved = false
+  const calls = vi.fn((command, args) => {
+    if (command === 'get_quota') return {authorized:approved,snapshot:null,status:'Unavailable'}
+    if (command === 'set_quota_authorization') { approved=args.authorized; return null }
+    if (command === 'refresh_quota') return {authorized:true,status:'Available',snapshot:{
+      source:'Official',fetched_at_ms:Date.now(),expires_at_ms:Date.now()+300000,
+      windows:[{model_group:'Tokens',used_ratio:.25,period_ms:18000000,reset_at_ms:null}],
+    }}
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,click,buttons}=await openQuota()
+  await chooseSelectOption(view,'Quota instance','ZCode · BigModel')
+  expect(view.text()).toContain('open.bigmodel.cn')
+  expect(buttons('Save key and authorize')[0].attributes('disabled')).toBeDefined()
+  await view.get('input[type=password]').setValue('PRIVATE_SENTINEL')
+  await chooseSelectOption(view,'Quota instance','ZCode · Z.ai')
+  expect(view.text()).toContain('api.z.ai')
+  expect(view.get<HTMLInputElement>('input[type=password]').element.value).toBe('')
+  await view.get('input[type=password]').setValue('SYNTHETIC_KEY')
+  await click('Save key and authorize')
+  expect(calls).toHaveBeenCalledWith('set_quota_authorization',{instanceId:'zcode:zai',authorized:true,apiKey:'SYNTHETIC_KEY'})
+  expect(view.find('input[type=password]').exists()).toBe(false)
+  expect(calls.mock.calls.some(([cmd])=>cmd==='refresh_quota')).toBe(false)
+  await click('Refresh official quota')
+  expect(view.text()).toContain('Remaining 75%')
+  expect(view.text()).not.toContain('CLI account')
+  await click('Revoke and remove key')
+  expect(calls).toHaveBeenCalledWith('set_quota_authorization',{instanceId:'zcode:zai',authorized:false,apiKey:null})
+  expect(view.get<HTMLInputElement>('input[type=password]').element.value).toBe('')
+  expect(JSON.stringify(localStorage)).not.toMatch(/PRIVATE_SENTINEL|SYNTHETIC_KEY/)
+  view.unmount()
+})
+
+it('keeps Antigravity independent of resource clients and refreshes only with permission', async () => {
+  let approved = false
+  let refreshes = 0
+  const snapshot = { source:'Official', fetched_at_ms:timestamp, expires_at_ms:timestamp+60000,
+    windows:[{ model_group:'Gemini Models', used_ratio:.25, period_ms:18000000, reset_at_ms:null }] }
+  const calls = vi.fn((command, args) => {
+    expect(args.instanceId).toBe('antigravity')
+    if (command === 'get_quota') return { authorized:approved, snapshot, status:'Expired' }
+    if (command === 'set_quota_authorization') { approved = args.authorized; return null }
+    if (command === 'refresh_quota') {
+      refreshes++
+      return Promise.reject('ProviderUnavailable')
+    }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const { view, click, buttons } = await openQuota()
+  await chooseSelectOption(view, 'Quota instance', 'Antigravity')
+  await flushPromises()
+  expect(buttons('Refresh official quota')[0].attributes('disabled')).toBeDefined()
+  expect(view.text()).toContain('agy usage --json')
+  await click('Allow official quota requests')
+  expect(refreshes).toBe(0)
+  await click('Refresh official quota')
+  expect(refreshes).toBe(1)
+  expect(view.get('[role="alert"]').text()).toContain('Antigravity quota unavailable')
+  expect(view.text()).toContain('Remaining 75%')
+  expect(view.text()).toContain('Expired')
+  view.unmount()
+  const reopened = await openQuota()
+  expect(refreshes).toBe(2)
+  await reopened.click('Revoke access')
+  expect(approved).toBe(false)
+  reopened.view.unmount()
+  const revoked = await openQuota()
+  expect(refreshes).toBe(2)
+  revoked.view.unmount()
+})
+
 it('requires quota authorization and keeps the pre-existing snapshot when refresh fails', async () => {
   let approved = false
   const snapshot = { source: 'Official', windows: [{ used_ratio: 0.25, reset_at_ms: null, period_ms: 60000 }],
@@ -221,7 +306,7 @@ it('requires quota authorization and keeps the pre-existing snapshot when refres
   expect(view.get('[role="alert"]').text()).toContain('Authorization is required')
   await click('Allow official quota requests')
   expect(buttons('Allow official quota requests')[0].attributes('aria-pressed')).toBe('true')
-  expect(calls).toHaveBeenCalledWith('set_quota_authorization', { instanceId: 'fixture-agent', authorized: true })
+  expect(calls).toHaveBeenCalledWith('set_quota_authorization', { instanceId: 'fixture-agent', authorized: true, apiKey: null })
   await click('Refresh official quota')
   expect(view.get('[role="alert"]').text()).toContain('provider is unavailable')
   expect(view.get('[aria-label="Subscription quota"]').text()).toContain('2026-12-20T10:00:00.000Z')

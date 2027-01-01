@@ -69,6 +69,26 @@ fn claude_project_skill_junction_requires_same_project_and_bundle() {
     assert_ne!(linked.binding_id, original.binding_id);
     assert!(linked.storage == Storage::Native);
     assert_eq!(Path::new(&linked.path), file);
+
+    // Removing a project skill without retiring its Claude junction must not
+    // publish a partial inventory. Removing just the stale link restores scans.
+    let retired = repo.join(".claude/skills/retired");
+    let bundle = repo.join(".agents/skills/retired");
+    fs::create_dir(&bundle).unwrap();
+    junction::create(&bundle, &retired).unwrap();
+    fs::remove_dir(&bundle).unwrap();
+    assert!(matches!(
+        super::super::refresh(&mut db, &agents),
+        Err(Failure {
+            kind: IndexError::InvalidRoot,
+            ..
+        })
+    ));
+    assert_eq!(list(&db, query()).unwrap().items.len(), before.len());
+    fs::remove_dir(&retired).unwrap();
+    super::super::refresh(&mut db, &agents).unwrap();
+    assert_eq!(list(&db, query()).unwrap().items.len(), before.len());
+
     fs::remove_dir(&alias).unwrap();
     junction::create(&external, &alias).unwrap();
     assert!(matches!(

@@ -163,8 +163,26 @@ pub fn search(
 
 pub fn quotas(db: &Connection) -> Result<Vec<QuotaSummary>, DesktopError> {
     let mut quotas = vec![];
-    let mut stmt=db.prepare("SELECT a.id,nullif(s.account_id,'') FROM agents a LEFT JOIN quota_snapshots s ON a.id=s.instance_id ORDER BY a.id,s.account_id")?;
-    let mut rows = stmt.query([])?;
+    let mut stmt = db.prepare(
+        "WITH sources(id) AS (
+            SELECT id FROM agents
+            UNION ALL SELECT ?1 WHERE EXISTS(SELECT 1 FROM usage_sources WHERE instance_id=?1)
+                OR EXISTS(SELECT 1 FROM quota_authorizations WHERE instance_id=?1)
+            UNION ALL SELECT instance_id FROM quota_authorizations
+                WHERE instance_id IN (?2,?3) AND authorized=1
+            UNION ALL SELECT instance_id FROM quota_snapshots
+                WHERE instance_id IN (?4,?5) AND account_id='' AND source='Local'
+        )
+        SELECT a.id,nullif(s.account_id,'') FROM sources a LEFT JOIN quota_snapshots s
+        ON a.id=s.instance_id ORDER BY a.id,s.account_id",
+    )?;
+    let mut rows = stmt.query([
+        crate::agents::antigravity::SOURCE,
+        quota::zcode::BIGMODEL,
+        quota::zcode::ZAI,
+        crate::agents::workbuddy::CN,
+        crate::agents::workbuddy::AI,
+    ])?;
     while let Some(r) = rows.next()? {
         let instance_id: String = r.get(0)?;
         let account_id: Option<String> = r.get(1)?;

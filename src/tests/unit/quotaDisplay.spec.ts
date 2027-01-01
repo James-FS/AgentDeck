@@ -136,6 +136,58 @@ it('sanitizes malformed stored preferences safely', () => {
   })
 })
 
+it('shows local WorkBuddy spending without inventing a remaining balance or reset time', () => {
+  localStorage.setItem('ui.language','en')
+  const quotas = ['workbuddy:cn', 'workbuddy:ai'].map((id, index) => {
+    const quota = makeQuota(id, null, 'Available', [], 'Local')
+    quota.state.snapshot!.windows = [{spent_credits:index ? 0 : 12.25, period_ms:null, used_ratio:null, reset_at_ms:null}]
+    return quota
+  })
+  const view=mount(QuotaSummary,{props:{quotas},global:{plugins:[createPinia()]}})
+  expect(view.text()).toContain('WorkBuddy · CN')
+  expect(view.text()).toContain('WorkBuddy AI')
+  expect(view.text()).toContain('12.25 credits spent')
+  expect(view.text()).toContain('0 credits spent')
+  expect(view.findAll('.meter')).toHaveLength(0)
+  expect(view.text()).not.toContain('Remaining')
+  expect(view.text()).not.toContain('Resets')
+  view.unmount()
+})
+
+it('labels ZCode monthly MCP separately from weekly plan credits', () => {
+  localStorage.setItem('ui.language','en')
+  const quota=makeQuota('zcode:bigmodel',null,'Available',[])
+  quota.state.snapshot!.windows=[
+    {model_group:'Credits',period_ms:604800000,used_ratio:.02,reset_at_ms:null},
+    {model_group:'MCP',period_ms:null,used_ratio:1,reset_at_ms:null},
+  ]
+  const view=mount(QuotaSummary,{props:{quotas:[quota]},global:{plugins:[createPinia()]}})
+  expect(view.text()).toContain('ZCode · BigModel')
+  expect(view.text()).toContain('MCP · Monthly')
+  expect(view.text()).toContain('Remaining 98%')
+  expect(view.text()).toContain('Remaining 0%')
+  expect(view.text()).not.toContain('CLI account')
+  view.unmount()
+})
+
+it('shows Antigravity model groups, remaining percentages and count-only windows without an invented meter', () => {
+  localStorage.setItem('ui.language','en')
+  const quota = makeQuota('antigravity', null, 'Available', [])
+  quota.state.snapshot!.windows = [
+    {model_group:'Gemini Models', used_ratio:.25, period_ms:18000000, reset_at_ms:Date.now()+3600000},
+    {model_group:'Gemini Models', used_ratio:1, period_ms:604800000, reset_at_ms:null},
+    {model_group:'Other models', window_label:'Requests', remaining_amount:0, used_ratio:null, period_ms:null, reset_at_ms:null},
+  ]
+  const view=mount(QuotaSummary,{ props:{ quotas:[quota], interactive:true },global:{plugins:[createPinia()]} })
+  expect(view.findAll('.group').map(item=>item.text())).toEqual(['Gemini Models','Other models'])
+  expect(view.findAll('.meter')).toHaveLength(2)
+  expect(view.get('.meter i').attributes('style')).toContain('75%')
+  expect(view.findAll('.low')).toHaveLength(2)
+  expect(view.findAll('.bucket b').map(item=>item.text())).toEqual(['Remaining 75%','Remaining 0%','Remaining 0'])
+  expect(view.findAll('time')).toHaveLength(1)
+  view.unmount()
+})
+
 it('keeps valid 0% usage distinct from unknown windows and renders compact empty and offline states', () => {
   localStorage.setItem('ui.language', 'en')
   const zeroAndUnknown = makeQuota('codex:D:/a/.codex', null, 'Available', [

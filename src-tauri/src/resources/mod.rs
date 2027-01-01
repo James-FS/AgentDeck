@@ -13,7 +13,7 @@ use specta::Type;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Type)]
 pub enum IndexError {
     PermissionDenied,
     InvalidRoot,
@@ -53,7 +53,7 @@ impl From<serde_json::Error> for IndexError {
         Self::Database
     }
 }
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Type)]
 pub struct Failure {
     pub kind: IndexError,
     pub context: String,
@@ -285,6 +285,8 @@ pub struct Group {
     description: String,
     status: FileStatus,
     ids: Vec<String>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    copy_clients: HashMap<String, Vec<Client>>,
     clients: Vec<Client>,
 }
 #[derive(Serialize, Type)]
@@ -588,7 +590,7 @@ pub fn list(db: &Connection, filter: Filter) -> Result<Page, IndexError> {
         .map(|s| serde_json::to_string(&s))
         .transpose()?;
     let mut stmt=db.prepare("
- SELECT s.data,json_group_array(DISTINCT s.id ORDER BY s.id),
+ SELECT s.data,json_group_array(DISTINCT json_array(s.id,a.data->>'client') ORDER BY s.id,a.data->>'client'),
  json_group_array(DISTINCT a.data->>'client' ORDER BY a.data->>'client')
  FROM skills s LEFT JOIN preferences p ON p.id=s.id
  JOIN bindings b ON b.skill=s.id JOIN agents a ON a.id=b.agent WHERE (?1 IS NULL OR b.agent=?1)
@@ -616,13 +618,26 @@ pub fn list(db: &Connection, filter: Filter) -> Result<Page, IndexError> {
     )?;
     let mut items = vec![];
     for row in rows {
-        let (data, ids, clients) = row?;
+        let (data, associations, clients) = row?;
+        let entries: Vec<(String, Client)> = serde_json::from_str(&associations)?;
+        let mut ids = Vec::new();
+        let mut copy_clients = HashMap::<String, Vec<Client>>::new();
+        let multiple = entries.first().map(|e| &e.0) != entries.last().map(|e| &e.0);
+        for (id, client) in entries {
+            if ids.last() != Some(&id) {
+                ids.push(id.clone());
+            }
+            if multiple {
+                copy_clients.entry(id).or_default().push(client);
+            }
+        }
         let s: Summary = serde_json::from_str(&data)?;
         items.push(Group {
             name: s.name,
             description: s.description,
             status: s.status,
-            ids: serde_json::from_str(&ids)?,
+            ids,
+            copy_clients,
             clients: serde_json::from_str(&clients)?,
         });
     }

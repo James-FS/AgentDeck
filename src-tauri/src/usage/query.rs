@@ -87,7 +87,10 @@ pub struct UsageGroup {
 // filters, calendar boundaries and token arithmetic match the main query.
 const FILTERED: &str = "FROM usage_records JOIN usage_sources USING(source_key)
             WHERE occurred_at_ms >= ?1 AND occurred_at_ms < ?2
-              AND (?3 IS NULL OR source_key = ?3) AND (?4 IS NULL OR instance_id = ?4)
+              AND (?3 IS NULL OR source_key = ?3) AND (?4 IS NULL OR instance_id = ?4
+                OR (?4='workbuddy' AND instance_id IN ('workbuddy:cn','workbuddy:ai'))
+                OR (?4='antigravity:desktop' AND semantics='AntigravityDesktopSplit')
+                OR (?4='antigravity:cli' AND semantics='AntigravityCliSplit'))
               AND (?5 IS NULL OR model = ?5 OR (?5 = '' AND model IS NULL))
               AND (?6 IS NULL OR project_id = ?6 OR (?6 = 'unassigned' AND project_id IS NULL))
               AND (?7 IS NULL OR account_id = ?7)
@@ -156,7 +159,9 @@ pub fn groups(
     let bucket = match q.dimension {
         UsageDimension::Heatmap => "strftime('%w-%H',occurred_at_ms/1000.0+?8*60,'unixepoch')",
         UsageDimension::Model => "model",
-        UsageDimension::Agent => "instance_id",
+        UsageDimension::Agent => {
+            "CASE WHEN instance_id IN ('workbuddy:cn','workbuddy:ai') AND (?4 IS NULL OR ?4='workbuddy') THEN 'workbuddy' ELSE instance_id END"
+        }
         UsageDimension::Project => "project_id",
         UsageDimension::Account => "account_id",
         UsageDimension::Session => "json_array(source_key,session_id)",
@@ -180,9 +185,9 @@ pub fn groups(
     let sql = format!(
         "WITH scoped AS (
             SELECT *, {bucket} AS grp, CASE
-                WHEN semantics IN ('ClaudeUncachedSplit','HarnessSplit','KimiSplit','OpenCodeSplit')
+                WHEN semantics IN ('ClaudeUncachedSplit','HarnessSplit','KimiSplit','OpenCodeSplit','AntigravityDesktopSplit','AntigravityCliSplit','ZCodeInclusiveInput')
                     THEN input_uncached + cache_read + cache_write
-                WHEN semantics IN ('CodexDeltaOrSnapshot','CodexThread') THEN input_uncached + cache_read + coalesce(cache_write,0)
+                WHEN semantics IN ('CodexDeltaOrSnapshot','CodexThread','WorkBuddyInclusiveInput') THEN input_uncached + cache_read + coalesce(cache_write,0)
                 WHEN semantics IN ('DeepSeekInclusivePrompt','GeminiInclusivePrompt')
                     THEN input_uncached + cache_read
             END AS full_input

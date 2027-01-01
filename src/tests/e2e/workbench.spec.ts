@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // Load the desktop routes without a WebView or a real client profile.
-async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false) {
-  await page.addInitScript(({ language, theme, label, longTrend }) => {
+async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false) {
+  await page.addInitScript(({ language, theme, label, longTrend, scanFault }) => {
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
@@ -42,7 +42,9 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
                 title_en:'Show Clock', enabled:false, visible:false, failed:false, activity:false, icon:null,
                 description:'桌面时钟',description_en:'A clock for your desktop.'}],
               collection_paused: false, tray_ready: true, watcher_sources: [instance.root],
-              app_data_dir: 'D:\\sample\\data', last_scan_at: 1798272000000, last_usage_refresh_at: 1798272060000,
+              app_data_dir: 'D:\\sample\\data', last_scan_at: scanFault ? null : 1798272000000, last_usage_refresh_at: scanFault ? null : 1798272060000,
+              refresh_error: scanFault ? 'Scan' : null,
+              scan_failure: scanFault ? {kind:'InvalidRoot', context:'Codex · sample'} : null,
             }
             case 'list_agents': return [instance]
             case 'list_projects': return [project]
@@ -114,7 +116,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
         },
       },
     })
-  }, { language, theme, label, longTrend })
+  }, { language, theme, label, longTrend, scanFault })
 }
 
 const pages = {
@@ -180,12 +182,28 @@ for (const scale of [1, 1.25, 1.5]) {
   })
 }
 
+test('scan fault exposes a source and a recovery action without claiming success', async ({page},info) => {
+  await desktop(page, 'zh', 'light', 'main', false, true)
+  await page.goto('/#/extensionCenter')
+  await page.locator('.activity-toggle').click()
+  const panel = page.locator('#collection-details')
+  await expect(panel).toContainText('Codex · sample')
+  await expect(panel).toContainText('本次尚未完成')
+  await expect(panel).not.toContainText('采集正常')
+  await expect(panel.getByRole('button',{name:'刷新全部数据'})).toBeEnabled()
+  await expect(page.locator('.extension-filters span')).toHaveText(['1','0'])
+  await page.screenshot({path:info.outputPath('scan-fault.png')})
+  await panel.getByRole('button',{name:'设置'}).click()
+  await expect(page.locator('#background')).toBeInViewport()
+  await expect(page.locator('#background')).toContainText('Codex · sample')
+})
+
 test('sidebar status shows both timestamps on demand without resizing content', async ({page}) => {
   await desktop(page, 'en', 'dark')
   await page.goto('/#/overview')
   const toggle = page.locator('.activity-toggle')
   const details = page.locator('#collection-details')
-  await expect(toggle).toHaveText('Collecting')
+  await expect(toggle).toHaveText('Collection active')
   await expect(details).toBeHidden()
   for (const width of [1280,800]) {
     await page.setViewportSize({width,height:600})

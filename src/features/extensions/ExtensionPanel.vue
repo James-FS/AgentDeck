@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import {ref,watch} from 'vue'
+import {inject,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {usePreferences} from '../../app/preferences'
 import {granted,usePanelCatalog} from './panelCatalog'
+const searching=inject('searching',ref(false))
 const route=useRoute(),router=useRouter(),ui=usePreferences(),panels=usePanelCatalog()
 const anchor=ref<HTMLElement>(),status=ref<'loading'|'open'|'failed'>('loading'),attempt=ref(0)
 watch(()=>[route.query.panel,panels.ready.value,panels.find(route.query.panel)?.digest,panels.find(route.query.panel)?.granted,anchor.value,attempt.value] as const,
@@ -26,13 +27,14 @@ const zh=()=>ui.locale==='zh'
 </script>
 <template>
   <section class="panel-host">
-    <h1>{{panels.find(route.query.panel)?.title[ui.locale]||ui.t.extensionCenter}}</h1>
+    <header data-tauri-drag-region="deep"><RouterLink :to="{name:'extensionCenter'}">{{ui.t.extensionCenter}}</RouterLink></header>
+    <h1 class="sr-only">{{panels.find(route.query.panel)?.title[ui.locale]||ui.t.extensionCenter}}</h1>
     <p v-if="status==='failed'" role="alert">{{zh()?'面板仍已启用，但打开失败。':'The panel is enabled but could not open.'}}
       <button @click="attempt++">{{zh()?'重试':'Retry'}}</button>
       <RouterLink :to="{name:'extensionCenter',query:{entry:route.query.panel}}">{{ui.t.extensionCenter}}</RouterLink>
     </p>
     <p v-else-if="status==='loading'" role="status">{{ui.t.desktop.loading}}</p>
-    <div ref="anchor" class="panel-anchor"/>
+    <div v-if="!searching" ref="anchor" class="panel-anchor"/>
   </section>
 </template>
-<style scoped>.panel-host {padding:var(--gutter);display:grid;grid-template-rows:auto auto 1fr;min-height:100%}.panel-anchor {min-width:0;min-height:0}</style>
+<style scoped>.panel-host header { position:absolute; inset:0 0 auto; height:var(--bar-height); padding-inline:var(--gutter); display:flex; align-items:center; border-bottom:1px solid var(--line) }.panel-host {position:relative;padding:var(--bar-height) 0 0;display:grid;grid-template-rows:auto auto minmax(0,1fr);height:100%;box-sizing:border-box}.panel-anchor {grid-row:3;min-width:0;min-height:0}</style>

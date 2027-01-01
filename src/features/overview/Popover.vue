@@ -14,7 +14,7 @@ import QuotaSummary from './QuotaSummary.vue'
 const props = defineProps<{eventError:boolean}>()
 const ui = usePreferences()
 const quotaDisplay = useQuotaDisplay()
-const { summary, quotas, error, quotaError, loading, read } = useSummary(true)
+const { summary, quotas, error, quotaError, planMessages, loading, read } = useSummary(true)
 const visibleQuotaEntries = computed(() => selectOverviewQuotas(quotas.value, quotaDisplay))
 const visibleQuotas = computed(() => visibleQuotaEntries.value.map(entry => entry.quota))
 const offlineQuotaKeys = computed(() => new Set(visibleQuotaEntries.value.filter(entry => entry.offline).map(entry => entry.key)))
@@ -34,9 +34,15 @@ const peak = computed(() => Math.max(1,...windowData.value.bars.map(v => v ?? 0)
 const today = computed(() => summary.value?.today ? summaryTokens(summary.value.today) : null)
 const compact = computed(() => new Intl.NumberFormat(ui.locale,{ notation:'compact',maximumFractionDigits:1 }))
 const quota = computed(() => {
-  const item = visibleQuotas.value.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.used_ratio !== null && w.period_ms))
-  const interval = item?.state.snapshot?.windows.find(w => w.used_ratio !== null && w.period_ms)
+  const item = visibleQuotas.value.find(q => q.status === 'Available' && q.state.snapshot?.windows.some(w => w.model_group || (w.used_ratio !== null && w.period_ms)))
+  const interval = item?.state.snapshot?.windows.find(w => w.model_group || (w.used_ratio !== null && w.period_ms))
   if (!item || !interval) return
+  if (interval.model_group) {
+    const remaining = interval.used_ratio === null ? interval.remaining_amount : Math.round((1 - interval.used_ratio) * 100) + '%'
+    const period = interval.period_ms ? interval.period_ms / 3600000 + 'h' : interval.window_label
+    return { name:[instanceLabel(item.instance_id), interval.model_group, period].filter(Boolean).join(' · '),
+      label:ui.t.usageUi.remaining + ' ' + remaining }
+  }
   const period = interval.period_ms!
   const unit = period % 86400000 === 0 ? 'day' : period % 3600000 === 0 ? 'hour' : 'minute'
   const duration = new Intl.NumberFormat(ui.locale,{style:'unit',unit,unitDisplay:'narrow'}).format(period / {day:86400000,hour:3600000,minute:60000}[unit])
@@ -93,7 +99,7 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
     else {
       const result = await (action === 'refresh' ? commands.refreshAll() : commands.openMainWindow(action === 'open' ? null : action))
       if (result.status === 'error') actionError.value = result.error
-      else if (action === 'refresh') await read()
+      else if (action === 'refresh') await read(true)
     }
   } catch (e) {
     console.error(e)
@@ -143,6 +149,7 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
           <small v-else>{{ t.noTurn }}</small>
         </button>
         <div v-if="summary" class="pop-quota" tabindex="0" role="region" :aria-label="ui.t.usageUi.quota">
+          <p v-for="message in planMessages" :key="message" role="alert">{{ message }}</p>
           <QuotaSummary :quotas="visibleQuotas" interactive preserve-order :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText" @details="run('settings#quota')">
             <button class="quota-link" @click="run('settings#quota')">{{ ui.t.layout.quotaSourcesLink }} <ArrowUpRight :size="13"/></button>
           </QuotaSummary>

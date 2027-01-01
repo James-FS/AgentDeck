@@ -3,9 +3,69 @@ export const SOURCES = Object.freeze(['zhihu','weibo','baidu','bilibili','v2ex',
 export const TTL = 30 * 60 * 1000
 const token = (source, id) => source + ':' + id
 const text = (s, cap) => typeof s === 'string' ? s.trim().slice(0, cap) : ''
-export function parseV2ex(body) {
+function boardJson(body,reviver) {
   if (typeof body !== 'string' || new TextEncoder().encode(body).length > 2097152) throw Error('size')
-  const raw = JSON.parse(body)
+  try {return JSON.parse(body,reviver)}catch{throw Error('shape')}
+}
+
+// Zhihu question IDs exceed Number.MAX_SAFE_INTEGER. Keep the exact JSON token.
+function questionId(key,value,context){
+  return key==='id' && typeof value==='number' ? context.source : value
+}
+
+export function parseRanking(source,body){
+  const zhihu=source==='zhihu'
+  if(!zhihu && source!=='bilibili')throw Error('source')
+  const raw=boardJson(body,zhihu?questionId:undefined)
+  if(zhihu ? raw?.error : [-352,-412,-101].includes(raw?.code))throw Error('restricted')
+  if(!zhihu && raw?.code!==0)throw Error('shape')
+  const rows=zhihu?raw?.data:raw.data?.list
+  if(!Array.isArray(rows)||!rows.length||rows.length>1000)throw Error('shape')
+  const items=[]
+  for(const [index,row] of rows.entries()){
+    const item=zhihu?row?.target:row
+    if(zhihu && typeof item?.type==='string' && item.type!=='question')continue
+    const id=zhihu?item?.id:item?.bvid
+    const title=text(item?.title,300)
+    if(!title || typeof id!=='string' || !(zhihu ? item.type==='question' && /^[1-9]\d{0,19}$/.test(id) : /^BV[a-zA-Z0-9]{10}$/.test(id)))throw Error('shape')
+    items.push({source,id,rank:index+1,title,
+      url:(zhihu?'https://www.zhihu.com/question/':'https://www.bilibili.com/video/')+id})
+  }
+  if(!items.length)throw Error('shape')
+  return items
+}
+
+export function parseSearchBoard(source,body){
+  const raw=boardJson(body)
+  let rows,base,param
+  if(source==='baidu'){
+    if(raw?.success!==true)throw Error('shape')
+    rows=raw.data?.cards?.[0]?.content?.[0]?.content
+    base='https://www.baidu.com/s'
+    param='wd'
+  }else if(source==='weibo'){
+    rows=raw?.data
+    base='https://s.weibo.com/weibo'
+    param='q'
+  }else throw Error('source')
+  if(!Array.isArray(rows)||!rows.length||rows.length>1000)throw Error('shape')
+  const result=[],seen=new Set()
+  for(const row of rows){
+    if(source==='baidu' && row?.isTop===true)continue
+    const word=typeof row?.word==='string'?row.word.trim():''
+    if(!word||new TextEncoder().encode(word).length>256||/[\u0000-\u001f\u007f-\u009f]/.test(word))throw Error('shape')
+    if(seen.has(word))continue
+    seen.add(word)
+    const url=new URL(base)
+    url.searchParams.set(param,word)
+    result.push({source,id:word,rank:result.length+1,title:word,url:url.href})
+  }
+  if(!result.length)throw Error('shape')
+  return result
+}
+
+export function parseV2ex(body) {
+  const raw = boardJson(body)
   if (!Array.isArray(raw) || raw.length > 1000) throw Error('shape')
   const ids = new Set(), items = []
   for (const [index, item] of raw.entries()) {

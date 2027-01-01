@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { QuotaSummary_Serialize } from '../../generated/bindings'
-import { instanceLabel } from '../../shared/display'
+import { antigravity, instanceLabel, planSources } from '../../shared/display'
+import PlanQuota from '../usage/PlanQuota.vue'
 import { usePreferences } from '../../app/preferences'
 import { quotaKey } from '../usage/quotaDisplay'
 
@@ -33,6 +34,7 @@ function isOffline(quota: QuotaSummary_Serialize) {
 }
 function statusLabel(quota: QuotaSummary_Serialize) {
   if (isOffline(quota)) return t.value.quotaOffline
+  if (quota.status === 'Available' && quota.state.snapshot?.windows[0]?.spent_credits != null) return t.value.wbSpent
   return ui.t.desktop.quotaStatus[quota.status as keyof typeof ui.t.desktop.quotaStatus] ?? quota.status
 }
 function period(ms: number) {
@@ -62,7 +64,13 @@ function period(ms: number) {
         <span class="quota-state" :class="{ expired: quota.status === 'Expired', available: quota.status === 'Available' && !isOffline(quota) }">{{ statusLabel(quota) }}</span>
       </component>
       <template v-if="quota.state.snapshot">
-        <div class="quota-windows">
+        <div v-if="quota.state.snapshot.windows[0]?.spent_credits != null" class="window window-line">
+          <b>{{ quota.state.snapshot.windows[0].spent_credits.toLocaleString(ui.locale, { maximumFractionDigits: 4 }) }} {{ t.wbCreditUnit }}</b>
+          <time v-if="quota.state.snapshot.fetched_at_ms !== null" :datetime="utcTime(quota.state.snapshot.fetched_at_ms)">{{ t.agyUpdated }} {{ date.format(quota.state.snapshot.fetched_at_ms) }}</time>
+        </div>
+        <PlanQuota v-else-if="planSources.some(source => source.value === quota.instance_id)" :zcode="quota.instance_id !== antigravity.value"
+          :snapshot="quota.state.snapshot" :expired="quota.status === 'Expired'"/>
+        <div v-else class="quota-windows">
         <div v-for="(window, index) in quota.state.snapshot.windows" :key="index" class="window"
           :class="{ high: quota.status === 'Available' && window.used_ratio !== null && window.used_ratio >= .9 }">
           <div class="window-line">
@@ -80,7 +88,8 @@ function period(ms: number) {
         </div>
         <details class="quota-times">
           <summary>{{ quota.state.snapshot.source === 'Local' && (!compact || quota.account_id) ? t.unverifiedSource + ' · ' : '' }}{{ quota.status === 'Expired' ? ui.t.insights.lastSnapshot : t.quotaSourceDetails }}</summary>
-          <div v-if="quota.state.snapshot.source === 'Local'">{{ t.localQuotaScope }}</div>
+          <div v-if="quota.state.snapshot.windows[0]?.spent_credits != null">{{ t.wbScope }}</div>
+          <div v-else-if="quota.state.snapshot.source === 'Local'">{{ t.localQuotaScope }}</div>
           <div v-else>{{ t.quotaSources.Official }}</div>
           <div>{{ t.quotaSnapshot }} · {{ quota.state.snapshot.fetched_at_ms === null ? ui.t.desktop.unknown : utcTime(quota.state.snapshot.fetched_at_ms) }}</div>
           <div v-if="quota.state.snapshot.expires_at_ms !== null">{{ t.quotaExpires }} · {{ utcTime(quota.state.snapshot.expires_at_ms) }}</div>
@@ -109,7 +118,7 @@ button.identity:hover strong { color:var(--accent); text-decoration:underline }
 .identity .quota-state.available { color: var(--accent) }
 .identity .expired { color: var(--warn); font-weight: 600 }
 .window { margin-top: 11px }
-.stale:not(:has(.quota-times[open])) .window { display:none }
+.stale:not(:has(.quota-times[open])) :is(.window, .plan-quota) { display:none }
 .window-line, .quota-times { font-size: var(--small); color: var(--quiet) }
 .window-line b { font-size: inherit; letter-spacing: 0; font-weight: 600 }
 .meter { background:var(--track); height:5px; margin-top:6px; border-radius:4px; overflow:hidden }

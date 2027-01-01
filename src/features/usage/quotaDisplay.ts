@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { Agent, QuotaSummary_Serialize, QuotaState_Serialize } from '../../generated/bindings'
 
@@ -40,7 +40,19 @@ export function quotaKey(instanceId: string, accountId: string | null | undefine
 }
 
 export function hasMeasuredWindow(quota: QuotaSummary_Serialize): boolean {
-  return !!quota.state.snapshot?.windows.some(window => window.used_ratio !== null)
+  return !!quota.state.snapshot?.windows.some(window => window.used_ratio !== null || window.remaining_amount !== undefined || window.spent_credits != null)
+}
+
+// A single local reread invalidates the visible snapshot even on an idle desktop.
+export function watchQuotaExpiry(state: () => QuotaState_Serialize | undefined, reread: () => void) {
+  watch(() => {
+    const current = state()
+    return current?.status === 'Available' ? current.snapshot?.expires_at_ms : null
+  }, (expiry, _, cleanup) => {
+    if (expiry == null) return
+    const timer = window.setTimeout(reread, Math.max(0, expiry - Date.now()))
+    cleanup(() => window.clearTimeout(timer))
+  }, { immediate:true })
 }
 
 export function quotaNeedsExpiryUpdate(state:QuotaState_Serialize, now = Date.now()): boolean {

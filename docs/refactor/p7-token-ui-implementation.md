@@ -100,6 +100,54 @@
 
 本地 [19 张截图对照](../../work/token-ui-1798387753/gallery.html)已经 [Edge 遍历及键盘切换](../../work/token-ui-1798387753/gallery-check.log)。[调试程序和启动脚本摘要](../../work/token-ui-1798387753/preview-hashes.txt)已核对。预览脚本通过 PowerShell 语法检查，预览二进制通过隐藏 WebView2 实测。未额外在前台运行脚本。
 
+## Antigravity 本地用量接入（阶段一、二）
+
+适配 Windows 桌面版 2.43.1 和 CLI 1.6.4 观察到的 SQLite 与 Protobuf 结构。用量来源统一为 `antigravity`，不向资源管理登记写入目标。用户授权的本机核对限于表结构、计量字段与覆盖率。以下为版本观察，未获得 Google 稳定格式承诺。[字段参考](https://github.com/ccusage/ccusage/blob/4b93fdfbc5d416511a4c26d81f2dcd49a9d89037/rust/adapters/antigravity/src/parser/proto.rs) · [分叉归属参考](https://github.com/xiufengsun/TokenTracker/blob/49d5f29e5599f78db2169e6688f9c36f517adecf/src/lib/antigravity-native.js)
+
+| 来源 | 计量规则 |
+| --- | --- |
+| `steps.metadata` | 字段 8 为时间，9 为计量，20.4 为原会话。仅计原会话自己的调用。28 为尝试列表。 |
+| `gen_metadata.data` | 字段 2 引用步骤。关联唯一带计量的步骤，核对计数，取 1.19 的模型及 1.17 的尝试列表。没有对应生成记录的已计量步骤保留用量。无计量步骤可关联的生成记录计入跳过数。 |
+| 计量字段 | 2 为未缓存输入，3 为总输出，4 和 5 为缓存写入和读取，9 为推理子集。字段 1 是模型枚举。按字段 11 的响应标识摘要跨端去重。尝试使用所属步骤时间，未推算生成速率。 |
+| `trajectory_metadata_blob.data` | 只将唯一的本地工作区与已登记项目根匹配，多工作区保留未归属。 |
+
+采集按会话库增量更新。监听两个会话目录的 `.db` 和 `.db-wal`，把同一会话的变化合并后在只读事务内重读该库的元数据。活动 WAL 可能不改变主文件时间，因此不以主文件状态跳过活动库。关闭的库在 Windows 排除并发写入并确认无日志后按不可变快照读取。复用现有用量索引、清理排除和聚合规则。未接入远程额度、资源管理或后台服务。
+
+隔离合成验证见[会话库用例](../../src-tauri/src/usage/collect/antigravity/tests.rs)与[原生监听用例](../../src-tauri/src/desktop/watch.rs)。真实账号总量、其他版本、独立数据安全复核与正式发布验收不在本次自测结论内。
+
+### Antigravity 官方额度与跨端核账（阶段三至五）
+
+- 官方额度由 [Google CLI](https://antigravity.google/docs/cli/commands/usage/) 自行完成登录和查询。用户单次授权的 CLI 1.6.4 结构核对确认 `command.data.groups[].buckets[]` 提供 5 小时和每周窗口、剩余比例、UTC 重置时间，无模型轮次。没有账户标识或 AI Credits 余额。未保存原始响应。计次数量窗口采用合成用例验证。应用内授权另行启用，查询返回后再次核实授权才入库。
+- [额度适配器](../../src-tauri/src/quota/antigravity.rs)固定官方安装位置与参数，限制为 15 秒、1 MiB 标准输出。沿用快照表，窗口新增可选模型组、窗口标签和剩余次数，旧窗口读取契约保留。5 分钟为 AgentDeck 的本地时效上限，遇更早的重置提前过期。刷新失败保留观测时间。真实账号与桌面会话不自动关联。
+- Desktop 与 CLI 的计量来源保留在用量记录的分类中，两端共用响应去重键和会话标识。总览合并，分析及会话可分别筛选。按首次收录的客户端归属重复响应。
+- Windows 隔离 Debug 验证了历史、WAL 追加、创建会话、重启、暂停及恢复。合成数据有 5 次调用，未缓存输入 50、缓存读取 40、缓存写入 0、总输出 35，共 125 Token，推理 15 已包含。Desktop 2 次，CLI 3 次。空索引重建与增量结果逐列一致，和三款既有客户端同时采集后四个来源各自合计正确。第一次混合测试误将 Harness 旧式响应命名为原生事件流 `session.jsonl`，修正样本文件名后通过。
+- [原生界面验证](../../work/agy-1231/view.log)覆盖总览、会话筛选、实时监控、托盘、授权与撤销、隔离环境查询失败和旧快照。配额画面均为合成数据。[总览](../../work/agy-1231/view-xYY0Oz/overview.png) · [托盘](../../work/agy-1231/view-xYY0Oz/tray.png) · [设置](../../work/agy-1231/view-xYY0Oz/settings.png) · [核账](../../work/agy-1231/compare.log)
+- Rust 定向测试 62 项、前端单测 171 项通过。Clippy、前端类型检查与构建、相关文件格式、隔离导出的绑定比对通过。全仓格式检查仍有既有 `extensions/mod.rs` 模块顺序差异。未对真实账号消费总量核账，未发布，公共接口与数据安全待独审。
+
+## ZCode 用量与个人套餐额度
+
+2027-01-01，Windows 4.2.1。按先调研、后实施的顺序接入本地账本与个人额度，复用总览、用量分析、会话、监控、托盘和设置。核对本机默认数据库的表结构和字段关系，未读取原始对话、登录配置或密钥。回归使用隔离合成数据。
+
+| 范围 | 口径与边界 |
+| --- | --- |
+| [本地计量](../../src-tauri/src/agents/zcode.rs) | 只从 `model_usage` 选取请求标识、状态、时间、模型和计数，关联 `session.directory` 匹配已登记项目。只计 `completed`，不叠加 `turn_usage` 或工具行。按 `started_at` 毫秒时间分桶，按调用 ID 摘要去重。 |
+| Token | 按[本地账本字段语义](https://ccusage.com/guide/zcode/)从输入中扣除缓存读取与创建，推理包含在输出中。以 `computed_total_tokens` 核对输入与输出之和，分类矛盾进入跳过计数。首 Token 延迟和耗时分别使用计时字段，不推算实测生成速度。 |
+| [后台采集](../../src-tauri/src/usage/collect/zcode.rs) | 只监听默认数据目录内的主库与 WAL，忽略共享内存事件。与 Antigravity 共用只读 SQLite 快照。游标与记录同事务提交，保留已结算位置和对应 ID 摘要。未完成请求暂缓推进位置，后续结算可补录。锚点变化时重新读取，继续遵守清理排除规则。 |
+| [个人套餐](../../src-tauri/src/quota/zcode.rs) | 采用[官方接口和窗口定义](https://github.com/zai-org/ZCode/blob/main/docs/coding-plan-quota-remaining-api.md)与[官方查询工具的域名](https://github.com/zai-org/zai-coding-plugins/blob/main/plugins/glm-plan-usage/skills/usage-query-skill/scripts/query-usage.mjs)。只读 HTTPS GET，禁用重定向。授权、凭据和快照按域名隔离，5 分钟或更早的重置时间到期。重新授权后丢弃旧授权的在途结果。 |
+
+验证基准为 main 工作树 `a6ed4b9`，包含前轮 Antigravity 修改。Rust 相关用例 70 项和前端 173 项通过。Windows 原生 Debug 下，ZCode 合成 4 条调用共 520 Token，其中未缓存输入 180、缓存读取 160、缓存写入 60、总输出 120，推理 32 已计入总输出。乱序完成、重启、暂停后恢复和空索引重建对账通过，五个客户端共同采集时各自汇总一致。[采集证据](../../work/zcode-0101/native.log) · [原生交互](../../work/zcode-0101/view.log) · [总览](../../work/zcode-0101/view-WAWueF/overview.png) · [托盘](../../work/zcode-0101/view-WAWueF/tray.png)
+
+隔离模式禁止实际访问凭据库或供应商。额度解析、授权、撤销、错误状态与平台切换验证使用合成数据，未验证真实账号、Windows 凭据实际写入或生产发布。IPC 和数据安全待独审。
+
+## WorkBuddy 双版本用量与本地积分
+
+2027-01-01，按用户要求先给方案再实施。Windows 安装记录为 WorkBuddy 5.13.2、WorkBuddy AI 5.12.4。本机只核对安装、目录布局与 SQLite 表结构。计量解析参考[公开记录格式](https://pkg.go.dev/github.com/nerv-base/mytoken@v0.6.1/internal/harness/workbuddy)、[工具调用与消息去重说明](https://github.com/xiufengsun/TokenTracker/issues/403)和[本地积分字段说明](https://github.com/FightZhanAng/wb-token-meter)。未把第三方观察当作官方格式保证。
+
+- [解析器](../../src-tauri/src/agents/workbuddy.rs)仅反序列化所需字段。按 `sessionId`、记录时间、模型和已登记项目归集，优先用 `providerData.messageId` 的摘要在同版内去重。分叉继承行排除；同一响应的工具调用、回复与多组计量字段不重复相加。总输入拆分为非缓存部分与已知缓存读写，总输出包含推理。不能识别的计量行计入跳过数。
+- [后台采集](../../src-tauri/src/usage/collect/workbuddy.rs)监听两个版本的项目日志、积分库和 WAL。只提交以换行结束的记录。两版保留独立身份及清理边界，客户端分布合并展示。积分只读取 `session_usage.credit_json`，按计费键去重，冲突或读取失败时标记旧快照过期。上下文占用 `used / size` 不计入用量。只在本地快照中保存消耗合计，不换算账户余额或重置时间。未接入私人登录态、网络查询或资源写入。
+- [隔离样本](../../src-tauri/src/usage/collect/workbuddy/tests.rs)覆盖分版、子代理、镜像、异常值、断行、清理和积分更新。Windows 原生 Debug 与另外五个客户端共同采集，国内版 3 次、国际版 2 次合计 625 Token，其中未缓存输入 250、缓存读取 200、写入 50、总输出 125（含推理 40）。仅改变积分 WAL 时消耗从 2.5 更新到 3.25，未增加 Token。暂停恢复、重启和新索引逐列核账一致。[采集记录](../../work/workbuddy-0101/native.log) · [原生界面](../../work/workbuddy-0101/view.log) · [总览](../../work/workbuddy-0101/view-9786Zv/overview.png) · [托盘](../../work/workbuddy-0101/view-9786Zv/tray.png)
+- 以上数字来自合成数据。未对真实会话或账户账单核账，公共接口与数据安全待独审。未发布。
+
 ## 交付核对
 
 [工作树与构建副本校验](../../work/token-ui-1798387753/verify_delivery.py)对 151 份工程文件逐个比对 SHA-256，当前工作树、测试副本和优化编译副本一致。内存实验专用标记不在打包的前端里。[核对清单](../../work/token-ui-1798387753/verified-delivery.json)还包含文档、预览和构建摘要。核对时，原生演示、全新索引对照和最终内存复验的三个独立合成索引均得到 6 个来源、174 条记录和 2,633,106 Token。截图与脚本为本地材料，打开演示后数据库和界面偏好可能继续变化。

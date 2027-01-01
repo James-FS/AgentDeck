@@ -37,12 +37,7 @@ jobs:
           $pv = Get-ItemPropertyValue -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -Name pv -ErrorAction SilentlyContinue
           Write-Host "image=$env:ImageOS version=$env:ImageVersion; interactive=$([Environment]::UserInteractive); session=$((Get-Process -Id $PID).SessionId); WebView2=$pv"
       - name: Build isolated debug application with offline fixture (no release feature)
-        working-directory: src-tauri
-        run: |
-          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'work/exn-native-target'
-          cargo test --locked --features exn-native-proof grant_is_specific_to_registered_identity_and_exact_bytes
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --locked --features exn-native-proof
+        run: ./extensions/native-proof/build.ps1
       - name: Exercise native WebView2 child, Worker cleanup and Chestnut coexistence
         run: node extensions/native-proof/test.mjs
       - name: Collect only synthetic evidence (never the WebView user profile)

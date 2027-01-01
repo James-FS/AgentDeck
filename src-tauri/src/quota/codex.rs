@@ -47,6 +47,7 @@ fn decode(result: &Value, now: i64) -> Result<Snapshot, QuotaError> {
             used_ratio: Some(used / 100.),
             period_ms: Some(period),
             reset_at_ms: Some(reset),
+            ..Default::default()
         });
     }
     let expiry = windows

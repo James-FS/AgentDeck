@@ -33,6 +33,7 @@ const state: DesktopState_Serialize = {
   collection_paused: false, autostart_enabled: null, autostart_supported: false, autostart_error: null,
   tray_ready: true, tray_reason: null, version: '0.1.0', app_data_dir: '/fixture',
   watcher_sources: ['/fixture/skills'], watcher_error: 'WatchPathMissing', refresh_error: null,
+  scan_failure:null, usage_failed:false, library_error:null,
   last_scan_at: null, last_usage_refresh_at: null,
 }
 const summary: OverviewSummary_Serialize = {
@@ -373,6 +374,35 @@ it('uses Ctrl+K and keyboard results to resolve managed targets through the libr
   expect(view.find('dialog').exists()).toBe(false)
   await locateTarget(router, { target_kind:'Distribution', target_route:'mcp', target_id:'link' })
   expect(router.currentRoute.value.query).toEqual({ library:'template', distribution:'link' })
+})
+
+it('uses current scan state after recovery and keeps unrelated failures visible', async () => {
+  const snapshot: DesktopState_Serialize = { ...state, watcher_error:null, refresh_error:'Scan',
+    scan_failure:{kind:'InvalidRoot',context:'Codex fixture'}, usage_failed:true }
+  mockIPC(command => {
+    if (command === 'get_desktop_state') return { ...snapshot }
+    if (command === 'get_overview_summary') return summary
+    if (command === 'set_tray_language') return
+    if (command === 'get_overview_quotas' || command === 'list_agents') return []
+    if (command === 'refresh_all') return
+    throw Error(command)
+  }, {shouldMockEvents:true})
+  const { view } = await open()
+  await emit('scan-progress', { task_id:1, stage:'done', progress:100, done:true, error:'Scan' })
+  await flushPromises()
+  const panel = view.get('#collection-details')
+  expect(panel.text()).toContain('Codex fixture')
+  expect(panel.text()).toContain('Not yet this run')
+  expect(panel.text()).not.toContain('Collection active')
+  snapshot.scan_failure = null
+  snapshot.refresh_error = 'Usage'
+  snapshot.last_scan_at = 1798272000000
+  await emit('desktop-state-changed', {})
+  await flushPromises()
+  expect(panel.text()).not.toContain('Codex fixture')
+  expect(view.get('.activity-toggle').text()).toContain('Usage refresh failed')
+  expect(panel.findAll('time')).toHaveLength(1)
+  view.unmount()
 })
 
 it('routes caption actions to the main window and keeps status issues visible', async () => {
@@ -798,6 +828,37 @@ it('exports preferences without accessing library content only when selected', a
   await click('Export settings, preferences and counts only')
   expect(calls.mock.calls.some(([key]) => key === 'export_data_package')).toBe(false)
   expect(view.text()).toContain('Library items omitted: 3')
+})
+
+it.each([
+  [true, 'Expired', false, 1],
+  [false, 'Expired', false, 0],
+  [true, 'Expired', true, 0],
+  [true, 'Available', false, 0],
+] as const)('queries Antigravity on entry only for a visible authorized expired snapshot (%s, %s, %s)', async (authorized, status, hidden, expected) => {
+  if (hidden) localStorage.setItem('ui.overview.quotas', JSON.stringify({ mode:'custom', items:[] }))
+  let calls = 0
+  const snapshot = {source:'Official', fetched_at_ms:Date.now()-1000, expires_at_ms:Date.now()+(status==='Expired'?-1:60000),
+    windows:[{model_group:'Gemini Models', period_ms:18000000, used_ratio:.1, reset_at_ms:null}]}
+  const quotas = [{instance_id:'antigravity',account_id:null,status,state:{status,authorized,snapshot}}]
+  mockIPC((command, args) => {
+    if (command === 'get_desktop_state') return state
+    if (command === 'get_overview_summary') return {...summary,quotas}
+    if (command === 'get_overview_quotas') return quotas
+    if (command === 'set_tray_language') return null
+    if (command === 'list_agents') return []
+    if (command === 'refresh_quota') {
+      expect(args).toEqual({instanceId:'antigravity',accountId:null})
+      calls++
+      return Promise.reject('ProviderUnavailable')
+    }
+    throw Error(command)
+  }, {shouldMockEvents:true})
+  const {view,store}=await open()
+  store.quota++
+  await flushPromises()
+  expect(calls).toBe(expected)
+  if (expected) expect(view.text()).toContain('Antigravity quota unavailable')
 })
 
 it('puts measured quota first, keeps exact UTC detail and never draws an unknown window as zero', async () => {

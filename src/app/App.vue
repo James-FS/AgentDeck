@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, provide, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -22,6 +22,7 @@ const router = useRouter()
 const current = isTauri() ? getCurrentWindow() : null
 const popover = current?.label === 'popover'
 const searching = ref(false)
+provide('searching',searching)
 const content = ref<HTMLElement>()
 const searchButton = ref<HTMLButtonElement>()
 let searchOrigin: Element | null
@@ -29,7 +30,7 @@ const eventError = ref(false)
 const rail = savedText('ui.rail', 'wide')
 const startupError = ref<Failure>()
 const windowError = ref(false)
-const alerts = computed(() => {
+const detailAlerts = computed(() => {
   const errors = ui.t.desktop.errors
   const state = desktop.state
   const messages = []
@@ -37,12 +38,34 @@ const alerts = computed(() => {
   if (eventError.value || desktop.stateError) messages.push(errors.Event)
   if (windowError.value) messages.push(ui.t.layout.windowError)
   if (desktop.languageError) messages.push(errors[desktop.languageError])
-  if (desktop.progress?.error) messages.push(errors[desktop.progress.error])
-  if (state?.refresh_error) messages.push(errors[state.refresh_error])
+  if (state?.usage_failed) messages.push(errors.Usage)
+  if (state?.library_error) messages.push(errors[state.library_error])
+  if (state?.refresh_error && !state.scan_failure) messages.unshift(errors[state.refresh_error])
   return [...new Set(messages)]
 })
+const alerts = computed(() => desktop.state?.scan_failure
+  ? [ui.t.desktop.errors.Scan, ...detailAlerts.value] : detailAlerts.value)
 const watchWarning = computed(() => desktop.state?.watcher_error && ui.t.desktop.errors[desktop.state.watcher_error])
 const progress = computed(() => desktop.progress && !desktop.progress.done ? desktop.progress : null)
+const statusText = computed(() => ui.locale === 'zh'
+  ? { issue:'采集异常', waiting:'等待首次采集', pending:'本次尚未完成', scan:'资源扫描', watch:'目录监听', active:'已开启' }
+  : { issue:'Collection issue', waiting:'Waiting for first refresh', pending:'Not yet this run', scan:'Resource scan', watch:'Folder monitoring', active:'Active' })
+const refreshing = ref(false)
+const refreshError = ref<'Busy' | 'Event'>()
+async function refreshAll() {
+  refreshing.value = true
+  refreshError.value = undefined
+  try {
+    const result = await commands.refreshAll()
+    // The desktop state owns task failures. Busy returns before a task starts.
+    if (result.status === 'error' && result.error === 'Busy') refreshError.value = 'Busy'
+  } catch (error) {
+    console.error(error)
+    refreshError.value = 'Event'
+  } finally {
+    refreshing.value = false
+  }
+}
 const activity = computed(() => {
   if (desktop.stateError) return ui.t.usageUi.unavailable
   if (progress.value) {
@@ -50,7 +73,10 @@ const activity = computed(() => {
     return stages[progress.value.stage as keyof typeof stages] ?? progress.value.stage
   }
   if (!desktop.state) return ui.t.desktop.loading
-  return desktop.state.collection_paused ? ui.t.layout.paused : ui.t.layout.collecting
+  if (desktop.state.collection_paused) return ui.t.layout.paused
+  if (desktop.state.refresh_error || watchWarning.value || refreshError.value) return statusText.value.issue
+  return desktop.state.last_scan_at === null && desktop.state.last_usage_refresh_at === null
+    ? statusText.value.waiting : ui.t.layout.collecting
 })
 const activityLabel = computed(() => alerts.value[0] ?? watchWarning.value ?? activity.value)
 const unlisteners: Array<() => void> = []
@@ -123,7 +149,10 @@ onMounted(async () => {
       if (payload.quota_changed) desktop.quota++
     })),
     subscribe(events.quotaUpdated.listen(() => { desktop.quota++ })),
-    subscribe(events.scanProgress.listen(({ payload }) => { desktop.progress = payload })),
+    subscribe(events.scanProgress.listen(({ payload }) => {
+      desktop.progress = payload
+      if (payload.done) refreshError.value = undefined
+    })),
     subscribe(events.desktopStateChanged.listen(() => { void desktop.readState() })),
   ]
   if (!popover) {
@@ -213,12 +242,25 @@ onUnmounted(() => {
         <progress v-if="progress" :value="progress.progress" max="100" :aria-label="activity"/>
         <dl v-if="desktop.state && !desktop.stateError">
           <dt>{{ ui.t.desktop.lastScan }}</dt>
-          <dd><time v-if="desktop.state.last_scan_at !== null">{{ localTime(desktop.state.last_scan_at, ui.locale) }}</time><span v-else>—</span></dd>
+          <dd><time v-if="desktop.state.last_scan_at !== null">{{ localTime(desktop.state.last_scan_at, ui.locale) }}</time><span v-else>{{ statusText.pending }}</span></dd>
           <dt>{{ ui.t.desktop.lastUsage }}</dt>
-          <dd><time v-if="desktop.state.last_usage_refresh_at !== null">{{ localTime(desktop.state.last_usage_refresh_at, ui.locale) }}</time><span v-else>—</span></dd>
+          <dd><time v-if="desktop.state.last_usage_refresh_at !== null">{{ localTime(desktop.state.last_usage_refresh_at, ui.locale) }}</time><span v-else>{{ statusText.pending }}</span></dd>
+          <template v-if="!desktop.state.collection_paused && desktop.state.watcher_sources.length && !watchWarning">
+            <dt>{{ statusText.watch }}</dt><dd>{{ statusText.active }}</dd>
+          </template>
         </dl>
-        <p v-for="message in alerts" :key="message">{{ message }}</p>
-        <p v-if="watchWarning">{{ watchWarning }}</p>
+        <p v-if="desktop.state?.scan_failure" class="scan-detail">
+          <strong>{{ statusText.scan }} · {{ ui.t[desktop.state.scan_failure.kind] }}</strong>
+          <span>{{ desktop.state.scan_failure.context }}</span>
+          <span>{{ ui.locale === 'zh' ? '资源列表可能不是最新的' : 'Resource list may be outdated' }}</span>
+        </p>
+        <p v-for="message in detailAlerts" :key="message">{{ message }}</p>
+        <p v-if="watchWarning">{{ statusText.watch }} · {{ watchWarning }}</p>
+        <p v-if="refreshError" role="alert">{{ ui.t.desktop.errors[refreshError] }}</p>
+        <div class="collection-actions">
+          <button class="ghost toolbar-button" popovertarget="collection-details" popovertargetaction="hide" @click="router.push({name:'settings',hash:'#background'})">{{ ui.t.settings }}</button>
+          <button class="toolbar-button control" :disabled="refreshing || !!progress" @click="refreshAll">{{ ui.t.desktop.refreshAll }}</button>
+        </div>
       </section>
     </footer>
     <GlobalSearch v-if="searching" @close="closeSearch"/>

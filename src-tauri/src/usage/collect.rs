@@ -1,3 +1,8 @@
+mod antigravity;
+mod sqlite;
+mod workbuddy;
+mod zcode;
+
 use super::{ingest::*, *};
 use crate::{
     agents::{harness::session::Artifact, usage as adapter},
@@ -208,6 +213,41 @@ fn single_link(file: &File) -> UsageResult<bool> {
         return Err(std::io::Error::last_os_error().into());
     }
     Ok(info.nNumberOfLinks == 1)
+}
+
+/// Usage-only sources share the same refresh, without registering resource privileges.
+pub(crate) fn refresh_home(
+    db: &mut Connection,
+    home: &Path,
+    full: bool,
+    dirty: Option<&BTreeSet<PathBuf>>,
+) -> UsageResult<RefreshUsage> {
+    let dirs = crate::agents::antigravity::roots(home);
+    let ledger = crate::agents::zcode::ledger(home);
+    let buddies = crate::agents::workbuddy::roots(home);
+    let mut report = match dirty {
+        None => refresh(db, full)?,
+        Some(paths) => {
+            let logs = paths
+                .iter()
+                .filter(|p| {
+                    **p != ledger
+                        && !dirs.iter().any(|d| p.starts_with(d))
+                        && !buddies.iter().any(|(_, root)| p.starts_with(root))
+                })
+                .cloned()
+                .collect();
+            refresh_paths(db, full, Some(&logs))?
+        }
+    };
+    antigravity::collect(db, dirs, full, dirty, &mut report)?;
+    if dirty.is_none_or(|paths| paths.contains(&ledger)) {
+        zcode::collect(db, &ledger, full, &mut report)?;
+    }
+    for (id, root) in buddies {
+        workbuddy::collect(db, id, &root, full, dirty, &mut report)?;
+    }
+    Ok(report)
 }
 
 pub fn refresh(db: &mut Connection, full: bool) -> UsageResult<RefreshUsage> {

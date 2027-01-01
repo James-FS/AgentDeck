@@ -1,6 +1,6 @@
 # AgentDeck 独立 UI/UX 评审规程
 
-> 按需加载：仅在做独立界面审查、大改版验收或系统性体检时读取。常规小改动只需读主 `SKILL.md`。
+> 仅在独立界面审查、大改版验收或系统性体检时读取。常规小改动按影响选测。
 
 融合自 Impeccable（`critique` / `critique-rubric` / `audit`）、Vercel Web Interface Guidelines 与 AgentDeck `agentdeck-review` 的证据规则。**不依赖任何外部二进制或持久化钩子。**
 

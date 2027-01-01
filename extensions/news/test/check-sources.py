@@ -17,10 +17,10 @@ UA = "AgentDeck-SourceCheck/0.1 (+https://github.com/James-FS/AgentDeck)"
 LIMIT = 2 * 1024 * 1024
 # These are review candidates, not a runtime network grant.
 CANDIDATES = {
-    "zhihu": ("https://www.zhihu.com/hot", "policy"),
-    "weibo": ("https://weibo.com/ajax/side/hotSearch", "policy"),
-    "baidu": ("https://top.baidu.com/board?tab=realtime", "baidu"),
-    "bilibili": ("https://api.bilibili.com/x/web-interface/popular", "bilibili"),
+    "zhihu": ("https://api.zhihu.com/topstory/hot-list?limit=20", "manual"),
+    "weibo": ("https://api.weibo.cn/2/guest/search/hot/word", "weibo"),
+    "baidu": ("https://top.baidu.com/api/board?platform=wise&tab=realtime", "baidu"),
+    "bilibili": ("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", "manual"),
     "v2ex": ("https://www.v2ex.com/api/topics/hot.json", "v2ex"),
     "ithome": ("https://m.ithome.com/rankm/", "ithome-day"),
     "github-trending": ("https://github.com/trending", "github"),
@@ -46,18 +46,16 @@ def get(url):
 
 
 def shape(kind, data):
-    if kind == "baidu":
-        match = re.search(r"<!--s-data:(.*?)-->", data, re.S)
-        if not match:
-            raise ValueError("missing-data-block")
-        rows = json.loads(match[1])["data"]["cards"][0]["content"]
-        return {"rows": len(rows), "valid": sum(bool(i.get("word") and i.get("rawUrl")) for i in rows)}
-    if kind == "bilibili":
-        obj = json.loads(data)
-        if obj.get("code") != 0:
-            return {"providerCode": obj.get("code")}
-        rows = obj["data"]["list"]
-        return {"rows": len(rows), "valid": sum(bool(i.get("title") and i.get("bvid")) for i in rows)}
+    if kind in ("baidu", "weibo"):
+        parsed = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "import {parseSearchBoard} from './model.mjs';import {readFileSync} from 'node:fs';"
+             "console.log(parseSearchBoard(process.argv[1],readFileSync(0,'utf8')).length)", kind],
+            cwd=pathlib.Path(__file__).resolve().parents[1], input=data.encode("utf-8"),
+            capture_output=True, timeout=5, check=False)
+        if parsed.returncode:
+            raise ValueError("plugin-parser-rejected")
+        return {"pluginRows": int(parsed.stdout)}
     if kind == "v2ex":
         rows = json.loads(data)
         if not isinstance(rows, list):
@@ -67,7 +65,7 @@ def shape(kind, data):
             ["node", "--input-type=module", "-e",
              "import {parseV2ex} from './model.mjs'; import {readFileSync} from 'node:fs';"
              "try { console.log(parseV2ex(readFileSync(0,'utf8')).length) } catch { process.exitCode=1 }"],
-            cwd=pathlib.Path(__file__).resolve().parents[1], input=data, text=True,
+            cwd=pathlib.Path(__file__).resolve().parents[1], input=data.encode("utf-8"),
             capture_output=True, timeout=5, check=False)
         if checked.returncode or not checked.stdout.strip().isdigit():
             raise ValueError("plugin-parser-rejected")
@@ -80,7 +78,7 @@ def shape(kind, data):
              "try { const rows=parseHtmlBoard(process.argv[1],readFileSync(0,'utf8'));"
              "console.log(JSON.stringify({parsedRows:rows.length,titledRows:rows.filter(x=>x.title).length,"
              "withDailyDelta:rows.filter(x=>x.starsToday!==undefined).length})) }catch {process.exitCode=1}", source],
-            cwd=pathlib.Path(__file__).resolve().parents[1], input=data, text=True,
+            cwd=pathlib.Path(__file__).resolve().parents[1], input=data.encode("utf-8"),
             capture_output=True, timeout=5, check=False)
         if checked.returncode:
             raise ValueError("plugin-parser-rejected")
@@ -99,10 +97,9 @@ def check(key, spec):
     try:
         status, content_type, body = get("https://" + origin.hostname + "/robots.txt")
         result["robots"] = status
-        if kind == "policy":
-            # Published host rules exclude our agent. Do not treat an unreadable
-            # rule file in this environment as permission to sample a ranking.
-            return dict(result, outcome="policy-blocked; no board GET")
+        if kind == "manual":
+            # An automated batch must never trigger a user-initiated board.
+            return dict(result, outcome="manual only; no board GET")
         if status == 200 and (content_type != "text/plain" or not body.strip()):
             return dict(result, outcome="robots indeterminate; no board GET")
         if status == 200:

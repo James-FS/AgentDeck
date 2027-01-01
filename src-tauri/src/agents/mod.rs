@@ -1,7 +1,10 @@
+pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub mod codex;
 mod components;
 pub(crate) mod harness;
+pub(crate) mod workbuddy;
+pub(crate) mod zcode;
 
 use crate::resources::{
     Agent, Binding, Client, Discovery, Failure, IndexError, SkillCache, Summary, digest, path_text,

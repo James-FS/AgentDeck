@@ -4,5 +4,5 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
-  build: { rollupOptions: { input: ['index.html', 'overlay.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'overlay.html', 'news.html'] } },
 })

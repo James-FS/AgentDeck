@@ -71,7 +71,7 @@ export function panelCatalog(host:Host, storage?:StoragePort) {
 }
 export type Catalog = ReturnType<typeof panelCatalog>
 export const catalogKey:InjectionKey<Catalog>=Symbol('registered-extension-panels')
-// EXN-01 review is not complete. No production transport, fake registrations or native commands.
+// Browser previews and windows without the native panel host have no registrations.
 const noHost = async ():Promise<never>=>{throw Error('unavailable')}
 const empty = panelCatalog({records:shallowRef([]),grant:noHost,revoke:noHost,open:noHost})
 export const usePanelCatalog=()=>inject(catalogKey,empty)

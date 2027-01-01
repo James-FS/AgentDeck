@@ -19,6 +19,7 @@ const visible=computed(()=>entries.value.filter(entry=>!props.enabledOnly || ent
       <Puzzle v-else :size="28" aria-hidden="true" />
       <div class="detail">
         <div class="name"><strong>{{ entry.displayName }}</strong><small>v{{ entry.version }}</small>
+          <span v-if="entry.enabled" class="enabled">{{ ui.locale === 'zh' ? '已启用' : 'Enabled' }}</span>
           <span :class="{live:entry.visible}">{{ !entry.enabled ? labels.off : entry.visible ? labels.visible : labels.hidden }}</span>
         </div>
         <p>{{ entry.descriptionText }}</p>
@@ -40,16 +41,17 @@ const visible=computed(()=>entries.value.filter(entry=>!props.enabledOnly || ent
 </template>
 
 <style scoped>
-.local-extension { width:100%; display:grid; grid-template-columns:56px minmax(0,1fr) auto; align-items:center; gap:12px; padding-block:12px; border-top:1px solid var(--line) }
+.local-extension { width:100%; display:grid; grid-template-columns:56px minmax(0,1fr); align-items:start; gap:var(--s-2) var(--s-3); padding-block:var(--s-4); border-top:1px solid var(--line) }
 .local-extension > img { image-rendering:pixelated }
 .detail { min-width:0; overflow-wrap:anywhere }
 .name,.controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
-.name { font-size:var(--meta) }
+.name strong { font-size:var(--body) }
+.name .enabled { color:var(--ink) }
 .name span { color:var(--quiet); font-size:var(--small) }
 .name .live { color:var(--accent) }
 p { margin:3px 0 }
-@container (max-width:550px) {
-  .local-extension { grid-template-columns:56px minmax(0,1fr) }
-  .controls { grid-column:2 }
+.controls { grid-column:2 }
+@container (max-width:360px) {
+  .controls { grid-column:1 / -1 }
 }
 </style>

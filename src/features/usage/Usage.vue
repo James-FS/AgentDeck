@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { isTauri } from '@tauri-apps/api/core'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Copy, Check, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
-import { clientOf, instanceLabel, localTime, manualNames, manualSources } from '../../shared/display'
+import { antigravity, antigravityClients, clientOf, instanceLabel, localTime, manualSources, usageSourceNames, workbuddy, workbuddyClients, zcode } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
 import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
@@ -325,7 +325,7 @@ function groupTrend(row: Group) {
     model.value = row.bucket ?? ''
     unknown.value = row.bucket === null ? '1' : ''
   } else if (dimension.value === 'Agent') {
-    agent.value = row.bucket ?? ''
+    if (!antigravityClients.some(item => item.value === agent.value)) agent.value = row.bucket ?? ''
   } else if (dimension.value === 'Project') {
     project.value = row.bucket ?? unassigned
   }
@@ -471,7 +471,7 @@ function uid(bucket: string | null) {
   return id
 }
 function agentName(id: string | null) {
-  if (id && manualNames.has(id)) return instanceLabel(id)
+  if (id && usageSourceNames.has(id)) return instanceLabel(id)
   return id === null ? t.value.unassigned : (agents.value.find(entry => entry.id === id)?.name ?? id)
 }
 function projectLabel(entry: Project) {
@@ -545,7 +545,7 @@ function drill(row: Group) {
     next.model = row.bucket ?? ''
     next.unknown = row.bucket === null ? '1' : ''
   }
-  if (query.value.dimension === 'Agent') next.agent = row.bucket!
+  if (query.value.dimension === 'Agent' && !agent.value) next.agent = row.bucket!
   if (query.value.dimension === 'Project') next.project = row.bucket ?? unassigned
   if (query.value.dimension === 'Heatmap') next.slot = row.bucket!
   if (dimension.value === 'Trend') {
@@ -586,7 +586,7 @@ async function loadOptions() {
   if (!active) return
   if (instanceResult.status === 'ok') {
     agents.value = instanceResult.data
-    if (agent.value && !manualNames.has(agent.value) && !agents.value.some(item => item.id === agent.value)) agent.value = ''
+    if (agent.value && !usageSourceNames.has(agent.value) && !agents.value.some(item => item.id === agent.value)) agent.value = ''
   }
   if (projectResult.status === 'ok') {
     projects.value = projectResult.data
@@ -689,6 +689,11 @@ if (desktop) {
           :options="[
             { value: '', label: t.allAgents },
             ...agents.map(entry => ({ value: entry.id, label: entry.name, title: entry.root })),
+            antigravity,
+            ...antigravityClients,
+            zcode,
+            workbuddy,
+            ...workbuddyClients,
           ]"
           :groups="[{
             label: words.manual,

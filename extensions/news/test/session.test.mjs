@@ -45,3 +45,78 @@ test('clear invalidates older queued preferences without erasing a future action
   const settled=await Promise.allSettled([prior,clear]);assert.deepEqual(settled.map(x=>x.status),['rejected','fulfilled'])
   assert.deepEqual(saved.hidden,[]);await s.request({type:'hidden',key:'baidu',hidden:true});assert.deepEqual(saved.hidden,['baidu'])
 })
+
+test('desktop package uses the public board bridge and preserves the offline fixture',async()=>{
+  const desktop=JSON.parse(await packageText(true))
+  assert.deepEqual(desktop.manifest.permissions,{boards:['ithome','github-trending','v2ex','weibo','baidu','zhihu','bilibili'],websites:['zhihu','bilibili'],storage:true,original:true})
+  const plugin=(await import('data:text/javascript,'+encodeURIComponent(desktop.files['main.js']))).default
+  let disk,reads=0
+  const host={load:async()=>disk,store:async data=>{disk=data},views:{open:async view=>assert.equal(view,'board')},
+    read:async key=>{assert.equal(key,'v2ex');reads++;return JSON.stringify([{id:123,title:'Local fixture'}])}}
+  await plugin.commands.open(host)
+  const request=cmd=>plugin.onRequest(host,'board',cmd)
+  assert.equal(reads,0)
+  await request({type:'visibleBoard',key:'v2ex'})
+  await request({type:'visibleBoard',key:'v2ex'})
+  assert.equal(reads,1)
+  assert.equal(disk.boards.v2ex.items[0].id,'123')
+  await request({type:'visibility',shown:false})
+  await assert.rejects(request({type:'refresh',key:'v2ex'}),/inactive/)
+  assert.equal(reads,1)
+})
+
+test('desktop search boards use identified feeds and official links require an explicit action',async()=>{
+  const pkg=JSON.parse(await packageText(true))
+  const plugin=(await import('data:text/javascript,'+encodeURIComponent(pkg.files['main.js']))).default
+  const calls=[],sites=[]
+  let disk
+  const host={views:{open:async()=>{}},load:async()=>null,store:async data=>{disk=data},
+    read:async key=>{
+      calls.push(key)
+      const content=[{word:'headline'}]
+      return JSON.stringify(key==='weibo'?{data:content}:{success:true,data:{cards:[{content:[{content}]}]}})
+    },openWebsite:async key=>sites.push(key)}
+  await plugin.commands.open(host)
+  const request=cmd=>plugin.onRequest(host,'board',cmd)
+  for(const key of ['weibo','baidu','zhihu','bilibili'])await request({type:'visibleBoard',key})
+  assert.deepEqual(calls,['weibo','baidu'])
+  assert.deepEqual(sites,[])
+  assert.equal(disk.boards.weibo.items[0].url,'https://s.weibo.com/weibo?q=headline')
+  assert.equal(disk.boards.baidu.items[0].url,'https://www.baidu.com/s?wd=headline')
+  await assert.rejects(request({type:'website',key:'file:///x'}),/restricted/)
+  await request({type:'website',key:'zhihu'})
+  await request({type:'website',key:'bilibili'})
+  assert.deepEqual(sites,['zhihu','bilibili'])
+})
+
+test('manual rankings keep exact identifiers, ignore supplied links and preserve the last good board',async()=>{
+  const pkg=JSON.parse(await packageText(true))
+  const plugin=(await import('data:text/javascript,'+encodeURIComponent(pkg.files['main.js']))).default
+  const calls=[]
+  const responses={
+    zhihu:'{"data":[{"target":{"type":"ad"}},{"target":{"type":"question","id":1900000000000000123,"title":"Question","url":"https://example.org"}}]}',
+    bilibili:'{"code":0,"data":{"list":[{"bvid":"BV0123456789","title":"Video","uri":"file:///x"}]}}'
+  }
+  let disk
+  const host={views:{open:async()=>{}},load:async()=>null,store:async data=>{disk=data},
+    read:async key=>{calls.push(key);return responses[key]}}
+  await plugin.commands.open(host)
+  const request=(type,key)=>plugin.onRequest(host,'board',{type,key})
+  for(const key of Object.keys(responses))await request('visibleBoard',key)
+  assert.deepEqual(calls,[])
+  for(const key of Object.keys(responses))await request('refresh',key)
+  assert.deepEqual(calls,['zhihu','bilibili'])
+  assert.equal(disk.boards.zhihu.items[0].rank,2)
+  assert.equal(disk.boards.zhihu.items[0].url,'https://www.zhihu.com/question/1900000000000000123')
+  assert.equal(disk.boards.bilibili.items[0].url,'https://www.bilibili.com/video/BV0123456789')
+  responses.zhihu='{"error":{"code":401}}'
+  responses.bilibili='{"code":-352}'
+  for(const key of Object.keys(responses)){
+    const result=await request('refresh',key)
+    assert.equal(result.errors[key],'restricted')
+    assert.deepEqual(result.data.boards[key],disk.boards[key])
+  }
+  responses.zhihu='{"data":[{"target":{"type":"question","title":"Bad","id":1.25}}]}'
+  responses.bilibili='{"code":0,"data":{"list":[{"title":"Bad","bvid":"BV12345678/x"}]}}'
+  for(const key of Object.keys(responses))assert.equal((await request('refresh',key)).errors[key],'shape')
+})

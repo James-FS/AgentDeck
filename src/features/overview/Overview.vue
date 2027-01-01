@@ -21,7 +21,7 @@ const router = useRouter()
 const desktop = isTauri()
 const app = useDesktop()
 const quotaDisplay = useQuotaDisplay()
-const { summary, quotas, error, quotaError, loading, read } = useSummary()
+const { summary, quotas, error, quotaError, planMessages, loading, read } = useSummary()
 const visibleQuotaEntries = computed(() => selectOverviewQuotas(quotas.value, quotaDisplay))
 const visibleQuotas = computed(() => visibleQuotaEntries.value.map(entry => entry.quota))
 const offlineQuotaKeys = computed(() => new Set(visibleQuotaEntries.value.filter(entry => entry.offline).map(entry => entry.key)))
@@ -192,7 +192,7 @@ watch(breakdownQuery, query => {
   return breakdownQueue.start(query)
 })
 function refreshOverview() {
-  void read()
+  void read(true)
   if (!summary.value) return
   if (viewState.overviewEnd) void historyQueue.start(chartQuery.value)
   const query = breakdownQuery.value
@@ -340,6 +340,7 @@ async function open(target: DesktopTarget) {
         <aside class="overview-side">
           <section class="quota-panel">
             <p v-if="quotaError" role="alert">{{ ui.t.desktop.errors[quotaError] }}</p>
+            <p v-for="message in planMessages" :key="message" role="alert">{{ message }}</p>
             <QuotaSummary :quotas="visibleQuotas" preserve-order :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText">
               <RouterLink class="panel-head-link" :to="{ name: 'settings', hash: '#quota' }">{{ ui.t.layout.quotaSourcesLink }} <ChevronRight :size="14" aria-hidden="true"/></RouterLink>
             </QuotaSummary>

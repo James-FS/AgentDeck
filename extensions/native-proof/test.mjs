@@ -171,6 +171,7 @@ async function native(scale) {
       expect(ids.length).toBeGreaterThan(0);expect(ids.some(id=>retiredIds.includes(id))).toBe(false);cycle.distinctInstance=true
       const frame=panel.frames().find(f=>f!==panel.mainFrame()),worker=panel.workers()[0]
       expect(await frame.evaluate(async()=>Object.keys(await window.agentdeck).sort())).toEqual(['initial','request'])
+      expect(await frame.evaluate(()=>['__TAURI_INTERNALS__','ipc'].filter(key=>key in window))).toEqual([])
       const checks=cycle.checks
       for(const [key,scope] of [['wrapper',panel],['frame',frame],['worker',worker]]){
         cycle.phase=key+'-application-and-core-grants'
@@ -215,8 +216,11 @@ async function native(scale) {
       await expect.poll(async()=>(await targets()).some(t=>ids.includes(t.targetId))).toBe(false)
       retiredPage=panel;retiredIds=ids;cycle.panelClosed=panel.isClosed();expect(cycle.panelClosed).toBe(true)
       await expect(buddy).toBeVisible()
-      await buddy.dispatchEvent('contextmenu',{button:2,clientX:112,clientY:74});await expect(petView().locator('menu')).toBeVisible()
-      await petView().frameLocator('iframe').locator('html').dispatchEvent('pointerleave')
+      await buddy.click({button:'right'})
+      const menu=petView().locator('menu')
+      await expect(menu).toBeVisible()
+      await petView().mouse.move(2,2)
+      await expect(menu).toBeHidden()
       cycle.petMenu=true;cycle.phase='complete'
     }
     // Use the existing desktop close and tray-monitor 'Open main window' flow,

@@ -1,6 +1,7 @@
 //! Local overlay packages. Only the shipped package and explicit development
 //! packages in an isolated debug profile participate. No install scripts.
 mod overlay;
+pub(crate) mod news;
 #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
 pub(crate) mod panel_fixture;
 
@@ -421,6 +422,12 @@ pub(crate) fn authorized(message: &tauri::ipc::InvokeMessage<tauri::Wry>) -> boo
 }
 
 fn allowed(label: &str, command: &str) -> bool {
+    if command == "news_request" || label == "news-panel" {
+        return command == "news_request" && label == "news-panel";
+    }
+    if command == "news_panel" {
+        return label == "main";
+    }
     // An embedded child never inherits the main document's application commands.
     if label == "extension-native-proof"
         || (!matches!(label, "main" | "popover") && !label.starts_with(PREFIX))
@@ -442,6 +449,12 @@ mod tests {
     use super::*;
     #[test]
     fn child_view_does_not_inherit_main_or_overlay_grants() {
+        assert!(allowed("main", "news_panel"));
+        assert!(!allowed("main", "news_request"));
+        assert!(!allowed("news-panel", "news_panel"));
+        assert!(!allowed("news-panel", "probe"));
+        assert!(allowed("news-panel", "news_request"));
+        assert!(!allowed("popover", "news_panel"));
         for command in [
             "probe",
             "manage_extension",

@@ -321,6 +321,7 @@ fn authorization() {
                     used_ratio: None,
                     period_ms: None,
                     reset_at_ms: None,
+                    ..Default::default()
                 }],
                 fetched_at_ms: 7,
                 expires_at_ms: None,
@@ -461,6 +462,7 @@ fn quota_refresh_checks_revocation_before_storing_a_response() {
             used_ratio: Some(0.1),
             period_ms: Some(100),
             reset_at_ms: Some(100),
+            ..Default::default()
         }],
         fetched_at_ms: 5,
         expires_at_ms: Some(100),

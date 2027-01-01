@@ -72,7 +72,8 @@ function blocks(text:string) {
 .preview[open] > summary { color: var(--accent) }
 .body {
   overflow: auto;
-  max-height: 44vh;
+  max-height: 60vh;
+  overflow-wrap: anywhere;
   line-height: 1.65;
   margin: var(--s-2) 0;
   padding: var(--s-3) var(--s-4);

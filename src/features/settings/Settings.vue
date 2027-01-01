@@ -201,7 +201,7 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
           <h2>{{ t.background }}</h2>
           <template v-if="state">
             <div class="collection-control">
-              <span :class="{ running: !state.collection_paused }">{{ state.collection_paused ? t.paused : t.running }}</span>
+              <span :class="{ running: !state.collection_paused && !state.refresh_error && !state.watcher_error }">{{ state.collection_paused ? t.paused : ui.locale === 'zh' ? '已开启' : 'Enabled' }}</span>
               <button class="control" :disabled="busy" @click="change('pause')">{{ state.collection_paused ? t.resume : t.pause }}</button>
             </div>
             <dl class="collection-info">
@@ -210,7 +210,9 @@ async function change(action: 'pause' | 'startup' | 'refresh' | 'rebuild' | 'exi
               <dt>{{ t.tray }}</dt><dd>{{ state.tray_reason ? t.errors[state.tray_reason] : state.tray_ready ? t.ready : t.unknown }}</dd>
             </dl>
             <p v-if="state.watcher_error" role="alert">{{ t.errors[state.watcher_error] }}</p>
-            <p v-if="state.refresh_error" role="alert">{{ t.errors[state.refresh_error] }}</p>
+            <p v-if="state.scan_failure" role="alert">{{ t.errors.Scan }} · {{ ui.t[state.scan_failure.kind] }} · {{ state.scan_failure.context }}</p>
+            <p v-if="state.library_error" role="alert">{{ t.errors[state.library_error] }}</p>
+            <p v-if="state.usage_failed" role="alert">{{ t.errors.Usage }}</p>
           </template>
         </section>
         <section class="setting startup">

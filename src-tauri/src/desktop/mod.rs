@@ -35,6 +35,7 @@ pub enum DesktopError {
     WatchPathMissing,
     WatchIo,
     WatchNotify,
+    WatchSharedSkills,
     Window,
     Busy,
     Scan,
@@ -96,6 +97,9 @@ pub struct DesktopState {
     watcher_sources: Vec<PathBuf>,
     watcher_error: Option<DesktopError>,
     refresh_error: Option<DesktopError>,
+    scan_failure: Option<crate::resources::Failure>,
+    usage_failed: bool,
+    library_error: Option<DesktopError>,
     #[specta(type=Option<f64>)]
     last_scan_at: Option<i64>,
     #[specta(type=Option<f64>)]
@@ -106,7 +110,9 @@ struct Activity {
     paused: bool,
     sources: Vec<PathBuf>,
     error: Option<DesktopError>,
-    refresh_error: Option<DesktopError>,
+    scan_failure: Option<crate::resources::Failure>,
+    usage_failed: bool,
+    library_error: Option<DesktopError>,
     language: tray::Language,
     scan: Option<i64>,
     usage: Option<i64>,
@@ -146,7 +152,10 @@ pub fn state(app: &AppHandle) -> DesktopState {
         app_data_dir: d.dir.clone(),
         watcher_sources: a.sources.clone(),
         watcher_error: a.error,
-        refresh_error: a.refresh_error,
+        refresh_error: a.refresh_error(),
+        scan_failure: a.scan_failure.clone(),
+        usage_failed: a.usage_failed,
+        library_error: a.library_error,
         last_scan_at: a.scan,
         last_usage_refresh_at: a.usage,
     }
@@ -162,6 +171,19 @@ pub fn startup(app: &AppHandle, enabled: bool) -> Result<DesktopState, DesktopEr
     Ok(state(app))
 }
 impl Activity {
+    fn refresh_error(&self) -> Option<DesktopError> {
+        self.scan_failure
+            .as_ref()
+            .map(|_| DesktopError::Scan)
+            .or(self.library_error)
+            .or(self.usage_failed.then_some(DesktopError::Usage))
+    }
+
+    fn scanned(&mut self) {
+        self.scan = Some(now());
+        self.scan_failure = None;
+    }
+
     fn pause(&mut self, path: PathBuf, paused: bool) -> std::io::Result<()> {
         if self.paused == paused {
             return Ok(());
@@ -178,6 +200,21 @@ impl Activity {
         Ok(())
     }
 }
+#[test]
+fn successful_rescan_clears_only_the_matching_fault() {
+    let mut a = Activity {
+        scan_failure: Some(crate::resources::IndexError::InvalidRoot.at("fixture")),
+        usage_failed: true,
+        error: Some(DesktopError::WatchIo),
+        ..Activity::default()
+    };
+    assert!(matches!(a.refresh_error(), Some(DesktopError::Scan)));
+    a.scanned();
+    assert!(a.scan.is_some() && a.scan_failure.is_none());
+    assert!(matches!(a.refresh_error(), Some(DesktopError::Usage)));
+    assert!(matches!(a.error, Some(DesktopError::WatchIo)));
+}
+
 pub fn pause(app: &AppHandle, paused: bool) -> Result<DesktopState, DesktopError> {
     let d = app.state::<Desktop>();
     d.activity
@@ -217,7 +254,7 @@ pub fn overview(app: &AppHandle) -> Result<summary::OverviewSummary, DesktopErro
     let d = app.state::<Desktop>();
     let error = {
         let a = d.activity.lock().unwrap();
-        (a.error, a.refresh_error)
+        (a.error, a.refresh_error())
     };
     summary::summary(&tx, error)
 }
@@ -231,8 +268,16 @@ pub fn library_created(app: &AppHandle) {
         eprintln!("library event: {e}")
     }
 }
+pub fn scan_failed(app: &AppHandle, failure: &crate::resources::Failure) {
+    app.state::<Desktop>().activity.lock().unwrap().scan_failure = Some(failure.clone());
+    changed(app);
+}
+pub fn scan_completed(app: &AppHandle, source: String) {
+    app.state::<Desktop>().activity.lock().unwrap().scanned();
+    resource_event(app, source);
+    rewatch(app);
+}
 pub fn resource_event(app: &AppHandle, source: String) {
-    app.state::<Desktop>().activity.lock().unwrap().scan = Some(now());
     if let Err(e) = (ResourcesChanged { source }).emit(app) {
         eprintln!("resources event: {e}")
     }
@@ -257,17 +302,19 @@ fn collect_scoped(
         |r| r.get(0),
     )?;
     let mut reconciled = false;
+    let (home, _) = commands::roots(app).map_err(|_| usage::UsageError::ReadFailed)?;
+    let mut collect = |paths| usage::collect::refresh_home(&mut db, &home, full, paths);
     let result = match dirty {
-        Some(paths) => match usage::collect::refresh_paths(&mut db, full, Some(paths)) {
+        Some(paths) => match collect(Some(paths)) {
             // Identity or checkpoint changed while processing a dirty path:
             // reconcile ownership and cursors once, not an unbounded retry.
             Err(usage::UsageError::StaleCursor) => {
                 reconciled = true;
-                usage::collect::refresh(&mut db, full)
+                collect(None)
             }
             other => other,
         },
-        None => usage::collect::refresh(&mut db, full),
+        None => collect(None),
     };
     let mut report = match result {
         Ok(report) => report,
@@ -293,6 +340,7 @@ fn collect_scoped(
         let mut a = desktop.activity.lock().unwrap();
         let at = now();
         a.usage = Some(at);
+        a.usage_failed = false;
         for (key, event) in std::mem::take(&mut report.activity) {
             if event.at <= at && a.live.get(&key).is_none_or(|prior| prior.at <= event.at) {
                 a.live.insert(key, event);
@@ -393,17 +441,23 @@ fn refresh_scoped(
     let result = (|| {
         if resources {
             progress("resources", 0, false, None);
-            commands::refresh(app, None).map_err(|_| DesktopError::Scan)?;
-            resource_event(app, source.clone());
-            rewatch(app);
+            commands::refresh(app, None).map_err(|failure| {
+                d.activity.lock().unwrap().scan_failure = Some(failure);
+                DesktopError::Scan
+            })?;
+            scan_completed(app, source.clone());
         }
-        if source == "library" {
+        if source == "library" || (!automatic && d.activity.lock().unwrap().library_error.is_some())
+        {
             progress("library", 0, false, None);
-            let db = rusqlite::Connection::open_with_flags(
+            let check = rusqlite::Connection::open_with_flags(
                 d.dir.join("skills.db"),
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )?;
-            if let Some(event) = review_library(&db, &d.activity, &source)?
+            )
+            .map_err(DesktopError::from)
+            .and_then(|db| review_library(&db, &d.activity, &source));
+            d.activity.lock().unwrap().library_error = check.as_ref().err().copied();
+            if let Some(event) = check?
                 && !resources
                 && let Err(e) = event.emit(app)
             {
@@ -412,15 +466,14 @@ fn refresh_scoped(
         }
         if usage && !paused() {
             progress("usage", if resources { 50 } else { 0 }, false, None);
-            collect_scoped(app, false, if resources { None } else { dirty })
-                .map_err(|_| DesktopError::Usage)?;
+            collect_scoped(app, false, if resources { None } else { dirty }).map_err(|_| {
+                d.activity.lock().unwrap().usage_failed = true;
+                DesktopError::Usage
+            })?;
         }
         Ok(())
     })();
-    if automatic || (resources && usage) {
-        d.activity.lock().unwrap().refresh_error = result.err();
-        changed(app);
-    }
+    changed(app);
     progress("done", 100, true, result.err());
     result
 }
@@ -465,7 +518,13 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
         crate::extensions::panel_fixture::exn_active_panel
     ];
     let app = tauri::Builder::default()
+        .append_invoke_initialization_script(if cfg!(feature = "news-panel") {
+            ";if(self===top)window.__AGENTDECK_NEWS__=true;"
+        } else {
+            ""
+        })
         .manage(commands::DocumentSelectionState::default())
+        .manage(crate::extensions::news::News::default())
         .invoke_handler(move |call| {
             #[cfg(all(windows, debug_assertions, feature = "exn-native-proof"))]
             if call.message.command() == "exn_active_panel" {
@@ -547,6 +606,13 @@ pub fn run(api: tauri_specta::Builder<tauri::Wry>) {
         .expect("build app");
     let mut reopened = false;
     app.run(move |handle, event| match event {
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            handle.state::<crate::extensions::news::News>().invalidate();
+        }
         RunEvent::ExitRequested {
             api, code: None, ..
         } if cycle && !reopened => {

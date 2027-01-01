@@ -251,6 +251,7 @@ pub fn quota(v: &V) -> Option<crate::quota::Snapshot> {
             used_ratio: Some(used_ratio),
             period_ms: Some(period_ms),
             reset_at_ms: Some(reset_at_ms),
+            ..Default::default()
         });
     }
     let expires = windows
