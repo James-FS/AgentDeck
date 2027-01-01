@@ -1,10 +1,54 @@
 import type { Client, LocalUsageSource, Project } from '../generated/bindings'
 
-export function shortPath(path: string) {
+export function shortPath(path: string, tail = 3, limit = 52) {
   const clean = path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')
-  if (clean.length <= 52) return clean
+  if (clean.length <= limit) return clean
   const pieces = clean.split(/[\\/]/)
-  return pieces.length > 4 ? pieces[0] + '/…/' + pieces.slice(-3).join('/') : clean
+  return pieces.length > tail + 1 ? pieces[0] + '/…/' + pieces.slice(-tail).join('/') : clean
+}
+
+// Keep useful target labels distinct without changing the recorded path or identity.
+export function distinctPathLabels(paths: readonly string[], limit=52, tail=3) {
+  const unique = [...new Set(paths)]
+  const labels = new Map(unique.map(path => [path, shortPath(path, tail, limit)]))
+  const groups = new Map<string, string[]>()
+  for (const [path,label] of labels) {
+    const key = label.toLowerCase()
+    const peers = groups.get(key)
+    if (peers) peers.push(path)
+    else groups.set(key,[path])
+  }
+  for (const peers of groups.values()) {
+    if (peers.length === 1) continue
+    for (const path of peers) {
+      let depth = tail
+      let label = labels.get(path)!
+      while (peers.some(other => other !== path && shortPath(other, depth, limit).toLowerCase() === label.toLowerCase())) {
+        const next = shortPath(path, ++depth, limit)
+        if (next === label || next === path) { label = next; break }
+        label = next
+      }
+      labels.set(path,label)
+    }
+  }
+  return labels
+}
+
+// For a standard Skill target, the repeated skills/name[/SKILL.md] tail is
+// already identified by the resource heading. Show its location, marked as
+// abbreviated; the disclosure and write confirmation still use the full path.
+export function skillTargetLabels(paths: readonly string[], name:string, file=false) {
+  const suffix = '/skills/' + name + (file ? '/SKILL.md' : '')
+  const entries = paths.map(path => {
+    const standard = path.replaceAll('\\','/').toLowerCase().endsWith(suffix.toLowerCase())
+    return { path, location:standard ? path.slice(0,-suffix.length) : path, standard }
+  })
+  const locations = distinctPathLabels(entries.filter(entry=>entry.standard).map(entry=>entry.location),32,2)
+  const otherPaths = distinctPathLabels(entries.filter(entry=>!entry.standard).map(entry=>entry.path))
+  return new Map(entries.map(entry=>{
+    const label=(entry.standard ? locations : otherPaths).get(entry.location)!
+    return [entry.path,entry.standard ? label + (label.includes('\\') ? '\\…' : '/…') : label]
+  }))
 }
 
 export const manualSources = {
