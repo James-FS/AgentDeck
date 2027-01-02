@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { Agent, Binding, Distribution, Project, Entry_Serialize } from '../../generated/bindings'
+import type { Agent, Binding, Distribution, Project, Entry_Serialize, Query_Deserialize } from '../../generated/bindings'
 
 // Load the desktop routes without a WebView or a real client profile.
 async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false, denseResources = false, monitorState: 'active'|'empty'|'paused' = 'active', pluginEvidence = false) {
@@ -64,7 +64,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label }, currentWebview: { label } },
         transformCallback: () => 1,
-        invoke: async (command: string, args: { id: string; query: { kind: string; dimension: string }; bindingId: string }) => {
+        invoke: async (command: string, args: { id: string; query: Query_Deserialize & { dimension: string }; bindingId: string }) => {
           if (command.startsWith('plugin:event|')) return 1
           switch (command) {
             case 'plugin:window|is_maximized': return false
@@ -147,9 +147,9 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             }
             case 'check_health': return []
             case 'list_inventory': {
-              const matches = entries.filter(item => item.kind === args.query.kind)
+              sessionStorage.setItem('query.' + args.query.kind, JSON.stringify(args.query))
+              const matches = entries.filter(item => item.kind === args.query.kind && args.query.keyword !== 'no-match')
               if (location.hash.startsWith('#/projects')) {
-                sessionStorage.setItem('query.' + args.query.kind, JSON.stringify(args.query))
                 return { items: matches.map(item => ({ ...item, scope:{Project:project}, origin:'Project' })), next:null }
               }
               return { items:matches, next:null }
@@ -436,6 +436,12 @@ test('project tabs keep project scope, global filters and pending MCP edits sepa
     scope:{Project:'sample'}, origin:'Project', keyword:'check',
   })
   await hub.getByRole('link',{name:'MCP'}).click()
+  const projectSearch = page.locator('.project-inventory input').first()
+  await projectSearch.fill('no-match')
+  await expect(page.locator('.project-inventory .inventory-empty')).toContainText('No matching resources')
+  await page.locator('.project-inventory').getByRole('button',{name:'Clear filters'}).press('Enter')
+  await expect(projectSearch).toHaveValue('')
+  await expect(projectSearch).toBeFocused()
   await page.locator('.resource-heading button.primary').click()
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('query.Mcp')!))).toMatchObject({
     scope:{Project:'sample'}, keyword:'', favorite:false, offset:0,
@@ -511,12 +517,14 @@ test('overview shows one main reading for today, preserves local day bounds and 
   await desktop(page,'en','dark')
   await page.goto('/#/overview')
   await expect(page.locator('.single-model .share')).toContainText('100%')
+  await expect(page.locator('.distribution h2')).toHaveText('Today’s usage share')
   await expect(page.locator('.share-track')).toHaveCount(0)
   await expect(page.locator('.day-inline')).not.toContainText('2,720')
   await expect(page.locator('.distribution')).not.toContainText('2,720')
   await page.locator('.chart-point[aria-pressed=true]').press('ArrowLeft')
   await expect(page.locator('.hero-link')).toContainText('2,720')
   await expect(page.locator('.day-inline')).toContainText('3,020')
+  await expect(page.locator('.distribution h2')).toHaveText('2026-12-25 usage share')
   const range = await page.evaluate(() => [25,26].map(day => new Date(2026,11,day).toISOString().slice(0,-1)))
   await page.locator('.day-sessions').click()
   await expect(page.locator('.session-heading')).toBeVisible()
@@ -526,6 +534,7 @@ test('overview shows one main reading for today, preserves local day bounds and 
   await expect(page.locator('.day-sessions')).toBeFocused()
   await page.getByRole('button',{name:'Back to today'}).click()
   await expect(page.locator('.chart-point[aria-pressed=true]')).toHaveAttribute('data-bucket','2026-12-26')
+  await expect(page.locator('.distribution h2')).toHaveText('Today’s usage share')
 })
 
 test('collapsed criteria stay removable and invalid dates remain editable', async ({ page }) => {
@@ -809,6 +818,41 @@ for (const locale of ['zh', 'en'] as const) {
       await expect(detail.locator('.entry-facts')).not.toContainText('fixture-market')
     }
     expect(errors).toEqual([])
+  })
+}
+
+for (const locale of ['zh', 'en'] as const) {
+  test('empty inventory clears search without broadening scope · ' + locale, async ({page}) => {
+    await desktop(page, locale, locale === 'zh' ? 'light' : 'dark')
+    await page.setViewportSize({width:640,height:600})
+    await page.goto('/#/plugins')
+    const search = page.getByRole('textbox',{name:locale === 'zh' ? '搜索资源' : 'Search resources'})
+    const scope = page.getByRole('combobox',{name:locale === 'zh' ? '范围' : 'Scope'})
+    await scope.click()
+    await page.getByRole('option',{name:locale === 'zh' ? '用户范围' : 'User scope',exact:true}).click()
+    await expect(page.locator('.inventory-entry')).toHaveCount(1)
+    await search.fill('no-match')
+    const empty = page.locator('.inventory-empty')
+    await expect(empty.getByRole('status')).toHaveText(locale === 'zh' ? '没有匹配的资源' : 'No matching resources')
+    const clear = empty.getByRole('button',{name:locale === 'zh' ? '清除筛选' : 'Clear filters'})
+    await clear.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('')
+    await expect(page.locator('.inventory-entry')).toHaveCount(1)
+    await expect(page.locator('.resource-detail .resource-status')).toHaveText(locale === 'zh' ? '用户配置启用' : 'Enabled in user config')
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('query.Plugin')!))).toMatchObject({
+      kind:'Plugin', scope:'User', origin:null, keyword:'', favorite:false, authored:false, offset:0,
+    })
+    expect(await page.locator('.split > section').evaluateAll(sections =>
+      sections.filter(section=>section.scrollWidth > section.clientWidth + 1).length)).toBe(0)
+    if (locale === 'zh') {
+      await page.goto('/#/overview')
+      await expect(page.locator('.distribution h2')).toHaveText('今日用量占比')
+      await page.locator('.chart-point[aria-pressed=true]').press('ArrowLeft')
+      await expect(page.locator('.distribution h2')).toHaveText('2026-12-25 用量占比')
+      await page.getByRole('button',{name:'回到今天'}).click()
+      await expect(page.locator('.distribution h2')).toHaveText('今日用量占比')
+    }
   })
 }
 

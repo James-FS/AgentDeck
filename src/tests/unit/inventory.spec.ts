@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Resources from '../../features/resources/Resources.vue'
@@ -18,7 +18,7 @@ function mountPage(page: 'plugins' | 'mcp', locale = 'en', desktop = true) {
   vi.stubGlobal('isTauri', desktop)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   localStorage.setItem('ui.language', locale)
-  return mount(Resources, { props: { page }, global: { plugins: [createPinia()] } })
+  return mount(Resources, { props: { page }, global: { plugins: [createPinia()], stubs: { RouterLink: RouterLinkStub } } })
 }
 
 function entry(bindingId: string, kind: Entry_Serialize['kind'], definition: Definition): Entry_Serialize {
@@ -558,5 +558,98 @@ it('does not show an outdated detail after a newer binding fails to load', async
   expect(view.get('[role=alert]').text()).toBe('Path or resource missing · MCP')
   expect(view.find('article').exists()).toBe(false)
   expect(view.findAll('button.resource')[1].attributes('aria-pressed')).toBe('true')
+  view.unmount()
+})
+
+it.each([
+  ['plugins','Plugin','Plugin'], ['plugins','Catalog','Catalog'], ['mcp','Mcp','Plugin'],
+] as const)('clears only effective inventory filters for %s / %s', async (page, kind, viewMode) => {
+  const project: Project = { id:'project:parity', name:'Fixture', root:'/fixtures/parity', proof:'Registered' }
+  const definition: Definition = kind === 'Mcp' ? {Mcp:{key:'Server',transport:'Stdio'}}
+    : kind === 'Catalog' ? {Catalog:{key:'fixture',name:'Package'}} : {Plugin:{name:'Package'}}
+  const item = {...entry('fixture-binding',kind,definition),scope:{Project:project}}
+  const prefix = 'inventory.' + page + '.'
+  for (const [key,value] of Object.entries({view:viewMode,origin:'Project',scope:project.id,keyword:'missing',favorite:'true',authored:'true',offset:'51',offsets:'0'})) {
+    localStorage.setItem(prefix + key,value)
+  }
+  const calls = vi.fn((command,args) => {
+    if (command === 'list_projects') return [project]
+    if (command === 'list_inventory') {
+      const q: Query_Deserialize = args.query
+      return {items:q.keyword || q.origin || q.favorite || q.authored || q.offset ? [] : [item],next:null}
+    }
+    if (command === 'get_inventory_entry') return {entry:item,components:[],owner:null}
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const view = mountPage(page)
+  await flushPromises()
+  expect(view.get('.inventory-empty [role=status]').text()).toBe('No matching resources')
+  await view.get('.inventory-empty button').trigger('click')
+  await flushPromises()
+  expect(calls).toHaveBeenCalledWith('list_inventory',{query:{
+    kind,scope:{Project:project.id},origin:null,keyword:'',favorite:false,authored:false,offset:0,
+  }})
+  expect(view.find('.inventory-empty').exists()).toBe(false)
+  expect(view.findAll('button.resource')).toHaveLength(1)
+  expect(view.get('button.resource').attributes('aria-pressed')).toBe('true')
+  expect(localStorage.getItem(prefix+'scope')).toBe(project.id)
+  expect(localStorage.getItem(prefix+'view')).toBe(viewMode)
+  expect(localStorage.getItem(prefix+'favorite')).toBe(kind==='Catalog'?'true':'false')
+  expect(localStorage.getItem(prefix+'authored')).toBe(kind==='Catalog'?'true':'false')
+  expect(localStorage.getItem(prefix+'offset')).toBe('0')
+  expect(localStorage.getItem(prefix+'offsets')).toBe('')
+  expect(calls.mock.calls.some(([name])=>name==='refresh_skills'||name==='set_preference')).toBe(false)
+  view.unmount()
+})
+
+it('distinguishes an empty catalog from hidden filters, list failure and refresh failure', async () => {
+  localStorage.setItem('inventory.plugins.view','Catalog')
+  localStorage.setItem('inventory.plugins.favorite','true')
+  localStorage.setItem('inventory.plugins.authored','true')
+  let listFails = false
+  let refreshFails = false
+  const calls = vi.fn((command,args) => {
+    if (command === 'list_projects') return []
+    if (command === 'list_inventory') {
+      expect(args.query).toMatchObject({kind:'Catalog',favorite:false,authored:false})
+      if (listFails) return Promise.reject({kind:'InvalidRoot',context:'Fixture list'})
+      return {items:[],next:null}
+    }
+    if (command === 'refresh_skills') {
+      if (refreshFails) return Promise.reject({kind:'InvalidRoot',context:'Fixture refresh'})
+      return []
+    }
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const view = mountPage('plugins')
+  await flushPromises()
+  const refresh = view.get('button.list-refresh')
+  expect(view.get('.inventory-empty [role=status]').text()).toBe('No resources in this list')
+  expect(view.find('.inventory-empty button').exists()).toBe(false)
+  expect(view.getComponent(RouterLinkStub).props('to')).toEqual({name:'clients'})
+  expect(view.find('[role=alert]').exists()).toBe(false)
+  listFails = true
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('Fixture list')
+  expect(view.find('.inventory-empty').exists()).toBe(false)
+  listFails = false
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(view.get('.inventory-empty [role=status]').text()).toBe('No resources in this list')
+  refreshFails = true
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('Fixture refresh')
+  expect(view.find('.inventory-empty').exists()).toBe(false)
+  expect(refresh.attributes('disabled')).toBeUndefined()
+  refreshFails = false
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(view.get('.inventory-empty [role=status]').text()).toBe('No resources in this list')
+  expect(view.find('[role=alert]').exists()).toBe(false)
+  expect(localStorage.getItem('inventory.plugins.favorite')).toBe('true')
   view.unmount()
 })

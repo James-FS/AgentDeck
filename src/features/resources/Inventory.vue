@@ -47,6 +47,10 @@ const queryPreferences = computed(() => ({
   favorite: !catalogView.value && preferenceFilter.favorite,
   authored: !catalogView.value && preferenceFilter.authored,
 }))
+// Scope and installed/catalog mode identify the inventory being inspected.
+const hasListFilters = computed(() => !!keyword.value.trim() || origin.value !== null
+  || queryPreferences.value.favorite || queryPreferences.value.authored)
+const filters = ref<HTMLFieldSetElement>()
 const projects = ref<Project[]>([])
 const projectRoot = ref('')
 const items = ref<Entry_Serialize[]>([])
@@ -235,6 +239,18 @@ async function finishMcpEdit(id: string, bindingId: string) {
   await load(offset.value, bindingId)
 }
 
+function clearListFilters() {
+  // The empty-state button disappears when the query is reset. Return the
+  // keyboard to the existing search control, keeping the same scope and mode.
+  filters.value?.querySelector<HTMLInputElement>('input[type="text"]')?.focus()
+  keyword.value = ''
+  origin.value = null
+  if (!catalogView.value) {
+    preferenceFilter.favorite = false
+    preferenceFilter.authored = false
+  }
+}
+
 function firstPage() {
   previousOffsets.value = []
   return load()
@@ -338,7 +354,7 @@ if (desktop) {
       </header>
       <p v-if="!desktop" class="p-4">{{ ui.t.inventoryDesktop }}</p>
       <template v-else>
-        <fieldset class="filters" :disabled="listLocked">
+        <fieldset ref="filters" class="filters" :disabled="listLocked">
           <SearchField v-model="keyword" :label="ui.t.search"/>
           <DeckSelect
             v-if="page === 'plugins'"
@@ -393,7 +409,16 @@ if (desktop) {
         <p v-if="actionError" class="p-4" role="alert">{{ ui.t[actionError.kind] }} · {{ actionError.context }}</p>
         <p v-if="actionBusy || loading" class="p-4" role="status">{{ ui.t.inventoryLoading }}</p>
         <p v-else-if="listError" class="p-4" role="alert">{{ ui.t[listError.kind] }} · {{ listError.context }}</p>
-        <p v-else-if="!items.length" class="empty-state">{{ ui.t.empty }}</p>
+        <p v-else-if="!items.length && page === 'skills'" class="empty-state">{{ ui.t.empty }}</p>
+        <div v-else-if="!items.length && !actionError" class="empty-state inventory-empty">
+          <p role="status">{{ hasListFilters ? ui.t.empty : ui.t.inventoryEmpty }}</p>
+          <button v-if="hasListFilters" type="button" class="action" :disabled="listLocked" @click="clearListFilters">
+            {{ ui.t.insights.clearFilters }}
+          </button>
+          <RouterLink v-else-if="!workspace && !scope" class="action" :to="{ name: 'clients' }">
+            {{ ui.t.inventoryCheckClients }}
+          </RouterLink>
+        </div>
         <button v-for="item in items" :key="item.binding_id" class="resource catalog-row inventory-entry"
           :disabled="listLocked" :aria-pressed="selected === item.binding_id" @click="select(item.binding_id)">
           <strong :title="nameOf(item.definition)">{{ nameOf(item.definition) }}</strong>
@@ -530,7 +555,7 @@ if (desktop) {
           </dl>
         </details>
       </article>
-      <p v-else-if="desktop && !loading && !listError" class="empty-state">{{ ui.t.layout.inventoryHint }}</p>
+      <p v-else-if="desktop && !loading && !listError && (page === 'skills' || items.length)" class="empty-state">{{ ui.t.layout.inventoryHint }}</p>
     </template>
   </SplitView>
 </template>
@@ -555,6 +580,8 @@ if (desktop) {
 .component-link svg { color: var(--quiet) }
 header span { overflow-wrap: anywhere }
 .filters details form { margin-top: 6px }
+.inventory-empty p { margin: 0 }
+.inventory-empty :is(button, a) { margin-top: var(--s-2) }
 @container (max-width: 245px) {
   .split .inventory-entry > .resource-status { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: 100%; white-space: normal }
   .inventory-entry > .entry-source { grid-column: 1 / -1 }
