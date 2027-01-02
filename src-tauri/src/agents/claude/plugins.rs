@@ -1,6 +1,10 @@
+use crate::agents::plugin_settings::{UserPluginSettings, marketplace_id};
 use crate::resources::{
     Agent, IndexError,
-    inventory::{Definition, Effective, Entry, Evidence, LocalScope, Origin, Proof, Storage},
+    inventory::{
+        Definition, Effective, Entry, Evidence, LocalScope, Origin, PluginConfiguration,
+        PluginSetting, Proof, Storage,
+    },
 };
 use serde::Deserialize;
 use std::{
@@ -143,20 +147,60 @@ pub(crate) fn local_markets(agent: &Agent) -> Result<Vec<LocalMarket>, IndexErro
     Ok(result)
 }
 
-pub(crate) fn installed_plugins(agent: &Agent) -> Result<Vec<Entry>, IndexError> {
-    let mut entries = Vec::new();
-    let mut seen = HashSet::new();
-    for receipt in user_manifest_receipts(agent)? {
-        let manifest = receipt.manifest;
-        if !seen.insert(manifest.clone()) {
-            continue;
+/// Read the user layer only, using the receipt's id rather than the display name.
+fn user_settings(agent: &Agent) -> UserPluginSettings {
+    #[derive(Deserialize)]
+    struct Settings {
+        #[serde(rename = "enabledPlugins", default)]
+        enabled_plugins: BTreeMap<String, serde_json::Value>,
+    }
+    UserPluginSettings::read(&Path::new(&agent.root).join("settings.json"), |text| {
+        // Only retain the named settings map, never other settings (env, hooks, etc.).
+        if !text.trim_start().starts_with('{') {
+            return None;
         }
+        let doc: Settings = serde_json::from_str(text).ok()?;
+        Some(
+            doc.enabled_plugins
+                .into_iter()
+                .map(|(id, value)| {
+                    let setting = match value.as_bool() {
+                        Some(true) => PluginSetting::Enabled,
+                        Some(false) => PluginSetting::Disabled,
+                        None => PluginSetting::Unavailable,
+                    };
+                    (id, setting)
+                })
+                .collect(),
+        )
+    })
+}
+
+pub(crate) fn installed_plugins(
+    agent: &Agent,
+    read_settings: bool,
+) -> Result<Vec<Entry>, IndexError> {
+    let mut entries = Vec::new();
+    let mut manifests: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    for receipt in user_manifest_receipts(agent)? {
+        let id = receipt.id;
+        manifests
+            .entry(receipt.manifest)
+            .and_modify(|existing| {
+                if existing.as_ref() != Some(&id) {
+                    *existing = None;
+                }
+            })
+            .or_insert(Some(id));
+    }
+    let settings = (read_settings && !manifests.is_empty()).then(|| user_settings(agent));
+    for (manifest, id) in manifests {
         let details: Manifest =
             serde_json::from_slice(&fs::read(&manifest)?).map_err(|_| IndexError::InvalidConfig)?;
         if details.name.trim().is_empty() {
             return Err(IndexError::InvalidConfig);
         }
-        entries.push(Entry::new(
+        let mut entry = Entry::new(
             &agent.id,
             &manifest,
             Evidence {
@@ -167,7 +211,20 @@ pub(crate) fn installed_plugins(agent: &Agent) -> Result<Vec<Entry>, IndexError>
                 state: Effective::Incomplete,
             },
             Definition::Plugin { name: details.name },
-        )?);
+        )?;
+        if let Some(settings) = &settings {
+            let identity = id.as_deref().and_then(marketplace_id);
+            entry = entry.with_plugin_configuration(PluginConfiguration {
+                setting: match (identity, id.as_deref()) {
+                    (Some(_), Some(id)) => settings.setting(id),
+                    _ => PluginSetting::Unavailable,
+                },
+                market: identity.map(|(_, market)| market.to_owned()),
+                cache_version: None,
+                profile: None,
+            });
+        }
+        entries.push(entry);
     }
     Ok(entries)
 }
@@ -243,7 +300,7 @@ mod tests {
             r#"{"name":"manifest-name","hooks":{"token":"SENTINEL"}}"#,
         )
         .unwrap();
-        assert!(installed_plugins(&agent).unwrap().is_empty());
+        assert!(installed_plugins(&agent, false).unwrap().is_empty());
         let index = root.join("plugins/installed_plugins.json");
         let records = json!({"version":2,"plugins":{
             "published@local":[{"scope":"user","installPath":cached}],
@@ -251,7 +308,7 @@ mod tests {
         }});
         fs::write(&index, records.to_string()).unwrap();
         let before = fs::metadata(&index).unwrap().modified().unwrap();
-        let installed = installed_plugins(&agent).unwrap();
+        let installed = installed_plugins(&agent, false).unwrap();
         assert_eq!(installed.len(), 1);
         let plugin = serde_json::to_value(&installed[0]).unwrap();
         assert_eq!(plugin["kind"], "Plugin");

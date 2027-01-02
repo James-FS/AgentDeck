@@ -535,7 +535,7 @@ const zh = {
   native: '客户端', managed: '托管', path: '路径', version: '版本', preview: '预览',
   resize: '调整列表宽度', clear: '清空搜索', all: '全部来源', error: '协议版本不匹配',
   resourceUi: {
-    provenance:'发现依据', evidence:'文件与扫描信息', market:'所属市场', unknownMarket:'快照未记录',
+    provenance:'发现依据', evidence:'文件与扫描信息', market:'市场标识',
     catalogFile:'市场索引', unverified:'未验证实际加载', connection:'连接状态', notTested:'未连接测试',
     proof:{ SkillDirectory:'Skill 目录', Configuration:'配置文件', Manifest:'插件清单', InstallRecord:'安装记录',
       Marketplace:'市场目录', BuiltinList:'内置清单', CacheRecord:'缓存记录' },
@@ -570,6 +570,10 @@ const zh = {
     Builtin: '内置', CacheOnly: '仅缓存', Unknown: '来源未知' },
   inventoryPreferences: { favorite: '收藏', authored: '自制' },
   inventoryStates: { Enabled: '配置启用', Disabled: '配置停用', Unconfigured: '未配置', Unknown: '配置状态未知' },
+  pluginSettings: { Enabled: '用户配置启用', Disabled: '用户配置停用', Unspecified: '用户配置未指定', Unavailable: '启停配置未能确认', Declared: '已在配置中声明' },
+  pluginSettingUnavailable: '尚无启停配置证据',
+  pluginSettingScope: '本地配置声明，未判断其他配置层及实际加载',
+  pluginCacheVersion: '缓存版本', pluginProfile: '配置方案',
   inventoryTransports: { Stdio: '标准输入输出', Http: 'HTTP', Sse: 'SSE', Unknown: '传输方式未知' },
   eventCount: (n: number) => `收到目录变化通知 ${n} 次`,
 }
@@ -1117,7 +1121,7 @@ const en: typeof zh = {
   resize: 'Resize resource list', clear: 'Clear search', all: 'All sources', error: 'Protocol version mismatch',
   inventoryRefresh: 'Refresh', inventoryDesktop: 'Open the desktop app to view local inventory.',
   resourceUi: {
-    provenance:'Evidence', evidence:'Files and scan details', market:'Marketplace', unknownMarket:'Not recorded',
+    provenance:'Evidence', evidence:'Files and scan details', market:'Marketplace ID',
     catalogFile:'Marketplace index', unverified:'Runtime loading unverified', connection:'Connection', notTested:'Not tested',
     proof:{ SkillDirectory:'Skill directory', Configuration:'Configuration file', Manifest:'Plugin manifest', InstallRecord:'Install record',
       Marketplace:'Marketplace catalog', BuiltinList:'Built-in list', CacheRecord:'Cache record' },
@@ -1151,6 +1155,10 @@ const en: typeof zh = {
     Builtin: 'Built-in', CacheOnly: 'Cache only', Unknown: 'Source unknown' },
   inventoryPreferences: { favorite: 'Favorite', authored: 'Self-made' },
   inventoryStates: { Enabled: 'Enabled in config', Disabled: 'Disabled in config', Unconfigured: 'Not configured', Unknown: 'Configuration unknown' },
+  pluginSettings: { Enabled: 'Enabled in user config', Disabled: 'Disabled in user config', Unspecified: 'No explicit user setting', Unavailable: 'Plugin setting unverified', Declared: 'Declared in profile' },
+  pluginSettingUnavailable: 'No recorded plugin setting',
+  pluginSettingScope: 'Local declaration; other configuration layers and runtime loading are unverified',
+  pluginCacheVersion: 'Cached version', pluginProfile: 'Profile',
   inventoryTransports: { Stdio: 'Standard input/output', Http: 'HTTP', Sse: 'SSE', Unknown: 'Transport unknown' },
   eventCount: n => `Directory events: ${n}`,
 }

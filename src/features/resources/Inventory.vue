@@ -138,6 +138,22 @@ async function openComparison() {
   compareLoading.value = false
 }
 
+// Installed packages can prove a local declaration without proving effective enablement.
+function statusText(entry: Entry_Serialize, detail = false): string | undefined {
+  if (entry.kind === 'Catalog') return
+  if (entry.kind !== 'Plugin') return ui.t.inventoryStates[entry.state]
+  const setting = entry.plugin_configuration?.setting
+  if (setting === 'Enabled' || setting === 'Disabled' || setting === 'Declared')
+    return ui.t.pluginSettings[setting]
+  if (detail) return setting ? ui.t.pluginSettings[setting] : ui.t.pluginSettingUnavailable
+}
+
+function statusEnabled(entry: Entry_Serialize): boolean {
+  return entry.kind === 'Plugin'
+    ? entry.plugin_configuration?.setting === 'Enabled'
+    : entry.state === 'Enabled'
+}
+
 function nameOf(definition: Definition): string {
   if (definition.Mcp) return definition.Mcp.key
   if (definition.Plugin) return definition.Plugin.name
@@ -382,7 +398,7 @@ if (desktop) {
           :disabled="listLocked" :aria-pressed="selected === item.binding_id" @click="select(item.binding_id)">
           <strong :title="nameOf(item.definition)">{{ nameOf(item.definition) }}</strong>
           <span class="entry-source" :title="ui.t.inventoryOrigins[item.origin]">{{ ui.t.inventoryOrigins[item.origin] }}</span>
-          <small class="resource-status" :class="{ enabled: item.state === 'Enabled' }">{{ ui.t.inventoryStates[item.state] }}</small>
+          <small v-if="statusText(item)" class="resource-status" :class="{ enabled: statusEnabled(item) }">{{ statusText(item) }}</small>
           <ClientIcon :client="clientOf(item.instance_id)" :label="instanceLabel(item.instance_id)"/>
         </button>
         <div v-if="previousOffsets.length || next !== null" class="flex gap-2 p-3">
@@ -437,8 +453,9 @@ if (desktop) {
               <strong>{{ instanceLabel(detail.entry.instance_id) }}</strong>
             </span>
             <span>{{ ui.t.inventoryKinds[detail.entry.kind] }}</span>
-            <span class="resource-status" :class="{enabled:detail.entry.state === 'Enabled'}" :title="ui.t.inventoryState">
-              {{ ui.t.inventoryStates[detail.entry.state] }}
+            <span v-if="statusText(detail.entry, true)" class="resource-status" :class="{ enabled: statusEnabled(detail.entry) }"
+              :title="detail.entry.kind === 'Plugin' ? ui.t.pluginSettingScope : ui.t.inventoryState">
+              {{ statusText(detail.entry, true) }}
             </span>
             <span v-if="detail.entry.status !== 'Normal'" class="issue">{{ words.status[detail.entry.status] }}</span>
           </div>
@@ -464,9 +481,17 @@ if (desktop) {
           <div v-else>
             <dt>{{ words.provenance }}</dt><dd>{{ words.proof[detail.entry.proof] }}</dd>
           </div>
-          <div v-if="detail.entry.kind === 'Plugin'">
-            <dt>{{ words.market }}</dt><dd>{{ words.unknownMarket }}</dd>
-          </div>
+          <template v-if="detail.entry.kind === 'Plugin' && detail.entry.plugin_configuration">
+            <div v-if="detail.entry.plugin_configuration.market">
+              <dt>{{ words.market }}</dt><dd>{{ detail.entry.plugin_configuration.market }}</dd>
+            </div>
+            <div v-if="detail.entry.plugin_configuration.cache_version">
+              <dt>{{ ui.t.pluginCacheVersion }}</dt><dd>{{ detail.entry.plugin_configuration.cache_version }}</dd>
+            </div>
+            <div v-if="detail.entry.plugin_configuration.profile">
+              <dt>{{ ui.t.pluginProfile }}</dt><dd>{{ detail.entry.plugin_configuration.profile }}</dd>
+            </div>
+          </template>
         </dl>
         <section v-if="detail.entry.kind === 'Mcp' || detail.entry.kind === 'Skill'" class="resource-block">
           <h2 class="resource-subhead">{{ ui.t.inventoryOwner }}</h2>

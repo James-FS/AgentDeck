@@ -195,7 +195,7 @@ fn codex_targets(agent: &resources::Agent, root: &Path) -> Result<Vec<Evidence>>
                 if !item.file_type()?.is_dir() {
                     continue;
                 }
-                let entry = codex::plugins::installed_plugin(agent, &item.path())
+                let entry = codex::plugins::installed_plugin(agent, &item.path(), None)
                     .map_err(instance_error)?;
                 let manifest = entry.plugin_manifest().ok_or(InvalidPackage)?;
                 paths.push(manifest.into());

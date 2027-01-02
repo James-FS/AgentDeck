@@ -1,6 +1,9 @@
 use crate::resources::{
     Agent, IndexError,
-    inventory::{Definition, Effective, Entry, Evidence, LocalScope, Origin, Proof, Storage},
+    inventory::{
+        Definition, Effective, Entry, Evidence, LocalScope, Origin, PluginConfiguration,
+        PluginSetting, Proof, Storage,
+    },
 };
 use serde::Deserialize;
 use std::{
@@ -62,6 +65,10 @@ pub(crate) fn installed_plugins(agent: &Agent, profile: &Path) -> Result<Vec<Ent
     if profile.parent() != Some(profiles.as_path()) {
         return Err(IndexError::InvalidRoot);
     }
+    let profile_name = profile
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(IndexError::InvalidRoot)?;
     let index = profile.join("package.json");
     if !index.canonicalize()?.starts_with(&profile) {
         return Err(IndexError::InvalidRoot);
@@ -94,18 +101,26 @@ pub(crate) fn installed_plugins(agent: &Agent, profile: &Path) -> Result<Vec<Ent
         {
             return Err(IndexError::InvalidConfig);
         }
-        entries.push(Entry::new(
-            &agent.id,
-            &path,
-            Evidence {
-                scope: LocalScope::User,
-                origin: Origin::User,
-                proof: Proof::Manifest,
-                storage: Storage::Native,
-                state: Effective::Incomplete,
-            },
-            Definition::Plugin { name },
-        )?);
+        entries.push(
+            Entry::new(
+                &agent.id,
+                &path,
+                Evidence {
+                    scope: LocalScope::User,
+                    origin: Origin::User,
+                    proof: Proof::Manifest,
+                    storage: Storage::Native,
+                    state: Effective::Incomplete,
+                },
+                Definition::Plugin { name },
+            )?
+            .with_plugin_configuration(PluginConfiguration {
+                setting: PluginSetting::Declared,
+                market: None,
+                cache_version: None,
+                profile: Some(profile_name.to_owned()),
+            }),
+        );
     }
     Ok(entries)
 }

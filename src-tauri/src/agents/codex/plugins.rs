@@ -1,6 +1,10 @@
+use crate::agents::plugin_settings::{UserPluginSettings, marketplace_id};
 use crate::resources::{
     Agent, IndexError,
-    inventory::{Definition, Effective, Entry, Evidence, LocalScope, Origin, Proof, Storage},
+    inventory::{
+        Definition, Effective, Entry, Evidence, LocalScope, Origin, PluginConfiguration,
+        PluginSetting, Proof, Storage,
+    },
 };
 use serde::Deserialize;
 use std::{
@@ -46,8 +50,44 @@ enum CatalogSource {
     Other(serde::de::IgnoredAny),
 }
 
+/// Read the user layer only; project/managed/profile overrides are not resolved here.
+pub(crate) fn user_settings(agent: &Agent) -> UserPluginSettings {
+    #[derive(Deserialize)]
+    struct Config {
+        plugins: Option<toml::Value>,
+    }
+    UserPluginSettings::read(&Path::new(&agent.root).join("config.toml"), |text| {
+        let config: Config = toml::from_str(text).ok()?;
+        let Some(plugins) = config.plugins else {
+            return Some(Default::default());
+        };
+        Some(
+            plugins
+                .as_table()?
+                .iter()
+                .map(|(id, entry)| {
+                    let setting = match entry.as_table() {
+                        Some(table) => match table.get("enabled") {
+                            Some(toml::Value::Boolean(true)) => PluginSetting::Enabled,
+                            Some(toml::Value::Boolean(false)) => PluginSetting::Disabled,
+                            None => PluginSetting::Unspecified,
+                            _ => PluginSetting::Unavailable,
+                        },
+                        None => PluginSetting::Unavailable,
+                    };
+                    (id.clone(), setting)
+                })
+                .collect(),
+        )
+    })
+}
+
 /// An explicitly selected package in the native installation cache.
-pub(crate) fn installed_plugin(agent: &Agent, package: &Path) -> Result<Entry, IndexError> {
+pub(crate) fn installed_plugin(
+    agent: &Agent,
+    package: &Path,
+    settings: Option<&UserPluginSettings>,
+) -> Result<Entry, IndexError> {
     let root = Path::new(&agent.root).canonicalize()?;
     let cache = root.join("plugins/cache").canonicalize()?;
     let package = package.canonicalize()?;
@@ -91,7 +131,7 @@ pub(crate) fn installed_plugin(agent: &Agent, package: &Path) -> Result<Entry, I
     {
         return Err(IndexError::InvalidConfig);
     }
-    Entry::new(
+    let entry = Entry::new(
         &agent.id,
         &manifest,
         Evidence {
@@ -101,8 +141,26 @@ pub(crate) fn installed_plugin(agent: &Agent, package: &Path) -> Result<Entry, I
             storage: Storage::Cache,
             state: Effective::Incomplete,
         },
-        Definition::Plugin { name: declared },
-    )
+        Definition::Plugin {
+            name: declared.clone(),
+        },
+    )?;
+    let Some(settings) = settings else {
+        return Ok(entry);
+    };
+    let market = market.as_os_str().to_str().ok_or(IndexError::InvalidRoot)?;
+    let id = format!("{declared}@{market}");
+    let unambiguous = marketplace_id(&id) == Some((declared.as_str(), market));
+    Ok(entry.with_plugin_configuration(PluginConfiguration {
+        setting: if unambiguous {
+            settings.setting(&id)
+        } else {
+            PluginSetting::Unavailable
+        },
+        market: unambiguous.then(|| market.to_owned()),
+        cache_version: version.as_os_str().to_str().map(str::to_owned),
+        profile: None,
+    }))
 }
 
 /// Parses the selected personal index. Package paths are classified, never opened.
@@ -191,7 +249,8 @@ mod tests {
         let row = serde_json::to_value(&rows[0]).unwrap();
         assert_eq!(row["kind"], "Catalog");
         assert_eq!(row["state"], "Unknown");
-        let plugin = serde_json::to_value(installed_plugin(&agent, &package).unwrap()).unwrap();
+        let plugin =
+            serde_json::to_value(installed_plugin(&agent, &package, None).unwrap()).unwrap();
         assert_eq!(plugin["kind"], "Plugin");
         assert_eq!(plugin["proof"], "Manifest");
         assert_eq!(plugin["storage"], "Cache");
@@ -199,7 +258,8 @@ mod tests {
         assert!(!plugin.to_string().contains("SENTINEL"));
         assert_ne!(row["resource_id"], plugin["resource_id"]);
         fs::write(&native, r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"sample","version":"1"}"#).unwrap();
-        let portable = serde_json::to_value(installed_plugin(&agent, &package).unwrap()).unwrap();
+        let portable =
+            serde_json::to_value(installed_plugin(&agent, &package, None).unwrap()).unwrap();
         assert_ne!(portable["resource_id"], plugin["resource_id"]);
         assert_eq!(fs::read(&index).unwrap(), before);
         assert_eq!(fs::metadata(&index).unwrap().modified().unwrap(), mtime);
@@ -243,14 +303,15 @@ mod tests {
             fs::write(&compatible, invalid.to_string()).unwrap();
             assert!(
                 matches!(
-                    installed_plugin(&agent, &package),
+                    installed_plugin(&agent, &package, None),
                     Err(IndexError::InvalidConfig)
                 ),
                 "{invalid}"
             );
         }
         fs::write(&compatible, r#"{"name":"sample","version":"1.0.0"}"#).unwrap();
-        let entry = serde_json::to_value(installed_plugin(&agent, &package).unwrap()).unwrap();
+        let entry =
+            serde_json::to_value(installed_plugin(&agent, &package, None).unwrap()).unwrap();
         assert_eq!(entry["kind"], "Plugin");
         assert_eq!(entry["proof"], "Manifest");
 
@@ -269,14 +330,15 @@ mod tests {
             fs::write(&portable, invalid.to_string()).unwrap();
             assert!(
                 matches!(
-                    installed_plugin(&agent, &package),
+                    installed_plugin(&agent, &package, None),
                     Err(IndexError::InvalidConfig)
                 ),
                 "{invalid}"
             );
         }
         fs::write(&portable, r#"{"name":"sample","$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"}"#).unwrap();
-        let entry = serde_json::to_value(installed_plugin(&agent, &package).unwrap()).unwrap();
+        let entry =
+            serde_json::to_value(installed_plugin(&agent, &package, None).unwrap()).unwrap();
         assert_eq!(entry["kind"], "Plugin");
         assert_eq!(entry["proof"], "Manifest");
         assert_eq!(entry["target"], portable.to_str().unwrap());

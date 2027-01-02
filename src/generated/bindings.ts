@@ -571,6 +571,7 @@ export type Entry_Deserialize = {
 	version?: string | null,
 	status: FileStatus,
 	state: ConfigState,
+	plugin_configuration?: PluginConfiguration_Deserialize | null,
 	owner_binding?: string | null,
 	favorite: boolean,
 	authored: boolean,
@@ -591,6 +592,7 @@ export type Entry_Serialize = {
 	version: string | null,
 	status: FileStatus,
 	state: ConfigState,
+	plugin_configuration: PluginConfiguration_Serialize | null,
 	owner_binding: string | null,
 	favorite: boolean,
 	authored: boolean,
@@ -1288,6 +1290,27 @@ export type PluginCapabilities = {
 	uninstall: NativeAvailability,
 	reason: string,
 };
+
+export type PluginConfiguration = PluginConfiguration_Serialize | PluginConfiguration_Deserialize;
+
+export type PluginConfiguration_Deserialize = {
+	setting: PluginSetting,
+	/**  Identifier from the cache path or an unambiguous native installation receipt. */
+	market?: string | null,
+	cache_version?: string | null,
+	profile?: string | null,
+};
+
+export type PluginConfiguration_Serialize = {
+	setting: PluginSetting,
+	/**  Identifier from the cache path or an unambiguous native installation receipt. */
+	market: string | null,
+	cache_version: string | null,
+	profile: string | null,
+};
+
+/**  A package's explicit local declaration, not the resolved effective or runtime state. */
+export type PluginSetting = "Enabled" | "Disabled" | "Unspecified" | "Unavailable" | "Declared";
 
 export type PluginState = "Available" | "Installed" | "Uncertain";
 

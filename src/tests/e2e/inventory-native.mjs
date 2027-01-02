@@ -28,7 +28,7 @@ const harnessPatch = '- id: harness-row\n  name: "@deepseek-ai/dsh-mcp-client"\n
 const skill = name => '---\nname: ' + name + '\ndescription: Synthetic skill\n---\nFixture only.\n'
 const localServer = name => ({ mcpServers: { [name]: { command: never, env: { TOKEN: secret } } } })
 const inputs = {
-  '.codex/config.toml': '[mcp_servers.codex-user]\ncommand="' + never + '"\nenabled=false\n[mcp_servers.codex-user.env]\nTOKEN="' + secret + '"\n',
+  '.codex/config.toml': '[mcp_servers.codex-user]\ncommand="' + never + '"\nenabled=false\n[mcp_servers.codex-user.env]\nTOKEN="' + secret + '"\n[plugins."codex-fixture@local"]\nenabled=false\n',
   '.codex/plugins/cache/local/codex-fixture/1/plugin.json': {
     '$schema': 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'codex-fixture', version: '1',
     skills: './skills', mcpServers: './mcp.json',
@@ -46,6 +46,7 @@ const inputs = {
   '.claude/plugins/installed_plugins.json': {
     version: 2, plugins: { 'claude-fixture@local': [{ scope: 'user', installPath: claudePackage }] },
   },
+  '.claude/settings.json': { enabledPlugins: { 'claude-fixture@local': true }, env: { TOKEN: secret } },
   '.claude.json': { mcpServers: { 'claude-user': { type: 'sse', url: 'https://example.invalid/never', headers: { Authorization: secret } } } },
   '.claude/market/.claude-plugin/marketplace.json': { plugins: [{ name: 'claude-catalog-unwired', source: './local' }] },
   '.dsh/profiles/dev/package.json': { dsh: { profile: { bundles: ['@local/harness-fixture'] } } },
@@ -265,13 +266,14 @@ async function navigate(label) {
   await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
 }
 
-async function selectRow(name, source, target) {
+async function selectRow(name, source, target, status = 'Configuration unknown') {
   const row = page.locator('button.resource').filter({ has: page.getByText(name, { exact: true }) })
   await row.click()
   const detail = page.locator('article')
   await expect(detail.getByRole('heading', { name, exact: true })).toBeVisible()
   await expect(detail).toContainText(source)
-  await expect(detail).toContainText('Configuration unknown')
+  if (status) await expect(detail).toContainText(status)
+  else await expect(detail.locator('.resource-status')).toHaveCount(0)
   await expect(detail).toContainText(target)
   expect((await detail.innerText()).includes(secret), 'fixture secret leaked into detail').toBe(false)
   return detail
@@ -633,12 +635,13 @@ async function inventoryScenario() {
   await navigate('Plugins')
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.locator('button.resource')).toHaveCount(3)
-  for (const [name, target, components] of [
-    ['codex-fixture', 'plugin.json', ['Skill · codex-owned-skill', 'MCP · codex-owned-server']],
-    ['claude-fixture', '.claude-plugin\\plugin.json', ['Skill · claude-owned-skill', 'MCP · claude-owned-server']],
-    ['@local/harness-fixture', 'package.json', ['MCP · harness-row/harness-owned']],
+  for (const [name, target, status, components] of [
+    ['codex-fixture', 'plugin.json', 'Disabled in user config', ['Skill · codex-owned-skill', 'MCP · codex-owned-server']],
+    ['claude-fixture', '.claude-plugin\\plugin.json', 'Enabled in user config', ['Skill · claude-owned-skill', 'MCP · claude-owned-server']],
+    ['@local/harness-fixture', 'package.json', 'Declared in profile', ['MCP · harness-row/harness-owned']],
   ]) {
-    const detail = await selectRow(name, 'User installation', target)
+    const detail = await selectRow(name, 'User installation', target, status)
+    await expect(detail).toContainText('Runtime loading unverified')
     const componentList = detail.getByRole('list', { name: 'Components' })
     await expect(componentList.getByRole('listitem')).toHaveCount(components.length)
     for (const component of components) {
@@ -650,12 +653,18 @@ async function inventoryScenario() {
   }
   await page.getByRole('combobox', { name: 'Plugin list type' }).selectOption('Catalog')
   await expect(page.locator('button.resource')).toHaveCount(1)
-  const catalog = await selectRow('catalog-only', 'User installation', 'marketplace.json')
+  const catalog = await selectRow('catalog-only', 'User installation', 'marketplace.json', null)
   await expect(catalog).toContainText('Marketplace entry · Installation unverified')
   const first = await snapshot()
   record('ipc-before-registration', first)
   expect(first.projects).toEqual([])
   expect(first.inventory.Plugin.map(row => row.item.kind)).toEqual(['Plugin', 'Plugin', 'Plugin'])
+  const configByName = Object.fromEntries(first.inventory.Plugin.map(({item}) => [item.definition.Plugin.name, item.plugin_configuration]))
+  expect(configByName).toEqual({
+    'codex-fixture': { setting: 'Disabled', market: 'local', cache_version: '1', profile: null },
+    'claude-fixture': { setting: 'Enabled', market: 'local', cache_version: null, profile: null },
+    '@local/harness-fixture': { setting: 'Declared', market: null, cache_version: null, profile: 'dev' },
+  })
   expect(first.inventory.Catalog.map(row => row.item.definition.Catalog.name)).toEqual(['catalog-only'])
   expect(first.inventory.Plugin.map(row => row.item.resource_id)).not.toContain(first.inventory.Catalog[0].item.resource_id)
 
@@ -748,7 +757,7 @@ async function inventoryScenario() {
   await expect(page.locator('button.resource')).toHaveCount(2)
   await selectRow('claude-project', 'Project', '.mcp.json')
   await navigate('Plugins')
-  const reopenedPlugin = await selectRow('codex-fixture', 'User installation', 'plugin.json')
+  const reopenedPlugin = await selectRow('codex-fixture', 'User installation', 'plugin.json', 'Disabled in user config')
   await reopenedPlugin.getByRole('button', { name: 'Skill · codex-owned-skill', exact: true }).click()
   await expect(reopenedPlugin.getByRole('button', { name: 'Plugin · codex-fixture', exact: true })).toBeVisible()
   const reopened = await snapshot()

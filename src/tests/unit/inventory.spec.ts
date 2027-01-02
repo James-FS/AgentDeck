@@ -25,7 +25,7 @@ function entry(bindingId: string, kind: Entry_Serialize['kind'], definition: Def
   return {
     binding_id: bindingId, resource_id: 'shared-resource-id', instance_id: 'client', kind, definition,
     scope: 'User', origin: 'User', proof: 'Configuration', storage: 'Native', path: '/fixture/config',
-    target: '/fixture/entry', version: null, status: 'Normal', state: 'Unknown', owner_binding: null,
+    target: '/fixture/entry', version: null, status: 'Normal', state: 'Unknown', plugin_configuration: null, owner_binding: null,
     favorite: false, authored: false,
   }
 }
@@ -74,6 +74,52 @@ it.each([
   view.unmount()
 })
 
+it.each([
+  ['en', 'Enabled in user config', 'Disabled in user config', 'Declared in profile', 'No explicit user setting', 'Plugin setting unverified', 'No recorded plugin setting', 'Runtime loading unverified', 'Marketplace ID', 'Cached version', 'Profile'],
+  ['zh', '用户配置启用', '用户配置停用', '已在配置中声明', '用户配置未指定', '启停配置未能确认', '尚无启停配置证据', '未验证实际加载', '市场标识', '缓存版本', '配置方案'],
+] as const)('shows only evidenced local plugin status in the list and explains each selected package in %s', async (
+  locale, enabled, disabled, declared, unspecified, unavailable, missing, runtime, marketLabel, versionLabel, profileLabel,
+) => {
+  const settings = ['Enabled', 'Disabled', 'Declared', 'Unspecified', 'Unavailable', null] as const
+  const labels = [enabled, disabled, declared, unspecified, unavailable, missing]
+  const rows = settings.map((setting, index): Entry_Serialize => ({
+    ...entry('plugin-' + index, 'Plugin', { Plugin: { name: 'Plugin ' + index } }),
+    plugin_configuration: setting ? {
+      setting, market: setting === 'Declared' ? null : 'fixture-market',
+      cache_version: setting === 'Declared' ? null : '1.2.3', profile: setting === 'Declared' ? 'dev' : null,
+    } : null,
+  }))
+  mockIPC(vi.fn((command, args) => {
+    if (command === 'list_projects') return []
+    if (command === 'list_inventory') return { items: rows, next: null }
+    if (command === 'get_inventory_entry') return { entry: rows.find(row => row.binding_id === args.bindingId), owner: null, components: [] }
+    throw Error(command)
+  }))
+  const view = mountPage('plugins', locale)
+  await flushPromises()
+  const list = view.findAll('button.resource')
+  expect(list.map(row => row.find('.resource-status').exists() ? row.get('.resource-status').text() : null)).toEqual([
+    enabled, disabled, declared, null, null, null,
+  ])
+  for (let index = 0; index < rows.length; index++) {
+    await list[index].trigger('click')
+    await flushPromises()
+    const detail = view.get('article')
+    expect(detail.get('.resource-status').text()).toBe(labels[index])
+    expect(detail.text()).toContain(runtime)
+    if (index === 2) {
+      expect(detail.text()).toContain(profileLabel + 'dev')
+      expect(detail.text()).not.toContain(marketLabel)
+    } else if (index < 5) {
+      expect(detail.text()).toContain(marketLabel + 'fixture-market')
+      expect(detail.text()).toContain(versionLabel + '1.2.3')
+    } else {
+      expect(detail.text()).not.toContain(marketLabel)
+    }
+  }
+  view.unmount()
+})
+
 it('queries installed plugins and catalog separately, searches on the backend, and pages by binding', async () => {
   const first = entry('binding-first', 'Plugin', { Plugin: { name: 'Shared name' } })
   const second = entry('binding-second', 'Plugin', { Plugin: { name: 'Shared name' } })
@@ -113,6 +159,7 @@ it('queries installed plugins and catalog separately, searches on the backend, a
   expect(calls).toHaveBeenCalledWith('list_inventory', { query: expect.objectContaining({ kind: 'Catalog', offset: 0 }) })
   expect(view.findAll('button.resource')).toHaveLength(1)
   expect(view.get('article').text()).toContain('Marketplace entry · Installation unverified')
+  expect(view.get('article').find('.resource-status').exists()).toBe(false)
   expect(view.findAll('article button').some(button => button.text() === 'Compare copies')).toBe(false)
   await view.get('input[aria-label="Search resources"]').setValue('  missing  ')
   await flushPromises()
