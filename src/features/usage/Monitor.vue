@@ -12,10 +12,20 @@ const ui = usePreferences()
 const { t, span, metric, now, data, windowData: view, turn, time, format, fault, status, paused, read } = useMonitor()
 const opening = ref(false)
 const windowError = ref(false)
-const focus = ref<number>()
+const keyboardSlot = ref<number>()
+const pointerSlot = ref<number>()
+const focus = computed(() => pointerSlot.value ?? keyboardSlot.value)
+function inspectSlot(index:number) {
+  pointerSlot.value = undefined
+  keyboardSlot.value = index
+}
+function changeSpan(seconds:number) {
+  span.value = seconds
+  pointerSlot.value = undefined
+  keyboardSlot.value = undefined
+}
 const peak = computed(() => Math.max(0, ...view.value.bars.map(n => n ?? 0)))
 const step = computed(() => span.value / 60)
-const latest = computed(() => view.value.rows.find(row => row.records))
 function label(seconds:number) {
   return seconds === 3600 ? '1 ' + t.value.hour : seconds / 60 + ' ' + t.value.minute
 }
@@ -49,7 +59,7 @@ async function openWidget() {
     <template v-if="data">
       <div class="readings">
         <div><small>{{ t.rate }}</small><strong>{{ format(view.rate) }} <small>{{ t.unit }}</small></strong><small>{{ t.rateNote }}</small></div>
-        <div><small>{{ t.today }}</small><strong>{{ format(data.today) }}</strong><small :title="latest?.session.model ?? undefined">{{ latest?.session.model ? t.model + ' · ' + latest.session.model : t.waiting }}</small></div>
+        <div><small>{{ t.today }}</small><strong>{{ format(data.today) }}</strong></div>
         <div class="turn">
           <div class="heading-line"><small :title="t.timing">{{ t.latest }}</small><small v-if="turn" :title="localTime(turn.last_record!,ui.locale)">{{ turn.model }} · {{ time(turn.last_record!) }}</small></div>
           <div v-if="turn" class="timing">
@@ -68,7 +78,7 @@ async function openWidget() {
             <button :aria-pressed="metric==='output'" @click="metric='output'">{{ t.emitted }}</button>
           </div>
           <div class="segmented" role="group" :aria-label="t.window">
-            <button v-for="seconds in ranges" :key="seconds" :aria-pressed="span===seconds" @click="span=seconds; focus=undefined">{{ label(seconds) }}</button>
+            <button v-for="seconds in ranges" :key="seconds" :aria-pressed="span===seconds" @click="changeSpan(seconds)">{{ label(seconds) }}</button>
           </div>
         </div>
         <div class="caption"><span>{{ t.per }} {{ step }} {{ t.sec }} · {{ metric === 'tokens' ? t.note : t.output }}</span>
@@ -77,9 +87,10 @@ async function openWidget() {
         </div>
         <div class="bars" role="slider" tabindex="0" :aria-label="t.total" aria-valuemin="0" aria-valuemax="59" :aria-valuenow="focus ?? 59"
           :aria-valuetext="stamp(focus ?? 59) + ' · ' + format(view.bars[focus ?? 59]) + ' Token'"
-          @focus="focus=59" @blur="focus=undefined" @mouseleave="focus=undefined" @keydown.home.prevent="focus=0" @keydown.end.prevent="focus=59"
-          @keydown.left.prevent="focus=Math.max(0,(focus ?? 59)-1)" @keydown.right.prevent="focus=Math.min(59,(focus ?? 59)+1)">
-          <div v-for="(value,i) in view.bars" :key="i" :class="{cursor:focus===i}" @pointerenter="focus=i">
+          @focus="inspectSlot(59)" @blur="keyboardSlot=undefined" @pointerleave="pointerSlot=undefined"
+          @keydown.home.prevent="inspectSlot(0)" @keydown.end.prevent="inspectSlot(59)"
+          @keydown.left.prevent="inspectSlot(Math.max(0,(focus ?? 59)-1))" @keydown.right.prevent="inspectSlot(Math.min(59,(focus ?? 59)+1))">
+          <div v-for="(value,i) in view.bars" :key="i" :class="{cursor:focus===i}" @pointerenter="pointerSlot=i">
             <i v-if="value!==null" :style="{height:peak ? value/peak*100+'%' : '0%'}"/>
           </div>
           <p v-if="!view.count">{{ t.noData }}</p>
@@ -119,14 +130,15 @@ async function openWidget() {
 .live-state::before { content:""; background:var(--plot); width:7px; height:7px; border-radius:50% }
 .live-state.quiet::before { background:var(--quiet) }
 .readings { display:grid; grid-template-columns:1fr 1fr 2.2fr; gap:16px; padding-bottom:20px; border-bottom:1px solid var(--line) }
-.readings strong { display:block; font-size:var(--kpi); font-weight:600; margin:4px 0; white-space:nowrap }
+.readings strong { display:block; font-size:var(--kpi); font-weight:600; margin:4px 0; overflow-wrap:anywhere }
 .readings small { font-weight:400; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.readings strong small { display:inline }
+.readings strong small { display:inline; white-space:nowrap }
 .readings > div { min-width:0 }
 .readings > div:first-child strong { color:var(--accent); font-size:clamp(28px,2.6vw,36px); font-weight:700; letter-spacing:-.04em; line-height:1.25 }
 .readings > div:first-child strong small { color:var(--quiet); letter-spacing:0 }
 .turn { padding-left:22px; border-left:1px solid var(--line) }
 .turn .heading-line { justify-content:space-between }
+.turn .heading-line small:last-child { min-width:0; max-width:100% }
 .timing { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap }
 .turn p { padding-top:12px }
 .plot { padding:16px 0; border-bottom:1px solid var(--line) }
@@ -159,5 +171,17 @@ td a:hover { text-decoration:underline }
   .readings { grid-template-columns:1fr 1fr; gap:12px }
   .turn { grid-column:1/-1; padding:10px 0 0; border:0; border-top:1px solid var(--line) }
   .bars div { padding-inline:1px }
+}
+@media(max-height:640px) {
+  .monitor { padding-block:12px }
+  .readings { gap:8px; padding-bottom:12px }
+  .readings strong { margin-block:2px }
+  .timing strong { font-size:var(--title) }
+  .turn { padding-top:8px }
+  .plot { padding-block:10px }
+  .caption { padding-block:6px }
+  .bars { height:clamp(86px,16vh,120px) }
+  .recent .heading-line { margin:10px 0 6px }
+  th,td { padding-block:6px }
 }
 </style>

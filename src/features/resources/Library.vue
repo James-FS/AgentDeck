@@ -3,9 +3,9 @@ import { RefreshCw } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
 import DeckSelect from '../../shared/DeckSelect.vue'
 import ClientIcon from '../../shared/ClientIcon.vue'
-import { clientOf, instanceLabel } from '../../shared/display'
+import { clientOf, distinctPathLabels, instanceLabel, skillTargetLabels } from '../../shared/display'
 import ChooseDirectory from "../../shared/ChooseDirectory.vue"
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { savedText, usePreferences } from '../../app/preferences'
@@ -44,6 +44,10 @@ const distributionCounts = computed(() => {
 const selected = savedText('library.selected')
 const item = computed(() => listed.value?.find(value => value.id === selected.value) ?? listed.value?.[0])
 const distributions = computed(() => snapshot.value?.distributions.filter(d => d.library_item_id === item.value?.id) ?? [])
+const distributionLabels = computed(() => {
+  const paths=distributions.value.map(row=>row.entry_path)
+  return item.value?.kind === 'Skill' ? skillTargetLabels(paths,item.value.name) : distinctPathLabels(paths)
+})
 const root = ref('')
 const path = ref('')
 const name = ref('')
@@ -346,6 +350,19 @@ type BatchAction = 'distribute' | 'authored' | 'import' | 'enable' | 'disable'
 const plan = ref<BatchAction>()
 const confirmation = ref<HTMLElement>()
 watch(confirmation, element => element?.focus())
+const removalButtons = new Map<string, HTMLButtonElement>()
+function rememberRemovalButton(id:string, element:unknown) {
+  if (element instanceof HTMLButtonElement) removalButtons.set(id, element)
+  else removalButtons.delete(id)
+}
+async function cancelPending() {
+  const action = pending.value
+  pending.value = undefined
+  if (action?.kind === 'remove' || action?.kind === 'removeMcp') {
+    await nextTick()
+    removalButtons.get(action.id)?.focus()
+  }
+}
 const undoId = ref<number>()
 const undone = ref<number[]>([])
 const batchTargets = computed(() => {
@@ -822,10 +839,10 @@ if (desktop) {
                   <span>{{ distribution.status === 'Configured' ? words.configured : words.linked }}</span>
                 </div>
                 <details class="entry-path">
-                  <summary :title="distribution.entry_path">{{ words.entry }}</summary>
+                  <summary :title="distribution.entry_path" :aria-label="words.entry + ' · ' + distributionLabels.get(distribution.entry_path)">{{ distributionLabels.get(distribution.entry_path) }}</summary>
                   <code>{{ distribution.entry_path }}</code>
                 </details>
-                <button class="ghost" :disabled="busy || !!pending" @click="run(() => requestRemoval(distribution))">{{ t.remove }}</button>
+                <button :ref="el => rememberRemovalButton(distribution.id, el)" class="ghost" :disabled="busy || !!pending" @click="run(() => requestRemoval(distribution))">{{ t.remove }}</button>
               </li>
             </ul>
           </section>
@@ -876,7 +893,7 @@ if (desktop) {
           <p v-if="pending.kind === 'delete'">{{ pending.name }}</p>
           <p v-if="pending.kind === 'removeMcp'">{{ pending.plan.target_path }}</p>
           <button :disabled="busy" @click="run(() => commit(pending!))">{{ pendingLabel(pending) }}</button>
-          <button :disabled="busy" @click="pending = undefined">{{ ui.t.cancel }}</button>
+          <button :disabled="busy" @click="cancelPending">{{ ui.t.cancel }}</button>
         </div>
         <button v-if="!item" class="ghost" :disabled="busy || !!pending" @click="run(checkHealth)">{{ t.health }}</button>
         <p v-if="healthRows?.length === 0">{{ t.healthy }}</p>
@@ -1169,7 +1186,7 @@ if (desktop) {
 .distributions li:last-child { padding-bottom:0 }
 .distributions button { justify-self:start }
 .distributions button:hover { color:var(--danger); background:var(--danger-soft) }
-.entry-path summary { color:var(--quiet); font-size:var(--small); padding:3px 0; overflow-wrap:anywhere }
+.entry-path summary { color:var(--quiet); font:var(--small)/1.5 Consolas, monospace; padding:3px 0; overflow-wrap:anywhere }
 .entry-path code { display:block; user-select:all; overflow-wrap:anywhere }
 .resource-detail .distribute-form { border-top:0; padding:10px 0 16px; margin:16px 0 0 }
 .distribute-form legend { font-size:var(--body); font-weight:600; padding:0 }

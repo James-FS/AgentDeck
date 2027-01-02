@@ -142,11 +142,14 @@ async function run(action:'open'|'refresh'|'close'|'settings'|'analytics'|'setti
             <i v-for="(n,index) in windowData.bars" :key="index" :style="{height:n ? n / peak * 100 + '%' : '0'}"/>
             <span v-if="windowData.rate === null">{{ t.waiting }}</span>
           </span>
-          <span v-if="turn" class="row detail" :title="t.latest + ' · ' + t.timing">
-            <span>{{ t.first }} <b>{{ format(turn.first_ms) }} ms</b></span>
-            <span>{{ t.speed }} <b>{{ format(turn.tps) }} {{ t.unit }}</b></span>
+          <span class="turn-summary">
+            <small :title="t.timing">{{ t.latest }}</small>
+            <span v-if="turn" class="row detail">
+              <span>{{ t.first }} <b>{{ format(turn.first_ms) }} ms</b></span>
+              <span>{{ t.speed }} <b>{{ format(turn.tps) }} {{ t.unit }}</b></span>
+            </span>
+            <small v-else>{{ t.noTurn }}</small>
           </span>
-          <small v-else>{{ t.noTurn }}</small>
         </button>
         <div v-if="summary" class="pop-quota" tabindex="0" role="region" :aria-label="ui.t.usageUi.quota">
           <p v-for="message in planMessages" :key="message" role="alert">{{ message }}</p>
@@ -193,6 +196,7 @@ h1 { font-size:var(--body); letter-spacing:0 }
 .bars { display:flex; position:relative; width:100%; height:36px; gap:2px; align-items:end; border-bottom:1px solid var(--line) }
 .bars i { flex:1; background:var(--plot); border-radius:var(--r-bar) var(--r-bar) 0 0 }
 .bars span { position:absolute; inset:0; display:grid; place-items:center; color:var(--quiet); font-size:var(--small) }
+.turn-summary { display:grid; gap:2px; width:100%; text-align:left }
 .detail { font-size:var(--small); color:var(--quiet); flex-wrap:wrap }
 .detail b { font-weight:550; color:var(--ink) }
 .pop-quota { padding-top:9px; flex:1; min-height:95px; overflow:auto }

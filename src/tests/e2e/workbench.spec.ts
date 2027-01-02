@@ -1,13 +1,27 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { Agent, Binding, Distribution, Project } from '../../generated/bindings'
 
 // Load the desktop routes without a WebView or a real client profile.
-async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false) {
-  await page.addInitScript(({ language, theme, label, longTrend, scanFault, news }) => {
+async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false, denseResources = false, monitorState: 'active'|'empty'|'paused' = 'active') {
+  await page.addInitScript(({ language, theme, label, longTrend, scanFault, news, denseResources, monitorState }) => {
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
     const instance = { id: 'codex:sample', client: 'Codex', name: 'Codex', root: 'D:\\sample\\.codex', discovery: 'Manual', capabilities: ['ReadUserSkills'] }
     const project = { id: 'sample', name: 'Desktop tools', root: 'D:\\sample\\tools', proof: 'Registered' }
+    const targets: Project[] = Array.from({length:5},(_,n)=>({
+      id:'project:fixture-'+n,name:'AgentDeck',root:'D:\\Fixtures\\Workspaces\\branch-'+n+'\\AgentDeck',proof:'Registered',
+    }))
+    const profiles: Agent[] = Array.from({length:3},(_,n)=>({
+      id:'codex:fixture-'+n,client:'Codex',name:'Codex',root:'D:\\Fixtures\\Profiles\\profile-'+n+'\\.codex',discovery:'Manual',capabilities:['ReadUserSkills'],
+    }))
+    const links: Distribution[] = [{id:'link',library_item_id:'lib',instance_id:instance.id,scope:'User',status:'Linked',
+      entry_path:instance.root+'\\skills\\check-types',expected_source_path:'D:\\sample\\library\\check-types',created:'2026-12-20 12:00:00'},
+      ...targets.map((target,n)=>({id:'link-'+n,library_item_id:'lib',instance_id:instance.id,scope:target.id,status:'Linked',
+        entry_path:target.root+'\\.agents\\skills\\check-types',expected_source_path:'D:\\sample\\library\\check-types',created:'2026-12-20 12:00:00'}))]
+    const copies: Binding[] = profiles.map((profile,n)=>({id:'binding-'+n,instance_id:profile.id,target:profile.root+'\\skills\\check-types\\SKILL.md',
+      source:'User',state:n%2?'Disabled':'Enabled',scope:'User',management:'Managed',operations:['Inspect']}))
+    let removed:string[] = []
     const trend = [1250, 952, 1500, 0, 1100, 1720, 1420].map((output, index) => ({
       bucket: '2026-12-' + (20 + index), models: ['sample-model'], instance_id: instance.id, project_id: project.root,
       account_id: null, start_ms: 1798268400000, end_ms: 1798268410000,
@@ -17,6 +31,11 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
       cache_samples: 5, cache_input: 1300, cache_hits: 600, complete_tokens: 5,
     }))
     const today = trend[6]
+    const quotas=[instance,...(denseResources?profiles:[])].map((profile,n)=>({
+      instance_id: profile.id, status:'Available', account_id:null,
+      state:{authorized:false,status:'Available',snapshot:{source:'Local',fetched_at_ms:today.end_ms,expires_at_ms:null,
+        windows:[{period_ms:18000000,used_ratio:0.4+n*0.1,reset_at_ms:null}]}},
+    }))
     const session = { ...today, bucket: JSON.stringify([instance.id, 'session-01']) }
     localStorage.setItem('usage.sessions.session', session.bucket)
     const skillNames = ['check-types', 'review-' + 'long-resource-name-'.repeat(5)]
@@ -56,36 +75,30 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
               extensions: [{id:'sample.clock', name:'时钟', name_en:'Clock', version:'0.1.0', title:'显示时钟',
                 title_en:'Show Clock', enabled:false, visible:false, failed:false, activity:false, icon:null,
                 description:'桌面时钟',description_en:'A clock for your desktop.'}],
-              collection_paused: false, tray_ready: true, watcher_sources: [instance.root],
+              collection_paused: monitorState==='paused', tray_ready: true, watcher_sources: [instance.root,...(denseResources ? profiles.map(p=>p.root) : [])],
               app_data_dir: 'D:\\sample\\data', last_scan_at: scanFault ? null : 1798272000000, last_usage_refresh_at: scanFault ? null : 1798272060000,
               refresh_error: scanFault ? 'Scan' : null,
               scan_failure: scanFault ? {kind:'InvalidRoot', context:'Codex · sample'} : null,
             }
-            case 'list_agents': return [instance]
-            case 'list_projects': return [project]
+            case 'list_agents': return [instance,...(denseResources ? profiles : [])]
+            case 'list_projects': return [project,...(denseResources ? targets : [])]
             case 'count_project_documents': return 2
             case 'read_mcp_config_meta': return { format:'Json', token:'sample' }
             case 'get_live_monitor': {
+              if(monitorState==='empty')return {today:0,latest:null,sessions:[]}
               const at = Date.now()-1000
               return { today:8800, latest:{ instance:instance.id, model:'test', last_record:at, first_ms:425, duration_ms:10000, tps:32 },
-                sessions:[{ instance:instance.id, project:'Atlas', session:'session-01', model:'test', activity:{phase:'Completed',at},
+                sessions:[{ instance:instance.id, project:'Atlas', session:'session-01', model:'test', activity:{phase:monitorState==='paused'?'Started':'Completed',at},
                   points:[{at,tokens:2200,output:180}] }] }
             }
             case 'show_monitor': return
             case 'configure_panel': return (args as unknown as {pinned:boolean|null}).pinned === true
             case 'open_main_window': document.body.dataset.opened = (args as unknown as {route:string}).route; return
-            case 'get_overview_quotas': return [{ instance_id: instance.id, status: 'Available', account_id: null, state: {
-              authorized: false, status: 'Available',
-              snapshot: { source: 'Local', fetched_at_ms: today.end_ms, expires_at_ms: null,
-                windows: [{ period_ms: 18000000, used_ratio: 0.4, reset_at_ms: null }] },
-            } }]
+            case 'get_overview_quotas': return quotas
             case 'get_tray_summary':
             case 'get_overview_summary': return {
               trend, today, local_day: today.bucket, resources: { skills: 2, plugins: 1, mcp: 1, managed: 1, abnormal: 0 },
-              attention: [], quotas: [{ instance_id: instance.id, status: 'Available', account_id: null, state: {
-                snapshot: { source: 'Local', fetched_at_ms: today.end_ms, expires_at_ms: null,
-                  windows: [{ period_ms: 18000000, used_ratio: 0.4, reset_at_ms: null }] },
-              } }],
+              attention: [], quotas,
             }
             case 'get_usage_summary':
               if (longTrend && args.query.dimension === 'Trend') return Array.from({length:90}, (_, i) => ({
@@ -103,18 +116,23 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
             case 'get_resource': return {
               summary: { id: args.id, name: args.id, kind: 'Skill', description: 'Inspect a local working tree.',
                 path: instance.root + '\\skills\\' + args.id + '\\SKILL.md', version: 'a'.repeat(64), status: 'Normal', favorite: false, authored: false },
-              bindings: [],
+              bindings: denseResources && args.id===skillNames[0] ? copies : [],
             }
             case 'preview_skill': return { text:'# Preview · ' + args.id, entries:['SKILL.md'] }
             case 'list_library': return {
               root: 'D:\\sample\\library', folders: [],
-              distributions: [{id:'link', library_item_id:'lib', instance_id:instance.id, scope:'User',
-                status:'Linked', entry_path:'D:\\sample\\.codex\\skills\\check-types'}],
+              distributions: (denseResources ? links : links.slice(0,1)).filter(row=>!removed.includes(row.id)),
               items: [{ id:'lib', name:skillNames[0], kind:'Skill', origin:'Created', version:'1', created:'2026-12-20 12:00:00' },
                 { id:'lib-two', name:'review-changes', kind:'Skill', origin:'LocalCopy', version:'2', created:'2026-12-21 12:00:00' },
                 { id:'lib-three', name:'local-docs', kind:'Mcp', origin:'Created', version:'3', created:'2026-12-22 12:00:00' }],
             }
             case 'global_search': return [{id:'lib-three',title:'local-docs',subtitle:'Library',target_kind:'LibraryItem',target_id:'lib-three',target_route:'skills'}]
+            case 'remove_distribution': {
+              const id=(args as unknown as {distributionId:string}).distributionId
+              removed.push(id)
+              sessionStorage.setItem('fixture.removedDistributions',JSON.stringify(removed))
+              return null
+            }
             case 'check_health': return []
             case 'list_inventory': {
               const matches = entries.filter(item => item.kind === args.query.kind)
@@ -131,7 +149,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
         },
       },
     })
-  }, { language, theme, label, longTrend, scanFault, news })
+  }, { language, theme, label, longTrend, scanFault, news, denseResources, monitorState })
 }
 
 const pages = {
@@ -766,6 +784,48 @@ test('library keeps target paths folded and exposes the full removal target befo
   await expect(detail.locator('.entry-path')).toBeVisible()
 })
 
+test('same-name distribution and skill targets stay identifiable, and only the reviewed target is removed', async ({page}) => {
+  await desktop(page,'en','dark','main',false,false,false,true)
+  await page.setViewportSize({width:640,height:600})
+  await page.goto('/#/skills')
+  const bindings=page.locator('.binding-list .binding')
+  await expect(bindings).toHaveCount(3)
+  for(let i=0;i<3;i++) {
+    await expect(bindings.nth(i).locator('summary')).toContainText('profile-'+i)
+    await expect(bindings.nth(i).locator('code')).toBeHidden()
+  }
+  await page.goto('/#/skills?library=')
+  const rows=page.locator('.distributions li')
+  await expect(rows).toHaveCount(6)
+  for(let i=0;i<5;i++) {
+    const row=rows.nth(i+1)
+    await expect(row.locator('summary')).toContainText('branch-'+i)
+    await expect(row.locator('code')).toBeHidden()
+  }
+  const divider=page.getByRole('separator')
+  for(const key of ['Home','End']) {
+    await divider.press(key)
+    expect(await page.locator('.split > section').evaluateAll(sections=>
+      sections.every(section=>section.scrollWidth<=section.clientWidth+1))).toBe(true)
+  }
+  const row=rows.nth(3)
+  await row.locator('summary').press('Enter')
+  await expect(row.locator('code')).toHaveText('D:\\Fixtures\\Workspaces\\branch-2\\AgentDeck\\.agents\\skills\\check-types')
+  const remove=row.getByRole('button',{name:'Remove distribution'})
+  await remove.press('Enter')
+  const confirm=page.locator('.confirm')
+  await expect(confirm).toContainText('D:\\Fixtures\\Workspaces\\branch-2\\AgentDeck\\.agents\\skills\\check-types')
+  await expect(confirm).toBeFocused()
+  await confirm.getByRole('button',{name:'Cancel'}).click()
+  await expect(remove).toBeFocused()
+  expect(await page.evaluate(()=>sessionStorage.getItem('fixture.removedDistributions'))).toBeNull()
+  await remove.press('Enter')
+  await confirm.getByRole('button',{name:'Remove distribution'}).click()
+  await expect(rows).toHaveCount(5)
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture.removedDistributions')!))).toEqual(['link-2'])
+  await expect(rows.filter({hasText:'branch-2'})).toHaveCount(0)
+})
+
 test('cancelling a library jump keeps the original confirmation and accepting discards it', async ({ page }) => {
   await desktop(page,'en','light')
   await page.goto('/#/skills?library=')
@@ -858,10 +918,74 @@ test('live monitor changes time and metric, supports keyboard inspection and ope
   await chart.press('Home')
   await chart.press('ArrowRight')
   await expect(chart).toHaveAttribute('aria-valuenow','1')
+  await chart.locator('div').nth(10).hover()
+  await expect(chart).toHaveAttribute('aria-valuenow','10')
+  await page.locator('h1').hover()
+  await expect(chart).toHaveAttribute('aria-valuenow','1')
+  await chart.press('ArrowRight')
+  await expect(chart).toHaveAttribute('aria-valuenow','2')
   await page.locator('.recent a').click()
   await expect(page.locator('.session-heading')).toContainText('session-01')
   await page.locator('a.origin').click()
   await expect(page.locator('.readings')).toBeVisible()
+})
+
+test('short monitor window exposes a complete recent session and tray distinguishes the two timing windows', async ({browser}) => {
+  const ctx=await browser.newContext({viewport:{width:640,height:600}})
+  try {
+    const monitor=await ctx.newPage()
+    await desktop(monitor,'en','dark')
+    await monitor.goto('/#/monitor')
+    await expect(monitor.locator('.readings')).toContainText('Output rate · last 60s')
+    await expect(monitor.locator('.turn')).toContainText('Latest complete turn')
+    const firstRow=monitor.locator('.recent tbody tr').first()
+    await expect(firstRow).toBeVisible()
+    const rowBounds=(await firstRow.boundingBox())!
+    // The table is intentionally horizontally scrollable on a narrow window.
+    // The first row must be complete vertically and its session identity visible.
+    expect(rowBounds.y).toBeGreaterThanOrEqual(52)
+    expect(rowBounds.y+rowBounds.height).toBeLessThanOrEqual(600)
+    await expect(firstRow.getByRole('link')).toBeInViewport({ratio:1})
+    const tray=await ctx.newPage()
+    await tray.setViewportSize({width:380,height:480})
+    await desktop(tray,'en','dark','popover',false,false,false,true)
+    await tray.goto('/#/overview')
+    await expect(tray.locator('.pulse')).toContainText('Output rate · last 60s')
+    await expect(tray.locator('.turn-summary')).toContainText('Latest complete turn')
+    await expect(tray.locator('.turn-summary')).toBeInViewport({ratio:1})
+    await expect(tray.locator('.pop-actions')).toBeInViewport({ratio:1})
+    const quotaRegion=tray.locator('.pop-quota')
+    await expect(quotaRegion.locator('.quota-row')).toHaveCount(4)
+    expect(await quotaRegion.evaluate(e=>e.scrollHeight>e.clientHeight)).toBe(true)
+    await quotaRegion.focus()
+    await quotaRegion.press('End')
+    await expect.poll(()=>quotaRegion.evaluate(e=>e.scrollTop)).toBeGreaterThan(0)
+    await expect(tray.locator('.pulse')).toBeInViewport({ratio:1})
+    await expect(tray.locator('.pop-actions')).toBeInViewport({ratio:1})
+    await tray.locator('.pulse').press('Enter')
+    await expect(tray.locator('body')).toHaveAttribute('data-opened','monitor')
+  } finally { await ctx.close() }
+})
+
+test('monitor preserves measured zero, missing timing and paused session state', async ({browser}) => {
+  const ctx=await browser.newContext({viewport:{width:800,height:600}})
+  try {
+    const empty=await ctx.newPage()
+    await desktop(empty,'en','light','main',false,false,false,false,'empty')
+    await empty.goto('/#/monitor')
+    await expect(empty.locator('.readings > div').nth(1).locator('strong')).toHaveText('0')
+    await expect(empty.locator('.readings > div').first().locator('strong')).toContainText('—')
+    await expect(empty.locator('.turn')).toContainText('No complete timing yet')
+    await expect(empty.locator('.bars')).toContainText('No usage recorded in this window')
+    await expect(empty.locator('.recent tbody tr')).toHaveCount(0)
+    const paused=await ctx.newPage()
+    await desktop(paused,'en','dark','main',false,false,false,false,'paused')
+    await paused.goto('/#/monitor')
+    await expect(paused.locator('.live-state')).toHaveText('Collection paused')
+    await expect(paused.locator('.recent tbody')).toContainText('No end event')
+    await expect(paused.locator('.recent tbody')).not.toContainText('Running')
+    await expect(paused.locator('.turn')).toContainText('Latest complete turn')
+  } finally { await ctx.close() }
 })
 
 test('the same tray panel pins, collapses and opens usage, monitor and quota details', async ({page}) => {

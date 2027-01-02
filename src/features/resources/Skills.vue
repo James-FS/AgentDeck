@@ -11,7 +11,7 @@ import { libraryError, operationError } from '../../app/translations'
 import { Archive, ArrowLeft, ChevronDown, FileText, GitCompare, Pencil, Plus, RefreshCw, Star, Tag } from 'lucide-vue-next'
 import SearchField from '../../shared/SearchField.vue'
 import DeckSelect from '../../shared/DeckSelect.vue'
-import { instanceLabel, shortPath } from '../../shared/display'
+import { instanceLabel, skillTargetLabels } from '../../shared/display'
 import SplitView from '../../shared/SplitView.vue'
 import { protectDraft, useDesktop } from '../../app/desktop'
 import Inventory from './Inventory.vue'
@@ -57,6 +57,7 @@ const canSearchBody = computed(() => Array.from(filter.keyword.trim()).length >=
 const activeKeyword = computed(() => bodyMode.value ? bodyKeyword.value : filter.keyword)
 const next = ref<number | null>(null)
 const current = ref<Detail_Serialize>()
+const bindingLabels = computed(() => current.value ? skillTargetLabels(current.value.bindings.map(binding => binding.target),current.value.summary.name,true) : new Map<string,string>())
 const selected = ref<string | null>(localStorage.getItem('codex.selected'))
 const clients = ['Codex', 'ClaudeCode', 'DeepSeekHarness'] as const satisfies readonly Client[]
 const client = ref<Client>('Codex')
@@ -561,8 +562,8 @@ void discover('open')
               <span class="resource-status" :class="{ enabled: b.state === 'Enabled' }">{{ t[b.state] }}</span>
             </div>
             <p v-if="pendingNative?.binding.id === b.id || pendingToggle?.id === b.id" class="path-full">{{ b.target }}</p>
-            <details v-else-if="shortPath(b.target) !== b.target" class="binding-path">
-              <summary class="path-label" :title="b.target">{{ shortPath(b.target) }}</summary>
+            <details v-else-if="bindingLabels.get(b.target) !== b.target" class="binding-path">
+              <summary class="path-label" :title="b.target">{{ bindingLabels.get(b.target) }}</summary>
               <code>{{ b.target }}</code>
             </details>
             <p v-else class="binding-path path-label" :title="b.target">{{ b.target }}</p>
@@ -748,7 +749,7 @@ void discover('open')
 .binding-path summary { display: list-item; list-style-position: inside; padding: 3px 0 }
 .binding-path code { display: block; user-select: all; margin: 0 0 8px }
 .binding .resource-status { margin-inline-start:6px }
-.binding .path-label, .binding .path-full { font-family: Consolas, monospace; font-size: var(--small); color: var(--quiet); margin: 2px 0 }
+.binding .path-label, .binding .path-full { font-family: Consolas, monospace; font-size: var(--small); color: var(--quiet); margin: 2px 0; white-space:normal; overflow-wrap:anywhere }
 .binding .path-full { color:var(--ink); user-select:all }
 .binding-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) }
 .binding-actions > button { min-height:26px; padding: 3px 9px; font-size:var(--small) }

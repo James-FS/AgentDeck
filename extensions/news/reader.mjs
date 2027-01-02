@@ -8,6 +8,7 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
   function button(label,action,key,options={}){
     const b=el('button',label);b.type='button';if(key)b.dataset.key=key
     if(options.pressed!=null)b.setAttribute('aria-pressed',String(options.pressed))
+    if(options.pending)b.setAttribute('aria-disabled','true')
     b.disabled=!!options.disabled;b.addEventListener('click',action);return b
   }
   const focus=(key)=>[...root.querySelectorAll('[data-key]')].find(n=>n.dataset.key===key)?.focus({preventScroll:true})
@@ -50,8 +51,8 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
     badge.append(paths[key]?icon(key):({ithome:'IT',zhihu:'知',v2ex:'V₂',baidu:'度'})[key])
     return badge
   }
-  function tool(name,label,action,key,disabled=false){
-    const b=button('',action,key,{disabled})
+  function tool(name,label,action,key,disabled=false,pending=false){
+    const b=button('',action,key,{disabled,pending})
     b.className='tool';b.title=label;b.setAttribute('aria-label',label);b.append(icon(name));return b
   }
   function toggleSaved(i){
@@ -106,13 +107,24 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
       const section=el('section',null,'source'),head=el('div',null,'source-top'),board=state.data.boards[key]
       const available=state.readable.includes(key),manual=available&&!state.automatic.includes(key)
       const task='refresh-'+key,loading=busy.has(task)
-      const refresh=()=>{void send({type:'refresh',key},task);draw()}
+      const refresh=()=>{if(busy.has(task))return;void send({type:'refresh',key},task);draw()}
       section.setAttribute('aria-label',channel(key));section.setAttribute('aria-busy',String(loading))
-      head.append(mark(key),el('h2',channel(key)))
+      const heading=el('div',null,'source-heading'),meta=el('div',null,'source-meta')
+      heading.append(el('h2',channel(key)))
+      meta.append(el('span',loading?L('读取中…','Loading…'):!available?L('未连接','Not connected'):manual?L('手动读取','Manual refresh'):L('自动刷新','Auto refresh')))
+      if(board){
+        const at=new Date(board.at),showDate=at.toDateString()!==new Date().toDateString()
+        const stamp=el('time',null)
+        stamp.dateTime=at.toISOString()
+        stamp.title=at.toLocaleString(locale)
+        stamp.append(icon('clock'),L('上次成功','Last success')+' '+new Intl.DateTimeFormat(locale,{...(showDate?{month:'short',day:'numeric'}:{}),hour:'2-digit',minute:'2-digit',hour12:false}).format(at))
+        meta.append(stamp)
+      }
+      heading.append(meta);head.append(mark(key),heading)
       if(state.websites.includes(key))head.append(tool('site',L('打开官网','Open site'),()=>send({type:'website',key},'site-'+key),'site-'+key,busy.has('site-'+key)))
       if(available && (!manual||board)){
         const label=loading?L('读取中…','Loading…'):L('刷新','Refresh')
-        const reload=tool('refresh',label+' · '+channel(key),refresh,task,loading)
+        const reload=tool('refresh',label+' · '+channel(key),refresh,task,false,loading)
         reload.classList.add('reload');head.append(reload)
       }
       section.append(head)
@@ -125,7 +137,7 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
         const empty=el('div',null,'placeholder')
         if(manual&&!board){
           empty.append(el('p',L('仅手动读取，无需登录。','Manual refresh only. No sign-in required.')))
-          const load=button(loading?L('读取中…','Loading…'):L('读取榜单','Load'),refresh,task,{disabled:loading})
+          const load=button(loading?L('读取中…','Loading…'):L('读取榜单','Load'),refresh,task,{pending:loading})
           load.prepend(icon('refresh'));empty.append(load)
         }else if(!error||loading){
           empty.append(el('p',!available?channels[key][locale==='en'?3:2]:loading?L('正在读取…','Loading…'):board?L('榜单为空。','This board is empty.'):L('尚无成功快照。','No successful snapshot yet.')))
@@ -136,18 +148,11 @@ export async function mountNews(root,bridge,{locale='zh',theme='system',material
         const list=el('div',null,'items')
         for(const item of expanded?board.items:board.items.slice(0,5))list.append(row(item))
         section.append(list)
-        const footer=el('footer'),at=new Date(board.at)
-        const showDate=at.toDateString()!==new Date().toDateString()
-        const time=el('time',null)
-        time.dateTime=at.toISOString()
-        time.append(icon('clock'),new Intl.DateTimeFormat(locale,{...(showDate?{month:'short',day:'numeric'}:{}),hour:'2-digit',minute:'2-digit',hour12:false}).format(at))
-        time.title=at.toLocaleString(locale)
-        footer.append(time,manual?L('手动更新','Manual'):L('更新','Updated'))
         if(!expanded&&board.items.length>5){
+          const footer=el('footer')
           const all=button(L('查看全部','View all')+' ('+board.items.length+')',()=>toggleBoard(key),'expand-'+key)
-          all.append(icon('right'));footer.append(all)
+          all.append(icon('right'));footer.append(all);section.append(footer)
         }
-        section.append(footer)
       }
       grid.append(section)
     }

@@ -27,7 +27,7 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 button,header,nav,.actions,.source-top,.entry,footer,time,.stat,.settings-row,.byline{display:flex;align-items:center;gap:7px}
 button{justify-content:center;background:transparent;border:0;border-radius:7px;color:inherit;cursor:pointer;font:inherit;font-size:13px;min-height:32px;padding:4px 10px}
 button:enabled:hover,.entry:hover,.entry:focus-within{background:var(--hover)}
-button:disabled{opacity:.45;cursor:default}
+button:disabled,button[aria-disabled=true]{opacity:.45;cursor:default}
 button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .tool{flex:none;width:30px;min-height:30px;padding:0;color:var(--muted)}
 .tool:enabled:hover{color:var(--ink)}
@@ -43,6 +43,11 @@ header>button{margin-left:auto;background:var(--paper);border:1px solid var(--li
 .source,.detail,.saved,.manage,.confirm,.boards>.empty{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
 .source{display:flex;flex-direction:column;padding-inline:14px}
 .source-top{min-height:56px;gap:3px;border-bottom:1px solid var(--line);padding-block:9px}
+.source-heading{flex:1;min-width:0}
+.source-heading h2{overflow-wrap:anywhere}
+.source-meta{display:flex;align-items:center;flex-wrap:wrap;gap:1px 8px;font-size:12px;color:var(--muted);margin-top:3px}
+.source-meta time{font-size:11px;gap:3px}
+.source-meta time svg{width:12px;height:12px}
 .mark{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:7px;color:white;font-size:16px;line-height:1;font-weight:700;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
 .source-top .mark{margin-right:7px}
 .mark svg{width:21px;height:21px;stroke-width:2}
@@ -58,6 +63,8 @@ header>button{margin-left:auto;background:var(--paper);border:1px solid var(--li
 .entry{gap:0;border-radius:7px;margin-inline:-5px}
 .row{flex:1;min-width:0;text-align:start;justify-content:flex-start;padding:6px 2px 6px 5px;gap:9px;font-size:14px;min-height:37px}
 .title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-grid .row{padding-block:4px}
+.board-grid .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .read .title,.rank,.hidden strong{color:var(--muted)}
 .rank{font-size:13px;text-align:center;min-width:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .r1,.r2,.r3{font-weight:700;border-radius:6px;min-width:20px;margin-inline:1px;line-height:20px}
@@ -74,7 +81,7 @@ header>button{margin-left:auto;background:var(--paper);border:1px solid var(--li
 @media(hover:hover){
   .entry:not(:hover):not(:focus-within) .bookmark[aria-pressed=false]{opacity:0}
 }
-footer{border-top:1px solid var(--line);margin-top:auto;min-height:43px;font-size:12px;gap:4px;flex-wrap:wrap}
+footer{border-top:1px solid var(--line);margin-top:auto;min-height:35px;font-size:12px;gap:4px;flex-wrap:wrap}
 time{font-variant-numeric:tabular-nums;gap:5px}
 footer button{font-size:12px;padding:3px 5px;margin-left:auto;margin-right:-5px;gap:2px}
 .placeholder,.empty{display:grid;place-items:center;align-content:center;gap:12px;padding:24px 0;flex:1;text-align:center;font-size:13px}
@@ -82,7 +89,7 @@ footer button{font-size:12px;padding:3px 5px;margin-left:auto;margin-right:-5px;
 .empty>svg{width:28px;height:28px;color:var(--muted)}
 .warning{font-size:13px;border-radius:6px;color:var(--warn);background:var(--warn-soft);padding:8px 10px;margin-top:10px}
 @media(prefers-reduced-motion:no-preference){
-  .reload:disabled svg,.placeholder button:disabled svg{animation:spin 1s linear infinite}
+  .reload[aria-disabled=true] svg,.placeholder button[aria-disabled=true] svg{animation:spin 1s linear infinite}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 .reader,.manage,.saved,.confirm,.full{max-width:840px;margin-inline:auto}
@@ -105,7 +112,7 @@ footer button{font-size:12px;padding:3px 5px;margin-left:auto;margin-right:-5px;
 [data-key=clear]{margin:12px 0 0 auto}
 .confirm button{display:inline-flex;margin-right:8px}
 @media(max-width:690px){
-  .board-grid{gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,286px),1fr))}
+  .board-grid{gap:12px;grid-template-columns:minmax(0,1fr)}
   header{gap:10px}h1{font-size:18px}
   .source{padding-inline:11px}
   .saved .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px}
@@ -115,6 +122,7 @@ footer button{font-size:12px;padding:3px 5px;margin-left:auto;margin-right:-5px;
 @media(max-width:490px){
   h1{width:100%}nav button{padding-inline:7px}
   header>button{padding-inline:7px}
+  header>button svg{display:none}
   .manage{padding:12px}
   .settings-row{gap:3px;font-size:13px}
   .settings-row button{padding-inline:4px}

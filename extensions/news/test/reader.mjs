@@ -8,15 +8,23 @@ const {chromium,expect}=require('@playwright/test')
 const pkg=JSON.parse(await readFile(new URL('../news.adext',import.meta.url),'utf8'))
 const dir=join(root,'work');await mkdir(dir,{recursive:true});const out=await mkdtemp(join(dir,'news-reader-'))
 const assets=Object.fromEntries(await Promise.all(['reader.mjs','session.mjs','model.mjs','reader.css'].map(async name=>[name,await readFile(new URL('../'+name,import.meta.url),'utf8')])))
-const boot=`import {mountNews} from './reader.mjs';import {newsSession} from './session.mjs'
+const boot=`import {mountNews} from './reader.mjs';import {newsSession} from './session.mjs';import {SOURCES} from './model.mjs'
 const args=new URLSearchParams(location.search), locale=args.get('locale'), name='news.reading.synthetic'
 const original=async(k,id)=>{window.opened=[k,id];return window.permitOpen===true}
 window.manual=[]
-const host={readable:['v2ex','zhihu','bilibili'],websites:['zhihu','bilibili'],openWebsite:async key=>{window.site=key},load:()=>JSON.parse(localStorage.getItem(name)||'null'),
+const cachedAt=Date.now()-7200000
+const cached={version:1,boards:{
+  weibo:{at:cachedAt,items:[{source:'weibo',id:'Synthetic',title:'Inactive cached topic',rank:1,url:'https://s.weibo.com/weibo?q=Synthetic'}]},
+  'github-trending':{at:cachedAt,items:[{source:'github-trending',id:'fixture/repo',title:'Cached synthetic repo',rank:1,url:'https://github.com/fixture/repo',starsToday:17}]}
+},saved:[],read:[],hidden:[],order:[...SOURCES]}
+window.cachedAt=cachedAt
+const host={readable:['v2ex','zhihu','bilibili','github-trending'],websites:['zhihu','bilibili'],openWebsite:async key=>{window.site=key},load:()=>JSON.parse(localStorage.getItem(name)||'null')??cached,
  store:state=>localStorage.setItem(name,JSON.stringify(state)),openItem:original,
  readBoard:async key=>{
+ if(key==='github-trending')throw Error('timeout')
  if(key!=='v2ex'){
    window.manual.push(key)
+   if(window.holdKey===key)await new Promise(resolve=>window.releaseRead=resolve)
    if(key==='bilibili')throw Error('restricted')
    return [{source:key,id:'9007199254740993',title:'Question',rank:1,url:'https://www.zhihu.com/question/9007199254740993'}]
  }
@@ -40,15 +48,37 @@ for(const locale of ['zh','en']){
   const page=await ctx.newPage();await page.goto('http://news.fixture/?locale='+locale);await page.waitForFunction(()=>window.ready)
   expect(await page.locator('section.source').count()).toBe(7)
   expect(await page.evaluate(()=>window.manual)).toEqual([])
+  const inactive=page.locator('section.source').filter({has:page.locator('[data-key="item-weibo-Synthetic"]')})
+  await expect(inactive.locator('.source-meta')).toContainText(en?'Not connected':'未连接')
+  await expect(inactive.locator('.source-meta')).toContainText(en?'Last success':'上次成功')
+  await expect(inactive.locator('time')).toHaveAttribute('datetime',new Date(await page.evaluate(()=>window.cachedAt)).toISOString())
+  await expect(inactive.locator('[data-key="refresh-weibo"]')).toHaveCount(0)
+  const stale=page.locator('section.source').filter({has:page.locator('[data-key="item-github-trending-fixture/repo"]')})
+  await expect(stale.getByRole('alert')).toContainText(en?'last successful results':'上次成功结果')
+  await expect(stale.locator('.source-meta')).toContainText(en?'Last success':'上次成功')
+  await expect(stale.locator('time')).toHaveAttribute('datetime',new Date(await page.evaluate(()=>window.cachedAt)).toISOString())
   for(const key of ['zhihu','bilibili']){
     const load=page.locator('[data-key="refresh-'+key+'"]')
     await expect(load).toHaveText(en?'Load':'读取榜单')
-    await load.click()
     if(key==='zhihu'){
+      await page.evaluate(()=>window.holdKey='zhihu')
+      await load.press('Enter')
+      await expect(load).toBeDisabled()
+      await expect(load).toBeFocused()
+      // Repeated Enter while pending cannot generate another read. Focus follows
+      // the same source control when the first manual request produces a board.
+      await page.keyboard.press('Enter')
+      expect(await page.evaluate(()=>window.manual)).toEqual(['zhihu'])
+      await page.evaluate(()=>{window.holdKey='';window.releaseRead()})
       await expect(page.locator('[data-key="item-zhihu-9007199254740993"]')).toHaveText(/Question/)
       await expect(load).toHaveAccessibleName(en?'Refresh · Zhihu':'刷新 · 知乎热榜')
       await expect(load).toBeEnabled()
-    }else await expect(page.getByText(en?'Access restricted by the source':'来源限制了访问')).toBeVisible()
+      await expect(load).toBeFocused()
+      await expect(page.locator('section.source').filter({has:load}).locator('.source-meta')).toContainText(en?'Manual refresh':'手动读取')
+    }else {
+      await load.click()
+      await expect(page.getByText(en?'Access restricted by the source':'来源限制了访问')).toBeVisible()
+    }
     await page.locator('[data-key="site-'+key+'"]').click()
     await expect.poll(()=>page.evaluate(()=>window.site)).toBe(key)
   }
@@ -64,6 +94,8 @@ for(const locale of ['zh','en']){
   await expect(quick).toHaveAttribute('aria-pressed','false')
   await expect(page.locator('.count')).toHaveCount(0)
   const viewport=page.viewportSize()
+  await page.setViewportSize({width:640,height:630})
+  expect(await page.locator('.board-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length)).toBe(1)
   await page.setViewportSize({width:340,height:630})
   const fits=async()=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
   await fits()
