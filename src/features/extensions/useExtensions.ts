@@ -33,6 +33,7 @@ export function useExtensions() {
   })
 
   async function run(entry: ExtensionInfo, action: ExtensionAction) {
+    if(pending.value)return false
     pending.value = true
     failure.value = ''
     try {
