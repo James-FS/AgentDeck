@@ -991,3 +991,281 @@ fn codex_project_skills_rejects_redirected_root() {
     ));
     assert!(list(&db, Query::default()).unwrap().items.is_empty());
 }
+
+#[test]
+fn plugin_configuration_is_scoped_to_identity_and_does_not_claim_runtime() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let put = |relative: &str, text: &str| {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    };
+    let codex_config = put(
+        "codex-a/config.toml",
+        r#"
+[plugins."same@market-a"]
+enabled = true
+[plugins."same@market-b"]
+enabled = false
+[plugins."bad@market-a"]
+enabled = "true"
+[plugins."other@market-a"]
+[plugins."unrelated@market-a".mcp_servers.server]
+secret = "PLUGIN_PRIVATE_SENTINEL"
+"#,
+    );
+    let codex_b = put(
+        "codex-b/config.toml",
+        r#"
+[plugins."same@market-a"]
+enabled = false
+"#,
+    );
+    for (instance, market, name, version) in [
+        ("codex-a", "market-a", "same", "1"),
+        ("codex-a", "market-a", "same", "2"),
+        ("codex-a", "market-b", "same", "1"),
+        ("codex-a", "market-c", "same", "1"),
+        ("codex-a", "market-a", "bad", "1"),
+        ("codex-a", "market-a", "other", "1"),
+        ("codex-b", "market-a", "same", "1"),
+    ] {
+        put(
+            &format!(
+                "{instance}/plugins/cache/{market}/{name}/{version}/.codex-plugin/plugin.json"
+            ),
+            &serde_json::json!({"name":name,"version":version}).to_string(),
+        );
+    }
+    let claude = put(
+        "claude/settings.json",
+        r#"{"enabledPlugins":{"receipt@market-a":false,"receipt@market-b":true,"wrong@market-a":"true","alias@market-a":true,"alias@market-b":false},"env":{"PRIVATE":"PLUGIN_PRIVATE_SENTINEL"}}"#,
+    );
+    let mut receipts = serde_json::Map::new();
+    for (id, folder) in [
+        ("receipt@market-a", "first"),
+        ("receipt@market-b", "second"),
+        ("wrong@market-a", "wrong"),
+        ("alias@market-a", "ambiguous"),
+        ("alias@market-b", "ambiguous"),
+    ] {
+        let manifest = put(
+            &format!("claude/plugins/cache/local/{folder}/1/.claude-plugin/plugin.json"),
+            r#"{"name":"different-display-name"}"#,
+        );
+        receipts.insert(id.into(), serde_json::json!([{"scope":"user","installPath":manifest.parent().unwrap().parent().unwrap()}]));
+    }
+    put(
+        "claude/plugins/installed_plugins.json",
+        &serde_json::json!({"version":2,"plugins":receipts}).to_string(),
+    );
+    for profile in ["dev", "lab"] {
+        put(
+            &format!("harness/profiles/{profile}/package.json"),
+            r#"{"dsh":{"profile":{"bundles":["sample"]}}}"#,
+        );
+        put(
+            &format!("harness/profiles/{profile}/node_modules/sample/package.json"),
+            r#"{"name":"sample","dsh":{"bundle":{"patch":"./patch.yml"}}}"#,
+        );
+        put(
+            &format!("harness/profiles/{profile}/node_modules/sample/patch.yml"),
+            "[]",
+        );
+    }
+    let agents = [
+        (Client::Codex, "codex-a"),
+        (Client::Codex, "codex-b"),
+        (Client::ClaudeCode, "claude"),
+        (Client::DeepSeekHarness, "harness"),
+    ]
+    .into_iter()
+    .map(|(client, path)| {
+        crate::agents::discover(client, root.join(path), Discovery::Manual)
+            .unwrap()
+            .unwrap()
+    })
+    .collect::<Vec<_>>();
+    let snapshot = || {
+        [&codex_config, &codex_b, &claude].map(|path| {
+            (
+                fs::read(path).unwrap(),
+                fs::metadata(path).unwrap().modified().unwrap(),
+            )
+        })
+    };
+    let original = snapshot();
+    let db_path = root.join("agentdeck.db");
+    let mut db = crate::storage::open(&db_path).unwrap();
+    super::super::refresh(&mut db, &agents).unwrap();
+    let list_plugins = |db: &Connection| {
+        list(
+            db,
+            Query {
+                kind: Some(ResourceKind::Plugin),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .items
+    };
+    let row_by_path = |rows: Vec<Entry>, relative: &str| {
+        rows.into_iter()
+            .find(|r| Path::new(&r.target).starts_with(root.join(relative)))
+            .unwrap()
+    };
+    let settings = |db: &Connection, relative: &str| {
+        let row = row_by_path(list_plugins(db), relative);
+        assert_eq!(row.state, ConfigState::Unknown);
+        let result = detail(db, &row.binding_id).unwrap();
+        assert_eq!(
+            serde_json::to_value(&row).unwrap(),
+            serde_json::to_value(&result.entry).unwrap()
+        );
+        row.plugin_configuration.unwrap()
+    };
+    let rows = list_plugins(&db);
+    assert_eq!(rows.len(), 13);
+    for (path, expected, market, version) in [
+        (
+            "codex-a/plugins/cache/market-a/same/1",
+            PluginSetting::Enabled,
+            "market-a",
+            "1",
+        ),
+        (
+            "codex-a/plugins/cache/market-a/same/2",
+            PluginSetting::Enabled,
+            "market-a",
+            "2",
+        ),
+        (
+            "codex-a/plugins/cache/market-b/same/1",
+            PluginSetting::Disabled,
+            "market-b",
+            "1",
+        ),
+        (
+            "codex-a/plugins/cache/market-c/same/1",
+            PluginSetting::Unspecified,
+            "market-c",
+            "1",
+        ),
+        (
+            "codex-a/plugins/cache/market-a/bad/1",
+            PluginSetting::Unavailable,
+            "market-a",
+            "1",
+        ),
+        (
+            "codex-a/plugins/cache/market-a/other/1",
+            PluginSetting::Unspecified,
+            "market-a",
+            "1",
+        ),
+        (
+            "codex-b/plugins/cache/market-a/same/1",
+            PluginSetting::Disabled,
+            "market-a",
+            "1",
+        ),
+    ] {
+        let evidence = settings(&db, path);
+        assert_eq!(evidence.setting, expected);
+        assert_eq!(evidence.market.as_deref(), Some(market));
+        assert_eq!(evidence.cache_version.as_deref(), Some(version));
+    }
+    for (folder, expected, market) in [
+        ("first", PluginSetting::Disabled, Some("market-a")),
+        ("second", PluginSetting::Enabled, Some("market-b")),
+        ("wrong", PluginSetting::Unavailable, Some("market-a")),
+        ("ambiguous", PluginSetting::Unavailable, None),
+    ] {
+        let evidence = settings(&db, &format!("claude/plugins/cache/local/{folder}"));
+        assert_eq!(evidence.setting, expected);
+        assert_eq!(evidence.market.as_deref(), market);
+    }
+    for profile in ["dev", "lab"] {
+        let evidence = settings(&db, &format!("harness/profiles/{profile}"));
+        assert_eq!(evidence.setting, PluginSetting::Declared);
+        assert_eq!(evidence.profile.as_deref(), Some(profile));
+        assert!(evidence.market.is_none());
+    }
+    assert_eq!(snapshot(), original);
+    let first = row_by_path(rows, "codex-a/plugins/cache/market-a/same/1");
+    let before = db.total_changes();
+    super::super::refresh(&mut db, &agents).unwrap();
+    assert_eq!(db.total_changes(), before);
+
+    // Old JSON snapshots have no new field and remain readable until refresh.
+    db.execute(
+        "UPDATE local_entries SET data=json_remove(data, '$.plugin_configuration') WHERE id=?1",
+        [&first.binding_id],
+    )
+    .unwrap();
+    assert!(
+        detail(&db, &first.binding_id)
+            .unwrap()
+            .entry
+            .plugin_configuration
+            .is_none()
+    );
+    super::super::refresh(&mut db, &agents).unwrap();
+    assert_eq!(
+        detail(&db, &first.binding_id)
+            .unwrap()
+            .entry
+            .plugin_configuration
+            .unwrap()
+            .setting,
+        PluginSetting::Enabled
+    );
+
+    // Refresh picks up each change without switching bindings or effective state.
+    fs::write(
+        &codex_config,
+        "[plugins.\"same@market-a\"]\nenabled=false\n",
+    )
+    .unwrap();
+    fs::remove_file(&claude).unwrap();
+    super::super::refresh(&mut db, &agents).unwrap();
+    let changed = detail(&db, &first.binding_id).unwrap().entry;
+    assert_eq!(changed.resource_id, first.resource_id);
+    assert_eq!(changed.version, first.version);
+    assert_eq!(changed.state, ConfigState::Unknown);
+    assert_eq!(
+        changed.plugin_configuration.unwrap().setting,
+        PluginSetting::Disabled
+    );
+    assert_eq!(
+        settings(&db, "claude/plugins/cache/local/first").setting,
+        PluginSetting::Unspecified
+    );
+
+    fs::write(&claude, "invalid JSON").unwrap();
+    fs::remove_file(&codex_config).unwrap();
+    super::super::refresh(&mut db, &agents).unwrap();
+    assert_eq!(
+        settings(&db, "codex-a/plugins/cache/market-a/same/1").setting,
+        PluginSetting::Unspecified
+    );
+    assert_eq!(
+        settings(&db, "claude/plugins/cache/local/first").setting,
+        PluginSetting::Unavailable
+    );
+    let stable = serde_json::to_value(list_plugins(&db)).unwrap();
+    // Preserve the existing all-or-nothing behavior if another Codex reader rejects a broken TOML file.
+    fs::write(&codex_config, "[broken").unwrap();
+    assert!(super::super::refresh(&mut db, &agents).is_err());
+    assert_eq!(serde_json::to_value(list_plugins(&db)).unwrap(), stable);
+    drop(db);
+    let db = crate::storage::open(&db_path).unwrap();
+    assert_eq!(serde_json::to_value(list_plugins(&db)).unwrap(), stable);
+    let raw = fs::read(&db_path).unwrap();
+    assert!(
+        !raw.windows(b"PLUGIN_PRIVATE_SENTINEL".len())
+            .any(|w| w == b"PLUGIN_PRIVATE_SENTINEL")
+    );
+}

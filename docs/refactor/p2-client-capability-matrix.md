@@ -67,3 +67,11 @@ Codex 和 Claude Code 仅使用安装插件清单明确声明的包内 Skill 路
 Skills 用户扫描快照保留同内容聚合和独立副本详情。项目 Skills 库存可在选定的登记项目内比较同名副本，保留各自的 Binding 入口。两侧用实际 Resource ID 调用只读比较，按 Binding ID 从项目比较视图打开对应详情。同一物理文件的两个 Binding 不能互比。比较显示路径、索引/当前版本以及带行号的新增和删除内容。文件变更或读取失败时显示错误并清除差异。插件提供的 Skills 库存已接入同名副本比较，从比较结果返回任一副本时可查看所属插件，待独立复核。 [Skills 比较核心独立复核](review-p2-6-f18.md)
 
 已安装 Plugin 和 MCP 的比较核心已通过独立增量复审。库存 UI 已接入同名 Plugin 和同键 MCP 副本比较，待独立复核。Catalog 无比较入口。MCP 仅显示脱敏差异，公开版本摘要相同也会显示后端返回的差异。 [Plugin/MCP 比较核心独立复核](review-p2-6-f18-plugin-mcp-recheck.md)
+
+## 插件本地配置声明（后续修复）
+
+- Codex 插件按当前实例缓存目录中的市场、插件名匹配同一实例的 `config.toml` 中 `plugins."<name>@<market>".enabled`；多个缓存版本共享该逻辑插件的**用户配置**值，不代表选定版本或实际加载。依据：[Codex 插件本地缓存与配置](https://developers.openai.com/plugins/build/plugins)。
+- Claude Code 根据用户安装记录中的完整插件 ID 匹配当前实例 `settings.json` 的 `enabledPlugins`。同名不同市场不合并；若同一清单对应多个不同 ID，不推断归属或启停。依据：[安装范围](https://code.claude.com/docs/en/plugins/install#choose-an-install-scope)。
+- DeepSeek Harness 只报告明确出现在对应 profile 的 `dsh.profile.bundles` 中且具有已验证包清单的声明。未组合后续 patch 或执行客户端。依据：[Harness 架构](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)。
+- 静态声明独立于原有效 `ConfigState`；不参与配置方案的生效判断。缺少显式配置不同于停用；相关配置字段无法解析、文件不可读或 ID 冲突时不标启停。Codex 其它适配器仍按既有契约对坏 TOML 中止刷新。市场标识来源仅是缓存位置或明确安装记录，不声称匹配市场目录或认证。
+- 不执行插件、不读其他 scope、不写原生配置。隔离回归覆盖列表、详情、同名不同市场/实例/缓存版本、无记录、无效值、重复安装记录、SQLite 刷新/重开及敏感值不进入快照。

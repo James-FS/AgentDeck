@@ -93,6 +93,25 @@ pub enum Definition {
     Catalog { key: String, name: String },
     Mcp { key: McpKey, transport: Transport },
 }
+/// A package's explicit local declaration, not the resolved effective or runtime state.
+#[derive(Serialize, Deserialize, Type, Clone, Copy, Debug, PartialEq)]
+pub enum PluginSetting {
+    Enabled,
+    Disabled,
+    Unspecified,
+    Unavailable,
+    Declared,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct PluginConfiguration {
+    pub setting: PluginSetting,
+    /// Identifier from the cache path or an unambiguous native installation receipt.
+    pub market: Option<String>,
+    pub cache_version: Option<String>,
+    pub profile: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Type)]
 pub struct Entry {
     binding_id: String,
@@ -112,6 +131,7 @@ pub struct Entry {
     manifest_bytes: Option<Vec<u8>>,
     status: FileStatus,
     state: ConfigState,
+    plugin_configuration: Option<PluginConfiguration>,
     owner_binding: Option<String>,
     favorite: bool,
     authored: bool,
@@ -358,11 +378,18 @@ impl Entry {
                 .then_some(file.bytes),
             status: FileStatus::Normal,
             state,
+            plugin_configuration: None,
             owner_binding: None,
             favorite: false,
             authored: false,
         })
     }
+    pub(crate) fn with_plugin_configuration(mut self, configuration: PluginConfiguration) -> Self {
+        debug_assert_eq!(self.kind, ResourceKind::Plugin);
+        self.plugin_configuration = Some(configuration);
+        self
+    }
+
     pub fn owned_by(mut self, plugin: &Entry) -> Result<Self, IndexError> {
         if plugin.kind != ResourceKind::Plugin
             || !matches!(self.kind, ResourceKind::Skill | ResourceKind::Mcp)

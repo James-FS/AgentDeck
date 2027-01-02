@@ -101,7 +101,7 @@ it('keeps plugin-provided MCP read-only, opens standalone editors, and re-querie
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('isTauri', true)
   localStorage.setItem('ui.language', 'en')
-  const common = { path: '/fixture/config.toml', target: '/fixture/config.toml', state: 'Unknown', scope: 'User',
+  const common = { path: '/fixture/config.toml', target: '/fixture/config.toml', state: 'Unknown', scope: 'User', plugin_configuration: null,
     origin: 'User', proof: 'Configuration', storage: 'Native', version: null, status: 'Normal',
     instance_id: 'client', favorite: false, authored: false } as const
   const owned: Entry_Serialize = { ...common, binding_id: 'owned', resource_id: 'resource:owned', kind: 'Mcp',

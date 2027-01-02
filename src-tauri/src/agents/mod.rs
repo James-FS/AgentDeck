@@ -3,6 +3,7 @@ pub(crate) mod claude;
 pub mod codex;
 mod components;
 pub(crate) mod harness;
+mod plugin_settings;
 pub(crate) mod workbuddy;
 pub(crate) mod zcode;
 
@@ -262,13 +263,20 @@ pub fn local_inventory(
                     rows.extend(codex::plugins::catalog(agent, &index)?);
                 }
             }
-            for market in children(root, &root.join("plugins/cache"))? {
+            let markets = children(root, &root.join("plugins/cache"))?;
+            let plugin_settings =
+                (!markets.is_empty()).then(|| codex::plugins::user_settings(agent));
+            for market in markets {
                 for name in children(root, &market)? {
                     for package in children(root, &name)? {
                         if package.join("plugin.json").try_exists()?
                             || package.join(".codex-plugin/plugin.json").try_exists()?
                         {
-                            rows.push(codex::plugins::installed_plugin(agent, &package)?);
+                            rows.push(codex::plugins::installed_plugin(
+                                agent,
+                                &package,
+                                plugin_settings.as_ref(),
+                            )?);
                         }
                     }
                 }
@@ -278,7 +286,7 @@ pub fn local_inventory(
         Client::ClaudeCode => {
             let user = (agent.discovery == Discovery::DefaultHome && root.ends_with(".claude"))
                 .then(|| root.with_file_name(".claude.json"));
-            let mut rows = claude::plugins::installed_plugins(agent)?;
+            let mut rows = claude::plugins::installed_plugins(agent, true)?;
             for market in claude::plugins::local_markets(agent)? {
                 rows.extend(claude::plugins::catalog(agent, &market.index)?);
             }
@@ -335,8 +343,8 @@ pub(crate) fn comparison_entries(
     };
     let package = components::package_root(agent, manifest)?;
     let candidates = match agent.client {
-        Client::Codex => vec![codex::plugins::installed_plugin(agent, package)?],
-        Client::ClaudeCode => claude::plugins::installed_plugins(agent)?,
+        Client::Codex => vec![codex::plugins::installed_plugin(agent, package, None)?],
+        Client::ClaudeCode => claude::plugins::installed_plugins(agent, false)?,
         Client::DeepSeekHarness => {
             let profile = package
                 .ancestors()

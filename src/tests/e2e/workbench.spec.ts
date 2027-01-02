@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { Agent, Binding, Distribution, Project } from '../../generated/bindings'
+import type { Agent, Binding, Distribution, Project, Entry_Serialize } from '../../generated/bindings'
 
 // Load the desktop routes without a WebView or a real client profile.
-async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false, denseResources = false, monitorState: 'active'|'empty'|'paused' = 'active') {
-  await page.addInitScript(({ language, theme, label, longTrend, scanFault, news, denseResources, monitorState }) => {
+async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark', label = 'main', longTrend = false, scanFault = false, news = false, denseResources = false, monitorState: 'active'|'empty'|'paused' = 'active', pluginEvidence = false) {
+  await page.addInitScript(({ language, theme, label, longTrend, scanFault, news, denseResources, monitorState, pluginEvidence }) => {
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
@@ -41,12 +41,21 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
     const session = { ...today, bucket: JSON.stringify([instance.id, 'session-01']) }
     localStorage.setItem('usage.sessions.session', session.bucket)
     const skillNames = ['check-types', 'review-' + 'long-resource-name-'.repeat(5)]
-    const entries = ['Plugin', 'Mcp'].map(kind => ({
+    const entries = (['Plugin', 'Mcp'] as const).map((kind): Entry_Serialize => ({
       kind, binding_id: kind, resource_id: kind, instance_id: instance.id, origin: 'User', storage: 'Native', scope: 'User',
       proof: kind === 'Plugin' ? 'Manifest' : 'Configuration', status:'Normal', version:'sample-version', owner_binding:null,
-      state: 'Enabled', favorite: false, authored: false, path: instance.root, target: instance.root + '\\example.json',
+      state: kind === 'Plugin' ? 'Unknown' : 'Enabled',
+      plugin_configuration: kind === 'Plugin' ? { setting: 'Enabled', market: 'fixture-market', cache_version: '1.0', profile: null } : null,
+      favorite: false, authored: false, path: instance.root, target: instance.root + '\\example.json',
       definition: kind === 'Plugin' ? { Plugin: { name: 'project-notes' } } : { Mcp: { key: 'local-docs', transport: 'Stdio' } },
     }))
+    if (pluginEvidence) entries.push(...(['Disabled', 'Declared', 'Unspecified', 'Unavailable'] as const).map(setting => ({
+      ...entries[0], binding_id: setting, resource_id: setting,
+      definition: { Plugin: { name: setting === 'Declared' ? 'dsh-context' : 'plugin-' + setting.toLowerCase() } },
+      plugin_configuration: setting === 'Declared'
+        ? { setting, market: null, cache_version: null, profile: 'dev' }
+        : { setting, market: 'fixture-market', cache_version: '1.0', profile: null },
+    })))
     let newsEnabled=false
     const newsCalls:Array<{action:unknown,version:string}>=[]
     Object.assign(window, {
@@ -151,7 +160,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
         },
       },
     })
-  }, { language, theme, label, longTrend, scanFault, news, denseResources, monitorState })
+  }, { language, theme, label, longTrend, scanFault, news, denseResources, monitorState, pluginEvidence })
 }
 
 const pages = {
@@ -752,7 +761,9 @@ test('resource inventory separates evidence, configuration, transport and runtim
   await page.goto('/#/plugins')
   const detail = page.locator('article.resource-detail')
   await expect(detail.locator('.entry-facts')).toContainText('Plugin manifest')
-  await expect(detail.locator('.resource-status')).toContainText('Enabled in config')
+  await expect(detail.locator('.resource-status')).toContainText('Enabled in user config')
+  await expect(detail.locator('.entry-facts')).toContainText('fixture-market')
+  await expect(detail.locator('.entry-facts')).toContainText('Cached version')
   await expect(detail.locator('.scan-note')).toContainText('Runtime loading unverified')
   await expect(detail.locator('.file-info dl')).toBeHidden()
   await detail.locator('.file-info summary').press('Enter')
@@ -764,6 +775,41 @@ test('resource inventory separates evidence, configuration, transport and runtim
   await expect(detail.locator('.file-info dl')).toBeHidden()
   await expect(detail.locator('.resource-tools button.primary')).toHaveCount(1)
 })
+
+for (const locale of ['zh', 'en'] as const) {
+  test('plugin settings use proven local states and omit unknown row labels: ' + locale, async ({page}, info) => {
+    await desktop(page, locale, locale === 'zh' ? 'light' : 'dark', 'main', false, false, false, false, 'active', true)
+    await page.setViewportSize({width:1280,height:800})
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto('/#/plugins')
+    const rows = page.locator('.inventory-entry')
+    const detail = page.locator('article.resource-detail')
+    await expect(rows).toHaveCount(5)
+    await expect(rows.locator('.resource-status')).toHaveCount(3)
+    const missing = rows.filter({hasText:'plugin-unspecified'})
+    const unavailable = rows.filter({hasText:'plugin-unavailable'})
+    await expect(missing.locator('.resource-status')).toHaveCount(0)
+    await expect(unavailable.locator('.resource-status')).toHaveCount(0)
+    for (const width of [1280,800,640]) {
+      await page.setViewportSize({width,height:width === 1280 ? 800 : 600})
+      await missing.click()
+      await expect(detail.locator('.resource-status')).toHaveText(locale === 'zh' ? '用户配置未指定' : 'No explicit user setting')
+      await expect(detail.locator('.scan-note')).toHaveText(locale === 'zh' ? '未验证实际加载' : 'Runtime loading unverified')
+      expect(await page.locator('.split > section').evaluateAll(sections =>
+        sections.filter(section => section.scrollWidth > section.clientWidth + 1).map(section => section.className)
+      )).toEqual([])
+      await page.screenshot({path:info.outputPath('plugin-status-' + width + '.png')})
+      await unavailable.click()
+      await expect(detail.locator('.resource-status')).toHaveText(locale === 'zh' ? '启停配置未能确认' : 'Plugin setting unverified')
+      await rows.filter({hasText:'dsh-context'}).click()
+      await expect(detail.locator('.resource-status')).toHaveText(locale === 'zh' ? '已在配置中声明' : 'Declared in profile')
+      await expect(detail.locator('.entry-facts')).toContainText('dev')
+      await expect(detail.locator('.entry-facts')).not.toContainText('fixture-market')
+    }
+    expect(errors).toEqual([])
+  })
+}
 
 test('library keeps target paths folded and exposes the full removal target before confirmation', async ({ page }) => {
   await desktop(page,'en','light')
