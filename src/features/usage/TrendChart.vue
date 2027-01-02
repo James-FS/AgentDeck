@@ -2,10 +2,11 @@
 import { computed, ref, useId, watch } from 'vue'
 import { ChartColumn, ChartLine } from 'lucide-vue-next'
 import { usePreferences } from '../../app/preferences'
-import { commands, type UsageQuery_Deserialize as Query, type ModelBucket_Serialize as ModelBucket, type UsageGroup_Serialize as Group } from '../../generated/bindings'
+import { usageClientLabel } from '../../shared/display'
+import { commands, type UsageQuery_Deserialize as Query, type ModelBucket_Serialize as ModelBucket, type ClientBucket_Serialize as ClientBucket, type UsageGroup_Serialize as Group } from '../../generated/bindings'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { tokenParts, summaryTokens } from '../overview/useSummary'
-import { chartModes, modelSeries, percent, periodLabel, seriesColor, ratio, useInsightView, performanceSamples, performanceValue, type PerformanceMetric } from './insights'
+import { chartModes, modelSeries, clientSeries, percent, periodLabel, seriesColor, ratio, useInsightView, performanceSamples, performanceValue, type PerformanceMetric } from './insights'
 
 const emit = defineEmits<{ legend: [names: string[]] }>()
 const selected = defineModel<string>('selected', { required:true })
@@ -18,7 +19,7 @@ const props = defineProps<{
   availableModes?: readonly typeof chartModes[number][]
   performanceMetric?: PerformanceMetric
 }>()
-const shownModes = computed(() => props.performanceMetric ? [] : props.availableModes ?? chartModes)
+const shownModes = computed(() => props.performanceMetric ? [] : props.availableModes ?? chartModes.filter(option=>option!=='byClient'))
 const ui = usePreferences()
 const t = computed(() => ui.t.insights)
 const viewState = useInsightView()
@@ -28,21 +29,38 @@ const mode = computed({
   set: (choice: typeof chartModes[number]) => { viewState[section] = choice },
 })
 const mix = ref<ModelBucket[]>([])
+const clientMix = ref<ClientBucket[]>([])
 const loading = ref(false)
 const error = ref('')
 const cacheOnly = computed(() => !props.performanceMetric && mode.value === 'cacheTrend')
-const layer = computed(() => modelSeries(mix.value))
+const clientLayer = computed(()=>clientSeries(clientMix.value,viewState.clientSeries))
+const splitMode = computed(()=>mode.value==='byClient'||mode.value==='byModel')
+const layer = computed(() => mode.value==='byClient' ? clientLayer.value : modelSeries(mix.value))
 watch(layer, value => emit('legend', value.series))
 function seriesName(id: string) {
+  if(mode.value==='byClient')return id==='*'?t.value.otherClients:usageClientLabel(id,t.value.unknownClient)
   return id === '*' ? t.value.others : id || t.value.unknown
 }
-const modelQueue = useRefreshQueue(async (query: Query, isCurrent) => {
+function toggleClient(id:string){
+  const chosen=clientLayer.value.chosen
+  if(chosen.includes(id)) viewState.clientSeries=chosen.filter(name=>name!==id)
+  else if(chosen.length<3) viewState.clientSeries=[...chosen,id]
+}
+type BreakdownRequest={query:Query,byClient:boolean}
+const modelQueue = useRefreshQueue(async ({query,byClient}: BreakdownRequest, isCurrent) => {
   error.value = ''
   try {
-    const result = await commands.getTrendModels(query)
-    if (!isCurrent()) return
-    if (result.status === 'ok') mix.value = result.data
-    else error.value = ui.t.usageUi.errors[result.error]
+    if(byClient){
+      const result=await commands.getTrendClients(query)
+      if(!isCurrent())return
+      if(result.status==='ok')clientMix.value=result.data
+      else error.value=ui.t.usageUi.errors[result.error]
+    }else{
+      const result=await commands.getTrendModels(query)
+      if(!isCurrent())return
+      if(result.status==='ok')mix.value=result.data
+      else error.value=ui.t.usageUi.errors[result.error]
+    }
   } catch (failure) {
     console.error(failure)
     if (isCurrent()) error.value = ui.t.usageUi.errors.ReadFailed
@@ -51,22 +69,25 @@ const modelQueue = useRefreshQueue(async (query: Query, isCurrent) => {
   }
 })
 watch([mode, () => props.query, () => props.rows, () => props.performanceMetric], ([view, query, rows, performance], [previousView, previousQuery, previousRows]) => {
-  if (performance || view !== 'byModel' || !rows.length) {
+  if (performance || (view !== 'byModel'&&view!=='byClient') || !rows.length) {
     modelQueue.cancel()
     error.value = ''
     loading.value = false
     mix.value = []
+    clientMix.value = []
     return
   }
+  const request={query,byClient:view==='byClient'}
   if (section !== 'overview' || view !== previousView || query !== previousQuery || !previousRows?.length) {
     loading.value = true
     mix.value = []
-    return modelQueue.start(query)
+    clientMix.value = []
+    return modelQueue.start(request)
   }
-  return modelQueue.refresh(query)
+  return modelQueue.refresh(request)
 }, { immediate:true })
 function refreshModels() {
-  if (mode.value === 'byModel' && props.rows.length) return modelQueue.start(props.query)
+  if (splitMode.value && props.rows.length) return modelQueue.start({query:props.query,byClient:mode.value==='byClient'})
 }
 defineExpose({ refreshModels })
 const number = computed(() => new Intl.NumberFormat(ui.locale))
@@ -104,7 +125,7 @@ const points = computed(() => {
     const amount = total === null ? ui.t.usageUi.unavailable : number.value.format(total) + ' Token'
     const details = [date, row ? amount : t.value.noBucket]
     const segments: Segment[] = []
-    if (row && mode.value === 'byModel') {
+    if (row && splitMode.value) {
       const amounts = layer.value.amounts.get(key)
       for (const id of layer.value.series) {
         const value = amounts?.get(id)
@@ -193,9 +214,16 @@ function tick(key: string, index: number) {
     <div v-if="!performanceMetric && mode === 'parts'" class="chart-key">
       <span v-for="key in tokenParts" :key="key" :data-kind="key">{{ ui.t.usageUi.tokens[key] }}</span>
     </div>
-    <div v-if="!performanceMetric && mode === 'byModel'" class="chart-key">
+    <div v-if="!performanceMetric && splitMode" class="chart-key">
       <span v-for="id in layer.series" :key="id" :data-series="seriesColor(id,layer.series)" :title="seriesName(id)">{{ seriesName(id) }}</span>
     </div>
+    <details v-if="!performanceMetric && mode==='byClient' && clientLayer.names.length" class="client-series">
+      <summary>{{ t.clientSeries }}</summary>
+      <div class="series-options" role="group" :aria-label="t.clientSeries">
+        <button v-for="id in clientLayer.names" :key="id" :aria-pressed="clientLayer.chosen.includes(id)"
+          :disabled="clientLayer.chosen.length>=3&&!clientLayer.chosen.includes(id)" @click="toggleClient(id)">{{ usageClientLabel(id,t.unknownClient) }}</button>
+      </div>
+    </details>
     <small v-if="cacheOnly" class="chart-key">{{ t.cacheScale }}</small>
     <p v-if="loading" class="empty-state" role="status">{{ ui.t.usageUi.read }}</p>
     <p v-else-if="error" class="empty-state" role="alert">{{ error }}</p>
@@ -225,7 +253,7 @@ function tick(key: string, index: number) {
             <span v-if="value === 0" class="zero">0</span>
           </span>
           <span v-else-if="row && value" class="column" :style="{height:height(value) + '%'}">
-            <template v-if="!performanceMetric && mode === 'byModel'">
+            <template v-if="!performanceMetric && splitMode">
               <i v-for="id in layer.series" :key="id" :data-series="seriesColor(id,layer.series)" :style="{flexGrow:layer.amounts.get(key)?.get(id) ?? 0}"/>
             </template>
             <template v-else-if="!performanceMetric && mode === 'parts'">
@@ -248,6 +276,11 @@ function tick(key: string, index: number) {
 .chart-heading,.chart-key { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px }
 .chart-heading h2 { font-size:var(--body); font-weight:600; color:var(--ink); margin:0 auto 0 0 }
 .chart-key { font-size:var(--small); color:var(--quiet); margin-top:8px; gap:4px 14px }
+.client-series { margin-top:var(--s-2); font-size:var(--small); color:var(--quiet) }
+.client-series summary { cursor:pointer; min-height:24px }
+.series-options { display:flex; flex-wrap:wrap; gap:var(--s-2); margin-block:var(--s-2) }
+.series-options button { font-size:var(--small); min-height:24px }
+.series-options button[aria-pressed=true] { background:var(--active); color:var(--accent); border-color:var(--accent) }
 .chart-key span { max-width:min(215px,46%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .chart-key span::before { content:""; display:inline-block; width:7px; height:7px; background:var(--part); border-radius:50%; margin-inline-end:5px }
 .timeline { --headroom:32px; position:relative; isolation:isolate; display:flex; align-items:end; height:164px; gap:6px; padding-top:var(--headroom); margin:0 0 28px; border-bottom:1px solid var(--line) }

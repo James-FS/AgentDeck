@@ -8,7 +8,7 @@ import { usePreferences } from '../../app/preferences'
 import { useDesktop } from '../../app/desktop'
 import { locateTarget, type DesktopTarget } from '../../app/targets'
 import { commands, type UsageGroup_Serialize as Group, type UsageQuery_Deserialize as Query } from '../../generated/bindings'
-import { clientOf, instanceLabel } from '../../shared/display'
+import { clientOf, usageClientLabel } from '../../shared/display'
 import { useRefreshQueue } from '../../shared/useRefreshQueue'
 import { summaryTokens, useSummary } from './useSummary'
 import { localDay, percent, ranked, ratio, seriesColor, sumKnown, timeWindow, utcInput, useInsightView, vDrill } from '../usage/insights'
@@ -102,7 +102,7 @@ watch([summaryDay, () => viewState.overviewEnd], ([current, end], [previous, pre
 const selectedRow = computed(() => summary.value && trend.value.find(row => row.bucket === selected.value))
 const selectedBucket = computed(() => selectedRow.value?.bucket)
 const isToday = computed(() => selected.value === date.value)
-const dimension = computed(() => selectedRow.value?.models.length ? viewState.distribution : 'Agent')
+const dimension = computed(() => selectedRow.value?.models.length ? viewState.distribution : 'Client')
 const breakdownLoading = ref(false)
 const breakdownQuery = computed(() => {
   const day = selectedBucket.value
@@ -127,7 +127,7 @@ const showParts = computed(() => viewState.overview === 'parts')
 function during(first: string, last: string) {
   return { start: utcInput(localDay(first).start_ms), end: utcInput(localDay(last).end_ms), agent: '', model: '', project: '' }
 }
-function analytics(first: string, dim: 'Trend' | 'Model' | 'Agent', last = date.value) {
+function analytics(first: string, dim: 'Trend' | 'Model' | 'Client', last = date.value) {
   return { name: 'analytics', query: { ...during(first, last), dimension: dim, grain: 'Trend', from: 'overview' } }
 }
 function daySessions(row: Group) {
@@ -139,7 +139,7 @@ function amount(value: number | null) {
 const weekTokens = computed(() => trend.value.length > 1 ? sumKnown(trend.value.map(summaryTokens)) : null)
 const shares = computed(() => {
   const items = ranked(breakdown.value)
-  if (dimension.value === 'Agent') return { shown: items.slice(0, 5) }
+  if (dimension.value === 'Client') return { shown: items.slice(0, 5) }
   const known = items.filter(item => item.row.bucket !== null)
   const shown = known.slice(0, 3)
   const other = known.slice(3)
@@ -172,7 +172,7 @@ function shareColor(model: string | null) {
 }
 function shareTarget(row: Group) {
   const query = { ...during(selected.value, selected.value), from: 'overview', sort: 'tokens' }
-  if (dimension.value === 'Agent') return { name: 'sessions', query: { ...query, agent: row.bucket! } }
+  if (dimension.value === 'Client') return { name: 'sessions', query: { ...query, family: row.bucket! } }
   return { name: 'sessions', query: row.bucket === null ? { ...query, unknown: '1' } : { ...query, model: row.bucket } }
 }
 watch(() => app.usageChange, change => {
@@ -304,10 +304,10 @@ async function open(target: DesktopTarget) {
 
           <section v-if="selectedRow || historyLoading || breakdownLoading || breakdownError" class="distribution">
             <div class="panel-head">
-              <h2>{{ t.dayShare }} <small v-if="dimension === 'Agent' && breakdown.length > 5">{{ t.topFive }}</small></h2>
+              <h2>{{ t.dayShare }} <small v-if="dimension === 'Client' && breakdown.length > 5">{{ t.topFive }}</small></h2>
               <div v-if="selectedRow" class="segmented pair">
                 <button :aria-pressed="dimension === 'Model'" :disabled="!selectedRow.models.length" @click="viewState.distribution = 'Model'">{{ t.models }}</button>
-                <button :aria-pressed="dimension === 'Agent'" @click="viewState.distribution = 'Agent'">{{ t.clients }}</button>
+                <button :aria-pressed="dimension === 'Client'" @click="viewState.distribution = 'Client'">{{ t.clients }}</button>
               </div>
             </div>
             <p v-if="breakdownError" role="alert">{{ breakdownError }}</p>
@@ -315,9 +315,9 @@ async function open(target: DesktopTarget) {
             <small v-else-if="selectedRow && !selectedRow.models.length" class="panel-note">{{ t.noModels }}</small>
             <div v-if="shares.shown.length" class="share-list" :class="{ 'single-model':singleModel, 'by-series':viewState.overview === 'byModel' && dimension === 'Model' }">
               <RouterLink v-drill="'share'" v-for="{ row, value, share } in shares.shown" :key="row.bucket ?? ''" class="share"
-                :data-client="dimension === 'Agent' ? clientOf(row.bucket!) : undefined" :data-series="shareColor(row.bucket)" :to="shareTarget(row)">
-                <span v-if="dimension === 'Agent'" class="share-label" :title="row.bucket!">
-                  <ClientIcon v-if="clientOf(row.bucket!)" :client="clientOf(row.bucket!)" :label="instanceLabel(row.bucket!)"/><Database v-else :size="14" aria-hidden="true"/><span>{{ instanceLabel(row.bucket!) }}</span>
+                :data-client="dimension === 'Client' ? clientOf(row.bucket!) : undefined" :data-series="shareColor(row.bucket)" :to="shareTarget(row)">
+                <span v-if="dimension === 'Client'" class="share-label" :title="row.bucket!">
+                  <ClientIcon v-if="clientOf(row.bucket!)" :client="clientOf(row.bucket!)" :label="usageClientLabel(row.bucket!,t.unknownClient)"/><Database v-else :size="14" aria-hidden="true"/><span>{{ usageClientLabel(row.bucket!,t.unknownClient) }}</span>
                 </span>
                 <span v-else class="share-label" :title="row.bucket ?? t.unknown">
                   <i v-if="viewState.overview === 'byModel'" class="swatch" aria-hidden="true"/><span>{{ row.bucket ?? t.unknown }}</span>

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import Usage from '../../features/usage/Usage.vue'
 import QuotaControls from '../../features/usage/QuotaControls.vue'
-import { localDay, localDayKey } from '../../features/usage/insights'
+import { localDay, localDayKey, clientSeries } from '../../features/usage/insights'
 import type { Agent, UsageGroup_Serialize, UsageQuery_Deserialize } from '../../generated/bindings'
 import { chooseSelectOption } from './selectHelper'
 
@@ -29,9 +29,12 @@ const metrics: UsageGroup_Serialize = {
 const agents: Agent[] = [{ id: 'fixture-agent', name: 'Fixture agent', client: 'Codex', root: '/fixture', discovery: 'Manual', capabilities: [] }]
 const projects = [{ id: 'project:one', name: 'Fixture project', root: '/fixture/project', proof: 'Registered' }]
 
-async function open(page: 'analytics' | 'sessions', desktop = true, hash = '') {
+async function open(page: 'analytics' | 'sessions', desktop = true, hash = '', fresh=false) {
   vi.stubGlobal('isTauri', desktop)
   localStorage.setItem('ui.language', 'en')
+  // Existing trend-specific scenarios represent a saved choice. New-client tests
+  // pass fresh=true and exercise the actual first-visit default.
+  if(page==='analytics'&&!fresh&&!localStorage.getItem('usage.analytics.dimension'))localStorage.setItem('usage.analytics.dimension','Trend')
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -111,7 +114,7 @@ it('switches scenes, filters using the registered root, preserves unavailable me
     throw Error(command)
   })
   mockIPC(calls)
-  const { view, click } = await open('analytics')
+  const { view, click, router } = await open('analytics')
   for (const [metric, text] of [['input_uncached', 'Unavailable'], ['cache_read', '0'],
     ['cache_write', 'Unavailable'], ['output_total', '17'], ['reasoning', '6'], ['measured_tps', '10'],
     ['estimated_tps', 'Unavailable'], ['avg_ttft_ms', '100'], ['avg_request_ms', 'Unavailable']]) {
@@ -124,9 +127,10 @@ it('switches scenes, filters using the registered root, preserves unavailable me
   expect(view.findAll('.days > span, .days > a')).toHaveLength(91)
   expect(view.findAll('.days a')).toHaveLength(1)
   expect(view.get('.days a').attributes('href')).toContain('2026-12-20')
-  await click('Distribution')
+  await click('Model')
   expect(view.get('tbody th').text()).toBe('fixture-model')
-  await click('Agent')
+  await router.replace({name:'analytics',query:{dimension:'Agent'}})
+  await flushPromises()
   expect(view.get('tbody th').text()).toBe('Fixture agent')
   await click('Project')
   await click('More filters')
@@ -165,7 +169,6 @@ it('switches scenes, filters using the registered root, preserves unavailable me
   await flushPromises()
   expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension: 'Project', project_id: 'unassigned' }) })
   expect(view.get('tbody th').text()).toBe('Unassigned')
-  await click('Distribution')
   await click('Model')
   expect(calls).toHaveBeenLastCalledWith('get_usage_summary', { query: expect.objectContaining({ dimension: 'Model', project_id: 'unassigned' }) })
   await click('Clear filters')
@@ -829,4 +832,57 @@ it('retains a scene switch when a filtered heatmap is empty and restores the cho
   expect(view.get('.metric-control button[aria-pressed=true]').text()).toBe('Cache')
   expect(view.get('.chart-heading h2').text()).toBe('Cache hit rate trend')
   view.unmount()
+})
+
+it('fresh analytics compares recorded client families and drills to exact historical instances', async()=>{
+  const codex={...metrics,bucket:'codex',output_total:100,requests:4,complete_tokens:4}
+  const claude={...metrics,bucket:'claude-code',output_total:60}
+  const instances=[
+    {...metrics,bucket:JSON.stringify(['codex','codex:old-work']),output_total:70,requests:2,complete_tokens:2},
+    {...metrics,bucket:JSON.stringify(['codex','codex:personal']),output_total:30,requests:2,complete_tokens:2},
+    {...metrics,bucket:JSON.stringify(['claude-code','claude-code:team']),output_total:60},
+  ]
+  const calls=vi.fn((command,args)=>{
+    if(command==='list_agents'||command==='list_projects')return []
+    if(command==='get_client_usage_summary')return {clients:[claude,codex],instances}
+    if(command==='get_usage_summary')return [metrics]
+    if(command==='get_trend_clients')return [{bucket:'2026-12-20',client:'codex',tokens:100},{bucket:'2026-12-20',client:'claude-code',tokens:60}]
+    throw Error(command)
+  })
+  mockIPC(calls)
+  const {view,click}=await open('analytics',true,'',true)
+  expect(view.get('.scene-switch button[aria-pressed=true]').text()).toBe('Clients')
+  expect(view.get('.total-tokens strong').text()).toBe('160')
+  const parent=view.get('tr[data-family=codex]')
+  expect(parent.text()).toContain('62.5%')
+  expect(parent.text()).toContain('2 instances')
+  expect(parent.get('a').attributes('href')).toContain('family=codex')
+  await parent.get('.expand-trigger').trigger('click')
+  expect(view.findAll('tr[data-instance]')).toHaveLength(2)
+  const child=view.get('tr[data-instance="codex:old-work"]')
+  expect(child.text()).toContain('43.8%')
+  expect(child.get('a').attributes('href')).toContain('instance=codex:old-work')
+  expect(view.get('.total-tokens strong').text()).toBe('160')
+  await click('Trend')
+  await click('By client')
+  expect(calls.mock.calls.filter(call=>call[0]==='get_trend_clients')).toHaveLength(1)
+  expect(view.get('.chart-key').text()).toContain('Codex')
+  view.unmount()
+})
+
+it('compares selected clients without discarding other or fabricating missing Token data',()=>{
+  const rows=[
+    {bucket:'day',client:'codex',tokens:60},
+    {bucket:'day',client:'claude-code',tokens:30},
+    {bucket:'day',client:'workbuddy',tokens:10},
+    {bucket:'day',client:'instance:removed',tokens:null},
+    {bucket:'next',client:'codex',tokens:0},
+  ]
+  const selected=clientSeries(rows,['claude-code'])
+  expect(selected.series).toEqual(['claude-code','*'])
+  expect(selected.amounts.get('day')).toEqual(new Map([['*',70],['claude-code',30]]))
+  expect(selected.amounts.get('next')).toEqual(new Map([['*',0]]))
+  const unknown=clientSeries(rows,['instance:removed'])
+  expect(unknown.amounts.get('day')?.has('instance:removed')).toBe(false)
+  expect(unknown.amounts.get('day')?.get('*')).toBe(100)
 })

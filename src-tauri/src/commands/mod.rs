@@ -69,6 +69,8 @@ pub fn bindings() -> Builder<tauri::Wry> {
             import_local_usage,
             get_usage_summary,
             get_trend_models,
+            get_client_usage_summary,
+            get_trend_clients,
             list_sessions,
             get_session,
             list_session_performance,
@@ -960,6 +962,24 @@ async fn get_trend_models(
 ) -> Result<Vec<usage::ModelBucket>, UsageError> {
     let db = open_index(&app).map_err(|_| UsageError::Database)?;
     usage::model_buckets(&db, query)
+}
+
+#[tauri::command]
+async fn get_client_usage_summary(
+    app: tauri::AppHandle,
+    query: UsageQuery,
+) -> Result<usage::ClientUsage, UsageError> {
+    let db = open_index(&app).map_err(|_| UsageError::Database)?;
+    usage::client_usage(&db, query)
+}
+
+#[tauri::command]
+async fn get_trend_clients(
+    app: tauri::AppHandle,
+    query: UsageQuery,
+) -> Result<Vec<usage::ClientBucket>, UsageError> {
+    let db = open_index(&app).map_err(|_| UsageError::Database)?;
+    usage::client_buckets(&db, query)
 }
 
 #[tauri::command]

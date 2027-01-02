@@ -93,6 +93,21 @@ export function instanceLabel(id: string) {
     ? name : name + ' · ' + folder
 }
 
+// Keys come from the recorded usage query, not current inventory or model names.
+export const clientFamilies = [
+  { value:'codex', label:'Codex' }, { value:'claude-code', label:'Claude Code' },
+  { value:'deepseek-harness', label:'DeepSeek Harness' },
+  antigravity, workbuddy, zcode,
+  ...Object.values(manualSources).map(source => ({value:source.id, label:source.name})),
+] as const
+const familyNames = new Map<string,string>(clientFamilies.map(item=>[item.value,item.label]))
+export function usageClientLabel(key:string, unknown:string) {
+  return familyNames.get(key) ?? unknown + ' · ' + instanceLabel(key.startsWith('instance:') ? key.slice(9) : key)
+}
+export function clientInstanceKey(bucket:string) {
+  const [family, instance]:[string,string]=JSON.parse(bucket)
+  return {family,instance}
+}
 export function localTime(ms: number, locale: string) {
   return new Date(ms).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
 }

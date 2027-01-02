@@ -7,6 +7,8 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
     localStorage.setItem('ui.language', language)
     localStorage.setItem('ui.theme', theme)
     localStorage.setItem('ui.material', 'glass')
+    // Exercise the previous saved Trend preference in these existing scenarios.
+    if(!localStorage.getItem('usage.analytics.dimension'))localStorage.setItem('usage.analytics.dimension','Trend')
     const instance = { id: 'codex:sample', client: 'Codex', name: 'Codex', root: 'D:\\sample\\.codex', discovery: 'Manual', capabilities: ['ReadUserSkills'] }
     const project = { id: 'sample', name: 'Desktop tools', root: 'D:\\sample\\tools', proof: 'Registered' }
     const targets: Project[] = Array.from({length:5},(_,n)=>({
@@ -642,7 +644,7 @@ test('distribution merges ranking and table, shows 3 complete rows at 1280×800,
     }
   })
   await page.goto('/#/analytics')
-  await page.getByRole('button', { name: '分布', exact: true }).click()
+  await page.getByRole('button', { name: '模型', exact: true }).click()
   await expect(page.locator('.ranking')).toHaveCount(0)
   const rows = page.locator('table.comparison tbody tr.summary-row')
   await expect(rows).toHaveCount(4)

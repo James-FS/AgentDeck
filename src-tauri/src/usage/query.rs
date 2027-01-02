@@ -1,5 +1,5 @@
 use super::*;
-#[derive(Deserialize, Type)]
+#[derive(Deserialize, Type, Copy, Clone)]
 pub enum UsageDimension {
     Trend,
     Hour,
@@ -7,12 +7,14 @@ pub enum UsageDimension {
     LocalDay,
     Model,
     Agent,
+    Client,
+    ClientInstance,
     Project,
     Account,
     Heatmap,
     Session,
 }
-#[derive(Deserialize, Type)]
+#[derive(Deserialize, Type, Clone)]
 pub struct UsageQuery {
     #[specta(type=f64)]
     pub start_ms: i64,
@@ -20,6 +22,10 @@ pub struct UsageQuery {
     pub end_ms: i64,
     pub source_key: Option<String>,
     pub instance_id: Option<String>,
+    // Stable recorded client family and exact observed instance; the legacy
+    // instance_id aliases retain their existing semantics for older routes.
+    pub client_family: Option<String>,
+    pub client_instance: Option<String>,
     // None selects every model. An empty string selects records without a model.
     pub model: Option<String>,
     pub order_by_tokens: Option<bool>,
@@ -83,9 +89,21 @@ pub struct UsageGroup {
     pub avg_turn_ttft_ms: Option<f64>,
     pub turn_tps: Option<f64>,
 }
-// The breakdown is fetched only when the model stack is visible. Its
-// filters, calendar boundaries and token arithmetic match the main query.
-const FILTERED: &str = "FROM usage_records JOIN usage_sources USING(source_key)
+// Keep categorization in the query boundary: records can outlive inventory
+// registration. Never derive a client from model names or mutable labels.
+const CLIENT_FAMILY: &str = "CASE
+    WHEN instance_id='codex' OR instr(instance_id,'codex:')=1 THEN 'codex'
+    WHEN instance_id='claude-code' OR instr(instance_id,'claude-code:')=1 THEN 'claude-code'
+    WHEN instance_id='deepseek-harness' OR instr(instance_id,'deepseek-harness:')=1 THEN 'deepseek-harness'
+    WHEN instance_id IN ('antigravity','antigravity:desktop','antigravity:cli') THEN 'antigravity'
+    WHEN instance_id IN ('workbuddy','workbuddy:cn','workbuddy:ai') THEN 'workbuddy'
+    WHEN instance_id IN ('zcode','kimi-code','gemini-cli','opencode') THEN instance_id
+    ELSE 'instance:'||instance_id END";
+const CLIENT_INSTANCE: &str = "CASE
+    WHEN instance_id='antigravity' AND semantics='AntigravityDesktopSplit' THEN 'antigravity:desktop'
+    WHEN instance_id='antigravity' AND semantics='AntigravityCliSplit' THEN 'antigravity:cli'
+    ELSE instance_id END";
+const LEGACY_FILTERED: &str = "FROM usage_records JOIN usage_sources USING(source_key)
             WHERE occurred_at_ms >= ?1 AND occurred_at_ms < ?2
               AND (?3 IS NULL OR source_key = ?3) AND (?4 IS NULL OR instance_id = ?4
                 OR (?4='workbuddy' AND instance_id IN ('workbuddy:cn','workbuddy:ai'))
@@ -95,6 +113,13 @@ const FILTERED: &str = "FROM usage_records JOIN usage_sources USING(source_key)
               AND (?6 IS NULL OR project_id = ?6 OR (?6 = 'unassigned' AND project_id IS NULL))
               AND (?7 IS NULL OR account_id = ?7)
               AND (?9 IS NULL OR strftime('%w-%H',occurred_at_ms/1000.0+?8*60,'unixepoch') = ?9)";
+fn filtered(family: u32) -> String {
+    let instance = family + 1;
+    format!(
+        "{LEGACY_FILTERED} AND (?{family} IS NULL OR ({CLIENT_FAMILY})=?{family})
+        AND (?{instance} IS NULL OR ({CLIENT_INSTANCE})=?{instance})"
+    )
+}
 const RECORDED_TOKENS: &str = "sum(CASE WHEN coalesce(input_uncached, cache_read, cache_write, output_total) IS NOT NULL THEN coalesce(input_uncached,0)+coalesce(cache_read,0)+coalesce(cache_write,0)+coalesce(output_total,0) END)";
 
 fn date_bucket(dimension: &UsageDimension) -> UsageResult<&'static str> {
@@ -115,14 +140,15 @@ pub struct ModelBucket {
     pub tokens: Option<i64>,
 }
 
+// Trend breakdowns share the main query filters, calendar and token arithmetic.
 pub fn model_buckets(db: &Connection, q: UsageQuery) -> UsageResult<Vec<ModelBucket>> {
     if q.start_ms >= q.end_ms {
         return Err(UsageError::InvalidRange);
     }
     let bucket = date_bucket(&q.dimension)?;
     let mut stmt = db.prepare(&format!(
-        "SELECT {bucket},model,{RECORDED_TOKENS} {FILTERED}
-        GROUP BY 1,2 ORDER BY 1,2"
+        "SELECT {bucket},model,{RECORDED_TOKENS} {} GROUP BY 1,2 ORDER BY 1,2",
+        filtered(10)
     ))?;
     let groups = stmt.query_map(
         params![
@@ -134,7 +160,9 @@ pub fn model_buckets(db: &Connection, q: UsageQuery) -> UsageResult<Vec<ModelBuc
             q.project_id,
             q.account_id,
             q.utc_offset_minutes,
-            q.weekday_hour
+            q.weekday_hour,
+            q.client_family,
+            q.client_instance,
         ],
         |r| {
             Ok(ModelBucket {
@@ -147,6 +175,68 @@ pub fn model_buckets(db: &Connection, q: UsageQuery) -> UsageResult<Vec<ModelBuc
     Ok(groups.collect::<Result<_, _>>()?)
 }
 
+#[derive(Serialize, Type, Debug)]
+pub struct ClientBucket {
+    pub bucket: String,
+    pub client: String,
+    #[specta(type=Option<f64>)]
+    pub tokens: Option<i64>,
+}
+
+pub fn client_buckets(db: &Connection, q: UsageQuery) -> UsageResult<Vec<ClientBucket>> {
+    if q.start_ms >= q.end_ms {
+        return Err(UsageError::InvalidRange);
+    }
+    let bucket = date_bucket(&q.dimension)?;
+    let mut stmt = db.prepare(&format!(
+        "SELECT {bucket},{CLIENT_FAMILY},{RECORDED_TOKENS} {} GROUP BY 1,2 ORDER BY 1,2",
+        filtered(10)
+    ))?;
+    let rows = stmt.query_map(
+        params![
+            q.start_ms,
+            q.end_ms,
+            q.source_key,
+            q.instance_id,
+            q.model,
+            q.project_id,
+            q.account_id,
+            q.utc_offset_minutes,
+            q.weekday_hour,
+            q.client_family,
+            q.client_instance,
+        ],
+        |r| {
+            Ok(ClientBucket {
+                bucket: r.get(0)?,
+                client: r.get(1)?,
+                tokens: r.get(2)?,
+            })
+        },
+    )?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+#[derive(Serialize, Type, Debug)]
+pub struct ClientUsage {
+    pub clients: Vec<UsageGroup>,
+    // Composite JSON [family, instance] stable keys, not display labels.
+    pub instances: Vec<UsageGroup>,
+}
+
+// The two disjoint aggregates share an index snapshot and the same filter.
+// Family throughput/cache/turn metrics are calculated from eligible records,
+// not averages of the per-instance ratios.
+pub fn client_usage(db: &Connection, mut q: UsageQuery) -> UsageResult<ClientUsage> {
+    let tx = db.unchecked_transaction()?;
+    q.dimension = UsageDimension::Client;
+    let clients = groups(&tx, q.clone(), None, None)?;
+    q.dimension = UsageDimension::ClientInstance;
+    let instances = groups(&tx, q, None, None)?;
+    tx.commit()?;
+    Ok(ClientUsage { clients, instances })
+}
+
 pub fn groups(
     db: &Connection,
     q: UsageQuery,
@@ -156,12 +246,15 @@ pub fn groups(
     if q.start_ms >= q.end_ms {
         return Err(UsageError::InvalidRange);
     }
+    let client_instance_bucket = format!("json_array({CLIENT_FAMILY},{CLIENT_INSTANCE})");
     let bucket = match q.dimension {
         UsageDimension::Heatmap => "strftime('%w-%H',occurred_at_ms/1000.0+?8*60,'unixepoch')",
         UsageDimension::Model => "model",
         UsageDimension::Agent => {
             "CASE WHEN instance_id IN ('workbuddy:cn','workbuddy:ai') AND (?4 IS NULL OR ?4='workbuddy') THEN 'workbuddy' ELSE instance_id END"
         }
+        UsageDimension::Client => CLIENT_FAMILY,
+        UsageDimension::ClientInstance => client_instance_bucket.as_str(),
         UsageDimension::Project => "project_id",
         UsageDimension::Account => "account_id",
         UsageDimension::Session => "json_array(source_key,session_id)",
@@ -182,6 +275,7 @@ pub fn groups(
     };
     // The ratio must use the same rows on both sides. A missing cache-write
     // counter is only optional for clients with an inclusive prompt counter.
+    let filtered = filtered(14);
     let sql = format!(
         "WITH scoped AS (
             SELECT *, {bucket} AS grp, CASE
@@ -191,7 +285,7 @@ pub fn groups(
                 WHEN semantics IN ('DeepSeekInclusivePrompt','GeminiInclusivePrompt')
                     THEN input_uncached + cache_read
             END AS full_input
-            {FILTERED}
+            {filtered}
               {session_filter}
         ), complete_turns AS (
             SELECT grp, t.duration_ms, t.first_ms, sum(s.output_total) AS output
@@ -233,6 +327,8 @@ pub fn groups(
         if page.is_some() { 50 } else { -1 },
         page.unwrap_or_default(),
         session.map(|(_, id)| id),
+        q.client_family,
+        q.client_instance,
     ])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
@@ -280,6 +376,8 @@ pub(super) fn whole_session() -> UsageQuery {
         end_ms: i64::MAX,
         source_key: None,
         instance_id: None,
+        client_family: None,
+        client_instance: None,
         model: None,
         order_by_tokens: None,
         weekday_hour: None,
@@ -392,9 +490,10 @@ pub fn session_performance(
     query.dimension = UsageDimension::Session;
     let tx = db.unchecked_transaction()?;
     let records = {
+        let filtered = filtered(14);
         let sql = format!(
             "SELECT record_key, occurred_at_ms, model, output_total, effective_ms, ttft_ms,
-                    request_duration_ms, output_speed_tps, speed_quality {FILTERED}
+                    request_duration_ms, output_speed_tps, speed_quality {filtered}
              AND source_key=?10 AND session_id=?11
              ORDER BY occurred_at_ms DESC, record_key DESC LIMIT ?12 OFFSET ?13"
         );
@@ -413,7 +512,9 @@ pub fn session_performance(
                 source,
                 session,
                 PAGE + 1,
-                offset
+                offset,
+                query.client_family,
+                query.client_instance,
             ],
             performance_record,
         )?;

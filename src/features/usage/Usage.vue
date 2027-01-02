@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { isTauri } from '@tauri-apps/api/core'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Copy, Check, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
-import { antigravity, antigravityClients, clientOf, instanceLabel, localTime, manualSources, projectLabel as distinguishProject, recordedSessionId, shortSessionId, usageSourceNames, workbuddy, workbuddyClients, zcode } from '../../shared/display'
+import { antigravity, antigravityClients, clientOf, instanceLabel, localTime, manualSources, projectLabel as distinguishProject, recordedSessionId, shortSessionId, usageSourceNames, workbuddy, workbuddyClients, zcode, clientFamilies, usageClientLabel, clientInstanceKey, distinctPathLabels } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
 import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
@@ -41,42 +41,27 @@ const queryValue = (name: string) => {
   const value = route.query[name]
   return typeof value === 'string' ? value : undefined
 }
-const dimensions = ['Trend', 'Model', 'Agent', 'Project', 'Heatmap'] as const
-const distributionDims = ['Model', 'Agent', 'Project'] as const
+const dimensions = ['Client', 'Model', 'Project', 'Trend', 'Heatmap', 'Agent'] as const
 type Dimension = typeof dimensions[number]
-type DistributionDim = typeof distributionDims[number]
 type Scene = 'Trend' | 'Distribution' | 'Heatmap'
 type Group = UsageGroup_Serialize
 const counters = ['scanned_files', 'inserted', 'unsupported_files', 'unreadable_sessions', 'skipped_lines', 'unsafe_entries', 'ambiguous_files', 'quota_updates'] as const
 const unassigned = 'unassigned'
 const filters = {
   start: savedText(key + '.start'), end: savedText(key + '.end'),
-  agent: savedText(key + '.agent'), model: savedText(key + '.model'), project: savedText(key + '.project'),
+  agent: savedText(key + '.agent'), family: savedText(key + '.family'), instance: savedText(key + '.instance'), model: savedText(key + '.model'), project: savedText(key + '.project'),
 }
-const { start, end, agent, model, project } = filters
+const { start, end, agent, family, instance, model, project } = filters
 const unknown = savedText(key + '.unknown')
 const weekdayHour = ref('')
 const viewState = useInsightView()
 const { grain, chartPage } = storeToRefs(viewState)
 const metricView = page === 'analytics' ? storeToRefs(viewState).metric : ref<'tokens' | 'cache' | 'performance'>('tokens')
 const order = savedText(key + '.order', 'recent')
-const initialDim = dimensions.find(value => value === localStorage.getItem(key + '.dimension')) ?? 'Trend'
+const initialDim = dimensions.find(value => value === localStorage.getItem(key + '.dimension')) ?? 'Client'
 const dimension = ref<Dimension>(initialDim)
-if (distributionDims.includes(initialDim as DistributionDim)) {
-  viewState.distributionDimension = initialDim as DistributionDim
-}
 const scene = computed<Scene>(() => dimension.value === 'Trend' ? 'Trend' : dimension.value === 'Heatmap' ? 'Heatmap' : 'Distribution')
-function selectScene(next: Scene) {
-  if (next === 'Distribution') {
-    dimension.value = viewState.distributionDimension
-  } else {
-    dimension.value = next
-  }
-}
-function selectDistribution(dim: DistributionDim) {
-  viewState.distributionDimension = dim
-  dimension.value = dim
-}
+const visibleDimensions = computed(() => dimension.value === 'Agent' ? dimensions : dimensions.filter(item=>item!=='Agent'))
 const grainLabels = { Hour: 'hourly', Trend: 'daily', Month: 'monthly' } as const
 const origin = computed(() => queryValue('from'))
 const workspace = computed(() => queryValue('workspace'))
@@ -93,9 +78,6 @@ const previousView = computed(() => {
 })
 watch(dimension, value => {
   localStorage.setItem(key + '.dimension', value)
-  if (distributionDims.includes(value as DistributionDim)) {
-    viewState.distributionDimension = value as DistributionDim
-  }
 })
 watch(metricView, value => {
   if (page !== 'analytics') return
@@ -108,7 +90,14 @@ watch(metricView, value => {
   }
 })
 watch(() => route.query, () => {
-  for (const field of ['start', 'end', 'agent', 'model', 'project'] as const) {
+  // An explicit identity scope (including an empty value) replaces the
+  // previous page's identity scope, rather than inheriting a stale filter.
+  if (['agent','family','instance'].some(field=>queryValue(field)!==undefined)) {
+    agent.value=queryValue('agent')??''
+    family.value=queryValue('family')??''
+    instance.value=queryValue('instance')??''
+  }
+  for (const field of ['start', 'end', 'agent', 'family', 'instance', 'model', 'project'] as const) {
     const value = queryValue(field)
     if (value !== undefined) filters[field].value = value
   }
@@ -120,9 +109,6 @@ watch(() => route.query, () => {
   const requested = dimensions.find(d => d === queryValue('dimension'))
   if (requested) {
     dimension.value = requested
-    if (distributionDims.includes(requested as DistributionDim)) {
-      viewState.distributionDimension = requested as DistributionDim
-    }
     chartPage.value = 0
     if (queryValue('grain') === 'Trend') grain.value = 'Trend'
   }
@@ -136,6 +122,8 @@ const agents = ref<Agent[]>([])
 const projects = ref<Project[]>([])
 const optionsError = ref('')
 const rows = ref<Group[]>([])
+const clientInstances = ref<Group[]>([])
+const observedFamilies = ref<string[]>([])
 const loadedDimension = ref<UsageQuery_Deserialize['dimension']>()
 const rowsReady = computed(() => rows.value.length > 0 && loadedDimension.value === query.value.dimension)
 const session = ref<Group>()
@@ -189,22 +177,25 @@ const validRange = computed(() => Number.isFinite(bounds.value.start_ms) && Numb
 const hourAllowed = computed(() => bounds.value.end_ms - bounds.value.start_ms <= 7 * 86_400_000)
 const interval = computed(() => grain.value === 'Hour' && !hourAllowed.value ? 'Trend' : grain.value)
 const modelOptions = ref<string[]>([])
-const narrowed = computed(() => !!(agent.value || model.value || unknown.value || project.value || weekdayHour.value))
+const narrowed = computed(() => !!(agent.value || family.value || instance.value || model.value || unknown.value || project.value || weekdayHour.value))
 const activeFilterCount = computed(() => {
   let count = 0
-  if (agent.value) count++
+  if (agent.value || instance.value) count++
+  if (family.value) count++
   if (model.value.trim() || unknown.value) count++
   if (project.value) count++
   if (weekdayHour.value) count++
   return count
 })
 function clearFilters() {
-  agent.value = model.value = unknown.value = project.value = weekdayHour.value = ''
+  agent.value = family.value = instance.value = model.value = unknown.value = project.value = weekdayHour.value = ''
 }
 const query = computed<UsageQuery_Deserialize>(() => ({
   ...bounds.value,
   dimension: page === 'sessions' ? 'Session' : dimension.value === 'Trend' ? interval.value : dimension.value,
   instance_id: agent.value || null,
+  client_family: family.value || null,
+  client_instance: instance.value || null,
   model: unknown.value ? '' : model.value.trim() || null,
   order_by_tokens: page === 'sessions' && order.value === 'tokens',
   weekday_hour: page === 'sessions' && weekdayHour.value ? weekdayHour.value : null,
@@ -245,13 +236,34 @@ const utcRangeSummary = computed(() => {
     ? (start.value ? stamp(start.value) : '…') + ' → ' + (end.value ? stamp(end.value) : '…') + ' UTC'
     : ui.t.layout.all
 })
+const selectedLegacyInstance = computed({
+  get: () => instance.value ? '@observed-client-instance' : agent.value,
+  set: (value:string) => { if(value!=='@observed-client-instance'){instance.value='';family.value='';agent.value=value} },
+})
+const legacyOptions = computed(() => {
+  const options=[
+    { value: '', label: t.value.allAgents },
+    ...agents.value.map(entry=>({value:entry.id,label:entry.name,title:entry.root})),
+    antigravity, ...antigravityClients, zcode, workbuddy, ...workbuddyClients,
+  ] as {value:string,label:string,title?:string}[]
+  if(instance.value) options.push({value:'@observed-client-instance',label:agentName(instance.value),title:instance.value})
+  if(agent.value && !usageSourceNames.has(agent.value) && !options.some(item=>item.value===agent.value))
+    options.push({value:agent.value,label:agentName(agent.value),title:agent.value})
+  return options
+})
+const familyOptions = computed(() => {
+  const ids=[...new Set([...clientFamilies.map(item=>item.value), ...observedFamilies.value, ...(family.value?[family.value]:[])])]
+  return [{value:'',label:words.value.allClients},...ids.map(id=>({value:id,label:usageClientLabel(id,words.value.unknownClient),title:id}))]
+})
 const activeFilters = computed(() => [
-  { key: 'agent', name: t.value.agent, value: agent.value && agentName(agent.value) },
+  { key: 'family', name: words.value.familyFilter, value: family.value && usageClientLabel(family.value,words.value.unknownClient) },
+  { key: 'agent', name: instance.value ? words.value.instanceFilter : t.value.agent, value: (instance.value || agent.value) && agentName(instance.value || agent.value) },
   { key: 'model', name: t.value.model, value: unknown.value ? words.value.unknown : model.value.trim() },
   { key: 'project', name: t.value.project, value: project.value === unassigned ? t.value.unassigned : project.value && projectName(project.value) },
 ] as const)
-function removeFilter(filterKey: 'agent' | 'model' | 'project') {
+function removeFilter(filterKey: 'family' | 'agent' | 'model' | 'project') {
   filters[filterKey].value = ''
+  if(filterKey==='agent') instance.value=''
   if (filterKey === 'model') unknown.value = ''
   filterToggle.value?.focus()
 }
@@ -364,6 +376,11 @@ function groupTrend(row: Group) {
   if (dimension.value === 'Model') {
     model.value = row.bucket ?? ''
     unknown.value = row.bucket === null ? '1' : ''
+  } else if (dimension.value === 'Client') {
+    const child = clientInstances.value.includes(row)
+    if(child){const key=clientInstanceKey(row.bucket!);family.value=key.family;instance.value=key.instance}
+    else family.value=row.bucket!
+    if(metricView.value==='tokens')viewState.analytics='total'
   } else if (dimension.value === 'Agent') {
     if (!antigravityClients.some(item => item.value === agent.value)) agent.value = row.bucket ?? ''
   } else if (dimension.value === 'Project') {
@@ -373,7 +390,7 @@ function groupTrend(row: Group) {
 }
 const chartSubModes = computed(() => metricView.value === 'cache'
   ? ['cacheTrend'] as const
-  : ['total', 'parts', 'byModel'] as const)
+  : ['total', 'parts', 'byModel', 'byClient'] as const)
 const selectedPerformance = ref<PerformanceMetric>('turn_tps')
 const hasTurnTiming = computed(() => rows.value.some(row => row.turn_samples > 0))
 const turnOptions = computed(() => turnMetrics.map(value => ({ value, label:t.value.perf[value] })))
@@ -439,6 +456,7 @@ const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background
     resetDetail()
     offset.value = pageOffset
     rows.value = []
+    clientInstances.value = []
     loadedDimension.value = undefined
     more.value = false
   }
@@ -450,7 +468,9 @@ const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background
   }
   const criteria = query.value
   if (!background) loading.value = true
-  const result = await (page === 'analytics' ? commands.getUsageSummary(criteria) : commands.listSessions(criteria, pageOffset))
+  const result = await (page === 'analytics'
+    ? (criteria.dimension==='Client'? commands.getClientUsageSummary(criteria):commands.getUsageSummary(criteria))
+    : commands.listSessions(criteria, pageOffset))
   if (!isCurrent() || request !== revision) return
   if (background) {
     preferredSession = sessionId.value || restoreSession
@@ -459,12 +479,15 @@ const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background
   loading.value = false
   if (result.status === 'error') error.value = result.error
   else {
-    if (pageOffset > 0 && !result.data.length && keepSelection) return read(0, true)
-    more.value = page === 'sessions' && result.data.length === 50
-    rows.value = result.data
+    const data=Array.isArray(result.data)?result.data:result.data.clients
+    if (pageOffset > 0 && !data.length && keepSelection) return read(0, true)
+    more.value = page === 'sessions' && data.length === 50
+    clientInstances.value=Array.isArray(result.data)?[]:result.data.instances
+    if(criteria.dimension==='Client')observedFamilies.value=[...new Set([...observedFamilies.value,...data.map(row=>row.bucket!)])]
+    rows.value = data
     loadedDimension.value = criteria.dimension
     if (criteria.model === null) {
-      modelOptions.value = [...new Set(result.data.flatMap(row => row.models))].sort()
+      modelOptions.value = [...new Set(data.flatMap(row => row.models))].sort()
     }
     if (page === 'sessions' && preferredSession) {
       const match = rows.value.find(row => row.bucket === preferredSession)
@@ -534,6 +557,12 @@ function agentName(id: string | null) {
   if (id && usageSourceNames.has(id)) return instanceLabel(id)
   return id === null ? t.value.unassigned : (agents.value.find(entry => entry.id === id)?.name ?? id)
 }
+function observedInstanceName(id:string){
+  const entry=agents.value.find(item=>item.id===id)
+  if(!entry)return agentName(id)
+  const peers=agents.value.filter(item=>item.name===entry.name)
+  return peers.length>1?entry.name+' · '+distinctPathLabels(peers.map(item=>item.root)).get(entry.root):entry.name
+}
 function projectLabel(entry:Project){ return distinguishProject(entry,projects.value) }
 function projectName(root: string | null) {
   if (root === null) return t.value.unassigned
@@ -558,6 +587,7 @@ function label(row: Group) {
   if (page === 'sessions') return uid(row.bucket)
   if (query.value.dimension === 'Model') return row.bucket ?? words.value.unknown
   if (query.value.dimension === 'Heatmap') return t.value.weekdays[Number(row.bucket![0])] + ' ' + row.bucket!.slice(2) + ':00 UTC'
+  if (query.value.dimension === 'Client') return clientInstances.value.includes(row) ? observedInstanceName(clientInstanceKey(row.bucket!).instance) : usageClientLabel(row.bucket!,words.value.unknownClient)
   if (query.value.dimension === 'Agent') return agentName(row.bucket)
   if (query.value.dimension === 'Project') return projectName(row.bucket)
   return row.bucket ?? t.value.unassigned
@@ -576,7 +606,7 @@ function heatLevel(row: Group | undefined) {
 }
 function drill(row: Group) {
   const next: Record<string, string> = {
-    start: start.value, end: end.value, agent: agent.value,
+    start: start.value, end: end.value, agent: agent.value, family: family.value, instance: instance.value,
     project: project.value, model: model.value, unknown: unknown.value, from: 'analytics', sort: 'tokens', metric:scene.value==='Heatmap'?'tokens':metricView.value,
   }
   if (origin.value === 'projects' && workspace.value) {
@@ -587,6 +617,10 @@ function drill(row: Group) {
   if (query.value.dimension === 'Model') {
     next.model = row.bucket ?? ''
     next.unknown = row.bucket === null ? '1' : ''
+  }
+  if(query.value.dimension==='Client'){
+    if(clientInstances.value.includes(row)){const key=clientInstanceKey(row.bucket!);next.family=key.family;next.instance=key.instance}
+    else next.family=row.bucket!
   }
   if (query.value.dimension === 'Agent' && !agent.value) next.agent = row.bucket!
   if (query.value.dimension === 'Project') next.project = row.bucket ?? unassigned
@@ -629,7 +663,6 @@ async function loadOptions() {
   if (!active) return
   if (instanceResult.status === 'ok') {
     agents.value = instanceResult.data
-    if (agent.value && !usageSourceNames.has(agent.value) && !agents.value.some(item => item.id === agent.value)) agent.value = ''
   }
   if (projectResult.status === 'ok') {
     projects.value = projectResult.data
@@ -729,19 +762,14 @@ if (desktop) {
     <fieldset v-show="filtersVisible" id="usage-controls" class="controls" :disabled="busy" @keydown.esc="closeFilters">
       <label>{{ t.start }}<input ref="firstDate" v-model="start" type="datetime-local" step="0.001" :aria-label="t.start"></label>
       <label>{{ t.end }}<input v-model="end" type="datetime-local" step="0.001" :aria-label="t.end"></label>
+      <label>{{ words.familyFilter }}
+        <DeckSelect v-model="family" :label="words.familyFilter" :options="familyOptions" @change="agent=instance=''"/>
+      </label>
       <label>{{ t.agent }}
         <DeckSelect
-          v-model="agent"
+          v-model="selectedLegacyInstance"
           :label="t.agent"
-          :options="[
-            { value: '', label: t.allAgents },
-            ...agents.map(entry => ({ value: entry.id, label: entry.name, title: entry.root })),
-            antigravity,
-            ...antigravityClients,
-            zcode,
-            workbuddy,
-            ...workbuddyClients,
-          ]"
+          :options="legacyOptions"
           :groups="[{
             label: words.manual,
             options: Object.values(manualSources).map(source => ({ value: source.id, label: source.name })),
@@ -852,15 +880,14 @@ if (desktop) {
         <small v-if="partial">{{ words.partial }}</small>
       </div>
 
-      <!-- Unified scene tabs + context dimension / grain + comparison metric -->
+      <!-- Compare clients directly; the old Agent dimension remains reachable
+           from an explicit saved view or legacy deep link. -->
       <div class="controls view-tabs">
         <div class="scene-switch" role="group" :aria-label="ui.t.analytics">
-          <button :aria-pressed="scene === 'Trend'" :disabled="busy" @click="selectScene('Trend')">{{ t.dimensions.Trend }}</button>
-          <button :aria-pressed="scene === 'Distribution'" :disabled="busy" @click="selectScene('Distribution')">{{ words.distribution }}</button>
-          <button :aria-pressed="scene === 'Heatmap'" :disabled="busy" @click="selectScene('Heatmap')">{{ words.heatmapShort }}</button>
-        </div>
-        <div v-if="scene === 'Distribution'" class="segmented" role="group" :aria-label="words.groupBy">
-          <button v-for="dim in distributionDims" :key="dim" :aria-pressed="dimension === dim" :disabled="busy" @click="selectDistribution(dim)">{{ t.dimensions[dim] }}</button>
+          <button v-for="dim in visibleDimensions" :key="dim"
+            :aria-pressed="dimension === dim" :disabled="busy" @click="dimension=dim">
+            {{ dim==='Heatmap'?words.heatmapShort:t.dimensions[dim] }}
+          </button>
         </div>
         <div v-if="scene === 'Trend'" class="segmented grain">
           <button v-for="(word, unit) in grainLabels" :key="unit" :disabled="busy || (unit === 'Hour' && !hourAllowed)"
@@ -1068,7 +1095,7 @@ if (desktop) {
         </template>
         <h2 v-if="page==='analytics'&&scene==='Heatmap'&&detailRows.length&&rowsReady" class="heatmap-detail-title">{{words.heatmapDetails}}</h2>
         <UsageTable v-if="page === 'analytics' && detailRows.length && rowsReady" v-model="detailMetric"
-          :ranking="ranking" :hide-switch="page === 'analytics'" @trend="groupTrend"
+          :ranking="ranking" :client-instances="clientInstances" :hide-switch="page === 'analytics'" @trend="groupTrend"
           :rows="detailRows" :label="label" :drill="drill"
           :selected="page === 'analytics' && dimension === 'Trend' ? selectedBucket : undefined"
           @back-to-trend="jumpTo(trendPanel!)"
@@ -1161,7 +1188,7 @@ table { border-collapse: collapse; width: 100%; }
 
 /* Unified scene & context toolbar */
 .view-tabs { border-bottom:1px solid var(--line); align-items:center; gap:8px 16px; padding:0 0 6px; margin:8px 0 0; border-top:none }
-.scene-switch { display:flex; align-items:center; gap:2px }
+.scene-switch { display:flex; flex-wrap:wrap; min-width:0; align-items:center; gap:2px }
 .scene-switch > button { padding:8px 12px; border-radius:0; border-bottom:2px solid transparent; font-weight:500 }
 .scene-switch > button[aria-pressed=true] { color:var(--accent); background:transparent; border-bottom-color:var(--solid); font-weight:600 }
 .context-control, .metric-control { display:flex; align-items:center; gap:8px }
