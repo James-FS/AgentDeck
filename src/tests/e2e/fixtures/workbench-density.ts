@@ -52,8 +52,14 @@ export async function densityFixture(page:Page,locale:'zh'|'en'='zh',theme:'ligh
       makeQuota(profiles[3].id,null,'Unavailable',[]),
       ...profiles.slice(4,8).map((agent,i)=>makeQuota(agent.id,null,'Available',[.16+i*.13,.28+i*.1])),
     ]
+    function family(id:string){
+      const prefix=id.split(':',1)[0]
+      return ['codex','claude-code','deepseek-harness','antigravity','workbuddy','zcode','kimi-code','opencode','gemini-cli'].includes(prefix)?prefix:'instance:'+id
+    }
     function matching(q:UsageQuery_Deserialize){
       return sessions.filter(s=>(!q.instance_id||q.instance_id===s.instance_id)
+        &&(!q.client_family||q.client_family===family(s.instance_id!))
+        &&(!q.client_instance||q.client_instance===s.instance_id)
         &&(!q.project_id||q.project_id===s.project_id)
         &&(!q.model||s.models.includes(q.model))
         &&(q.start_ms===null||s.end_ms!>=q.start_ms)
@@ -64,6 +70,8 @@ export async function densityFixture(page:Page,locale:'zh'|'en'='zh',theme:'ligh
       const d=new Date(s.end_ms!+(dimension==='LocalDay'?offset*60000:0))
       if(dimension==='Session')return s.bucket!
       if(dimension==='Agent')return s.instance_id!
+      if(dimension==='Client')return family(s.instance_id!)
+      if(dimension==='ClientInstance')return JSON.stringify([family(s.instance_id!),s.instance_id])
       if(dimension==='Project')return s.project_id!
       if(dimension==='Account')return s.account_id!
       if(dimension==='Model')return s.models[0]
@@ -107,6 +115,20 @@ export async function densityFixture(page:Page,locale:'zh'|'en'='zh',theme:'ligh
           case 'get_overview_quotas':return quotas
           case 'get_overview_summary':case 'get_tray_summary':return overview
           case 'get_usage_summary':return group(args.query as UsageQuery_Deserialize)
+          case 'get_client_usage_summary':return {clients:group({...args.query as UsageQuery_Deserialize,dimension:'Client'}),instances:group({...args.query as UsageQuery_Deserialize,dimension:'ClientInstance'})}
+          case 'get_trend_clients':case 'get_trend_models':{
+            const q=args.query as UsageQuery_Deserialize
+            const map=new Map<string,{bucket:string,client?:string,model?:string,tokens:number}>()
+            for(const row of matching(q)){
+              const key=bucket(row,q.dimension,q.utc_offset_minutes)
+              const name=command==='get_trend_clients'?family(row.instance_id!):row.models[0]
+              const id=JSON.stringify([key,name])
+              const item=map.get(id)??{bucket:key,...(command==='get_trend_clients'?{client:name}:{model:name}),tokens:0}
+              item.tokens+=(row.input_uncached??0)+(row.output_total??0)+(row.cache_read??0)+(row.cache_write??0)
+              map.set(id,item)
+            }
+            return [...map.values()]
+          }
           case 'list_sessions':{
             const q=args.query as UsageQuery_Deserialize
             if(args.offset)return []

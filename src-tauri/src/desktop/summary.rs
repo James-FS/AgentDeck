@@ -219,6 +219,8 @@ pub fn summary(
             end_ms,
             source_key: None,
             instance_id: None,
+            client_family: None,
+            client_instance: None,
             model: None,
             order_by_tokens: None,
             weekday_hour: None,

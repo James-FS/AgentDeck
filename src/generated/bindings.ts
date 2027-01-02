@@ -37,6 +37,8 @@ export const commands = {
 	importLocalUsage: (source: LocalUsageSource, root: string, options?: InvokeOptions) => typedError<RefreshUsage, UsageError>(__TAURI_INVOKE("import_local_usage", { source, root }, options)),
 	getUsageSummary: (query: UsageQuery_Deserialize, options?: InvokeOptions) => typedError<UsageGroup_Serialize[], UsageError>(__TAURI_INVOKE("get_usage_summary", { query }, options)),
 	getTrendModels: (query: UsageQuery_Deserialize, options?: InvokeOptions) => typedError<ModelBucket_Serialize[], UsageError>(__TAURI_INVOKE("get_trend_models", { query }, options)),
+	getClientUsageSummary: (query: UsageQuery_Deserialize, options?: InvokeOptions) => typedError<ClientUsage_Serialize, UsageError>(__TAURI_INVOKE("get_client_usage_summary", { query }, options)),
+	getTrendClients: (query: UsageQuery_Deserialize, options?: InvokeOptions) => typedError<ClientBucket_Serialize[], UsageError>(__TAURI_INVOKE("get_trend_clients", { query }, options)),
 	listSessions: (query: UsageQuery_Deserialize, offset: number, options?: InvokeOptions) => typedError<UsageGroup_Serialize[], UsageError>(__TAURI_INVOKE("list_sessions", { query, offset }, options)),
 	getSession: (sessionId: string, options?: InvokeOptions) => typedError<UsageGroup_Serialize | null, UsageError>(__TAURI_INVOKE("get_session", { sessionId }, options)),
 	listSessionPerformance: (sessionId: string, query: UsageQuery_Deserialize | null, offset: number, options?: InvokeOptions) => typedError<SessionPerformance_Serialize, UsageError>(__TAURI_INVOKE("list_session_performance", { sessionId, query, offset }, options)),
@@ -320,6 +322,32 @@ export type ClearScope_Serialize = {
 };
 
 export type Client = "Codex" | "ClaudeCode" | "DeepSeekHarness";
+
+export type ClientBucket = ClientBucket_Serialize | ClientBucket_Deserialize;
+
+export type ClientBucket_Deserialize = {
+	bucket: string,
+	client: string,
+	tokens?: number | null,
+};
+
+export type ClientBucket_Serialize = {
+	bucket: string,
+	client: string,
+	tokens: number | null,
+};
+
+export type ClientUsage = ClientUsage_Serialize | ClientUsage_Deserialize;
+
+export type ClientUsage_Deserialize = {
+	clients: UsageGroup_Deserialize[],
+	instances: UsageGroup_Deserialize[],
+};
+
+export type ClientUsage_Serialize = {
+	clients: UsageGroup_Serialize[],
+	instances: UsageGroup_Serialize[],
+};
 
 export type CompareError = "SameResource" | ({ UnsupportedKind: CompareSide }) & { Changed?: never; Index?: never; InvalidText?: never; Replaced?: never; Source?: never } | ({ Source: {
 	side: CompareSide,
@@ -1735,7 +1763,7 @@ export type UpdatePreview = {
 	distributions: string[],
 };
 
-export type UsageDimension = "Trend" | "Hour" | "Month" | "LocalDay" | "Model" | "Agent" | "Project" | "Account" | "Heatmap" | "Session";
+export type UsageDimension = "Trend" | "Hour" | "Month" | "LocalDay" | "Model" | "Agent" | "Client" | "ClientInstance" | "Project" | "Account" | "Heatmap" | "Session";
 
 export type UsageError = "Database" | "InvalidRange" | "InvalidRecord" | "NoSessions" | "ActiveDatabase" | "UnsupportedLayout" | "StaleCursor" | "ReadFailed";
 
@@ -1816,6 +1844,8 @@ export type UsageQuery_Deserialize = {
 	end_ms: number | null,
 	source_key?: string | null,
 	instance_id?: string | null,
+	client_family?: string | null,
+	client_instance?: string | null,
 	model?: string | null,
 	order_by_tokens?: boolean | null,
 	weekday_hour?: string | null,
@@ -1830,6 +1860,8 @@ export type UsageQuery_Serialize = {
 	end_ms: number | null,
 	source_key: string | null,
 	instance_id: string | null,
+	client_family: string | null,
+	client_instance: string | null,
 	model: string | null,
 	order_by_tokens: boolean | null,
 	weekday_hour: string | null,

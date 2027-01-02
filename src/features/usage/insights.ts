@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { ObjectDirective } from 'vue'
-import type { UsageGroup_Serialize as Group, ModelBucket_Serialize as ModelBucket } from '../../generated/bindings'
+import type { UsageGroup_Serialize as Group, ModelBucket_Serialize as ModelBucket, ClientBucket_Serialize as ClientBucket } from '../../generated/bindings'
 import { summaryTokens } from '../overview/useSummary'
 
 export type Grain = 'Hour' | 'Trend' | 'Month'
@@ -18,7 +18,7 @@ export function performanceValue(row: Group, metric: PerformanceMetric): number 
 }
 export type Bounds = { start_ms: number; end_ms: number }
 export const allTimeBounds: Bounds = { start_ms:-8_640_000_000_000_000, end_ms:8_640_000_000_000_000 }
-export const chartModes = ['total','parts','byModel','cacheTrend'] as const
+export const chartModes = ['total','parts','byModel','byClient','cacheTrend'] as const
 type ChartMode = typeof chartModes[number]
 
 // Transient UI choices survive a drill-down, not an app restart. No rows,
@@ -32,12 +32,13 @@ export const useInsightView = defineStore('insight-view', {
     analytics: 'total' as ChartMode,
     analyticsBucket: '',
     calendarOpen: false,
-    distribution: 'Model' as 'Model' | 'Agent',
-    distributionDimension: 'Model' as 'Model' | 'Agent' | 'Project',
+    distribution: 'Model' as 'Model' | 'Client',
+    clientSeries: null as string[] | null,
     analyticsSortKey: '',
     analyticsSortAsc: false,
     analyticsExpanded: [] as string[],
     analyticsScrollTop: 0,
+    analyticsTableScrollTop: 0,
     grain: 'Trend' as Grain,
     chartPage: 0,
     metric: 'tokens' as 'tokens' | 'cache' | 'performance',
@@ -243,4 +244,24 @@ export function modelSeries(rows: ModelBucket[]) {
     amounts.set(bucket,day)
   }
   return {series,amounts}
+}
+
+// Select up to three families while keeping every recorded Token in the
+// remaining segment. The page's all-client totals and scale never change.
+export function clientSeries(rows:ClientBucket[], selected:readonly string[]|null) {
+  const totals=new Map<string,number>()
+  for(const {client,tokens} of rows) totals.set(client,(totals.get(client)??0)+(tokens??0))
+  const names=[...totals.keys()].sort((a,b)=>totals.get(b)!-totals.get(a)!||a.localeCompare(b))
+  const chosen=(selected??names.slice(0,3)).filter(name=>totals.has(name)).slice(0,3)
+  const series=[...chosen]
+  if(names.some(name=>!chosen.includes(name)))series.push('*')
+  const amounts=new Map<string,Map<string,number>>()
+  for(const {bucket,client,tokens} of rows){
+    if(tokens===null)continue
+    const name=chosen.includes(client)?client:'*'
+    const day=amounts.get(bucket)??new Map<string,number>()
+    day.set(name,(day.get(name)??0)+tokens)
+    amounts.set(bucket,day)
+  }
+  return {names,chosen,series,amounts}
 }

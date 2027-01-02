@@ -10,6 +10,8 @@ mod query;
 pub(crate) mod turns;
 pub use query::*;
 #[cfg(test)]
+mod query_tests;
+#[cfg(test)]
 mod tests;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};

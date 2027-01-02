@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { RouteLocationRaw } from 'vue-router'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, Copy, Info } from 'lucide-vue-next'
@@ -7,6 +7,7 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui
 import type { UsageGroup_Serialize as Group } from '../../generated/bindings'
 import MetricSwitch from './MetricSwitch.vue'
 import { usePreferences } from '../../app/preferences'
+import { clientInstanceKey } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
 import { percent, ratio, rowExpandKey, sumKnown, useInsightView, vDrill } from './insights'
 
@@ -16,7 +17,8 @@ const props = defineProps<{
   drill: (row: Group) => RouteLocationRaw
   title: string
   selected?: string
-  ranking?: 'Model' | 'Agent' | 'Project'
+  ranking?: 'Model' | 'Agent' | 'Project' | 'Client'
+  clientInstances?: Group[]
   hideSwitch?: boolean
 }>()
 defineEmits<{ trend: [row: Group]; backToTrend: [] }>()
@@ -87,28 +89,47 @@ const number = computed(() => new Intl.NumberFormat(ui.locale, { maximumFraction
 const exactNumber = computed(() => new Intl.NumberFormat(ui.locale, { maximumFractionDigits: 0 }))
 const total = computed(() => sumKnown(props.rows.map(summaryTokens)))
 
-const items = computed(() => {
-  const entries = props.rows.map(row => ({
-    row,
-    key: rowExpandKey(row.bucket),
-    total: summaryTokens(row),
-    hitRate: ratio(row.cache_hits, row.cache_input),
-  }))
-  const key = activeSort.value
-  if (!key) return props.selected ? entries.reverse() : entries
-  const value = (item: typeof entries[number]) => key === 'total' || key === 'hitRate' ? item[key] : item.row[key]
-  return entries.sort((a, b) => {
-    const x = value(a), y = value(b)
-    if (x === null) return y === null ? 0 : 1
-    if (y === null) return -1
-    if (x === y) return (b.total ?? -1) - (a.total ?? -1)
-    return ascending.value ? x - y : y - x
+function entry(row:Group, child=false, count=0){
+  return {
+    row, child, count,
+    key: props.ranking==='Client' ? (child?'instance:':'client:')+rowExpandKey(row.bucket) : rowExpandKey(row.bucket),
+    total:summaryTokens(row), hitRate:ratio(row.cache_hits,row.cache_input),
+  }
+}
+type Entry=ReturnType<typeof entry>
+function sortEntries(entries:Entry[]){
+  const key=activeSort.value
+  if(!key)return props.selected?entries.reverse():entries
+  const value=(item:Entry)=>key==='total'||key==='hitRate'?item[key]:item.row[key]
+  return entries.sort((a,b)=>{
+    const x=value(a),y=value(b)
+    if(x===null)return y===null?0:1
+    if(y===null)return -1
+    if(x===y)return (b.total??-1)-(a.total??-1)
+    return ascending.value?x-y:y-x
   })
+}
+const instancesByClient=computed(()=>{
+  const map=new Map<string,Group[]>()
+  for(const row of props.clientInstances??[]){
+    const {family}=clientInstanceKey(row.bucket!)
+    const peers=map.get(family)??[]
+    peers.push(row);map.set(family,peers)
+  }
+  return map
+})
+const items=computed(()=>{
+  const count=(row:Group)=>props.ranking==='Client'?(instancesByClient.value.get(row.bucket!)?.length??0):0
+  const parents=sortEntries(props.rows.map(row=>entry(row,false,count(row))))
+  if(props.ranking!=='Client')return parents
+  return parents.flatMap(item=>item.count>1&&isExpanded(item.key)
+    ? [item,...sortEntries(instancesByClient.value.get(item.row.bucket!)!.map(row=>entry(row,true)))]
+    : [item])
 })
 
 const maxSpeed = computed(() => {
   const field = turns.value ? 'turn_tps' : estimated.value ? 'estimated_tps' : 'measured_tps'
-  return props.rows.reduce((max, row) => Math.max(max, row[field] ?? 0), 0)
+  return [...props.rows,...(props.clientInstances??[])].reduce((max,row)=>Math.max(max,row[field]??0),0)
 })
 
 function display(value: number | null) {
@@ -176,6 +197,9 @@ watch(turns, () => {
 
 // Keep the chosen period in the table viewport without moving the chart or focus.
 const scroller = ref<HTMLElement>()
+const restoreTableScroll=viewState.returning
+onMounted(()=>{if(restoreTableScroll&&scroller.value)scroller.value.scrollTop=viewState.analyticsTableScrollTop})
+function saveTableScroll(){if(scroller.value)viewState.analyticsTableScrollTop=scroller.value.scrollTop}
 watch([scroller, () => props.selected, mode], ([pane, selected]) => {
   if (!pane || !selected) return
   const row = pane.querySelector('tr[aria-current]')?.getBoundingClientRect()
@@ -228,7 +252,7 @@ const sortable = computed(() => [
   </div>
 
   <!-- Unified sortable comparison table for Distribution (Model / Agent / Project) -->
-  <div v-if="ranking" ref="scroller" class="scroll" tabindex="0" :aria-label="title" role="region">
+  <div v-if="ranking" ref="scroller" class="scroll" tabindex="0" @scroll.passive="saveTableScroll" :aria-label="title" role="region">
     <table class="metrics comparison" :class="[mode, { turns, emptyTiming: noTiming }]" :aria-label="title">
       <thead>
         <tr>
@@ -239,7 +263,7 @@ const sortable = computed(() => [
                 {{ ui.t.layout.tokens }}<component :is="activeSort !== 'total' ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
               </button>
             </th>
-            <th scope="col" class="share-col">{{ words.shareOfTotal }}</th>
+            <th scope="col" class="share-col">{{ ranking==='Client'?words.observedScope:words.shareOfTotal }}</th>
             <th scope="col" :aria-sort="order('requests')">
               <button :aria-label="words.changeSort + ' · ' + t.requests" @click="toggle('requests')">
                 {{ t.requests }}<component :is="activeSort !== 'requests' ? ArrowUpDown : ascending ? ArrowUp : ArrowDown" :size="14" aria-hidden="true"/>
@@ -308,19 +332,19 @@ const sortable = computed(() => [
       </thead>
       <tbody>
         <template v-for="item in items" :key="item.key">
-          <tr class="summary-row" :class="{ expanded: isExpanded(item.key) }" @click="toggleExpand(item.key)">
-            <th scope="row" :title="label(item.row)">
+          <tr class="summary-row" :class="{ expanded: isExpanded(item.key), 'client-instance':item.child }" :data-family="ranking==='Client'?(item.child?clientInstanceKey(item.row.bucket!).family:item.row.bucket):undefined" :data-instance="item.child?clientInstanceKey(item.row.bucket!).instance:undefined" @click="toggleExpand(item.key)">
+            <th scope="row" :title="item.child?clientInstanceKey(item.row.bucket!).instance:ranking==='Client'?item.row.bucket!:label(item.row)">
               <button type="button" class="expand-trigger"
                 :aria-expanded="isExpanded(item.key)"
                 :aria-label="(isExpanded(item.key) ? words.collapseRow : words.expandRow) + ' · ' + label(item.row)"
                 @click.stop="toggleExpand(item.key)">
                 <component :is="isExpanded(item.key) ? ChevronDown : ChevronRight" :size="14" aria-hidden="true"/>
-                <span class="group-name">{{ label(item.row) }}</span>
+                <span class="group-name">{{ label(item.row) }}<small v-if="item.count>1" class="instance-count">{{ words.instanceCount(item.count) }}</small></span>
               </button>
             </th>
             <template v-if="mode === 'tokens'">
               <td :data-name="ui.t.layout.tokens" :title="item.row.complete_tokens < item.row.requests ? words.partial : undefined">
-                <strong>{{ displayExact(item.total) }}</strong>
+                <strong>{{ displayExact(item.total) }}</strong><small v-if="ranking==='Client' && item.row.complete_tokens < item.row.requests" :title="words.partial">{{ item.row.complete_tokens }}/{{ item.row.requests }} {{ words.partialCount }}</small>
               </td>
               <td class="share-cell" :data-name="words.shareOfTotal">
                 <div class="share-meter">
@@ -389,10 +413,11 @@ const sortable = computed(() => [
               </td>
             </template>
             <td @click.stop>
-              <RouterLink v-drill="'detail'" :to="drill(item.row)" class="row-action">{{ t.openSessions }}<ChevronRight :size="13" aria-hidden="true"/></RouterLink>
+              <button v-if="item.count>1&&isExpanded(item.key)" type="button" class="client-trend" :title="words.showGroupTrend.Client" :aria-label="words.showGroupTrend.Client + ' · ' + label(item.row)" @click="$emit('trend',item.row)"><ChartNoAxesCombined :size="14" aria-hidden="true"/></button>
+              <RouterLink v-drill="'detail'" :to="drill(item.row)" class="row-action" @click="saveTableScroll">{{ t.openSessions }}<ChevronRight :size="13" aria-hidden="true"/></RouterLink>
             </td>
           </tr>
-          <tr v-if="isExpanded(item.key)" class="detail-row">
+          <tr v-if="isExpanded(item.key) && item.count<=1" class="detail-row">
             <td :colspan="distColCount">
               <div class="expanded-panel">
                 <dl class="detail-inline">
@@ -435,10 +460,10 @@ const sortable = computed(() => [
                     {{ copiedKey === item.key ? words.copied : words.copyExact }}
                   </button>
                   <button type="button" class="trend-btn"
-                    :aria-label="words.showGroupTrend[ranking] + ' · ' + label(item.row)"
+                    :aria-label="words.showGroupTrend[item.child?'ClientInstance':ranking] + ' · ' + label(item.row)"
                     @click="$emit('trend', item.row)">
                     <ChartNoAxesCombined :size="14" aria-hidden="true"/>
-                    {{ words.showGroupTrend[ranking] }}
+                    {{ words.showGroupTrend[item.child?'ClientInstance':ranking] }}
                   </button>
                 </div>
               </div>
@@ -540,6 +565,10 @@ const sortable = computed(() => [
 .metrics thead th[aria-sort] { color:var(--accent) }
 .metrics tbody th { min-width:144px; max-width:260px; overflow-wrap:anywhere; font-weight:500 }
 .metrics tbody tr.summary-row { cursor:pointer }
+.client-instance .expand-trigger { padding-inline-start:var(--s-5); font-weight:400 }
+.instance-count { color:var(--quiet); font-size:var(--small); font-weight:400 }
+.client-trend { min-height:24px; margin-inline-end:var(--s-2); padding:2px; background:transparent; border-color:transparent }
+
 .metrics tbody tr:not(.detail-row):is(:hover,:focus-within) { background:var(--panel) }
 .metrics tbody tr.expanded,
 .metrics tbody tr.expanded th:first-child { background:var(--panel) }
