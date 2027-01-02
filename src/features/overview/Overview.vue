@@ -304,7 +304,7 @@ async function open(target: DesktopTarget) {
 
           <section v-if="selectedRow || historyLoading || breakdownLoading || breakdownError" class="distribution">
             <div class="panel-head">
-              <h2>{{ t.dayShare }} <small v-if="dimension === 'Client' && breakdown.length > 5">{{ t.topFive }}</small></h2>
+              <h2>{{ t.dayShare(selected, isToday) }} <small v-if="dimension === 'Client' && breakdown.length > 5">{{ t.topFive }}</small></h2>
               <div v-if="selectedRow" class="segmented pair">
                 <button :aria-pressed="dimension === 'Model'" :disabled="!selectedRow.models.length" @click="viewState.distribution = 'Model'">{{ t.models }}</button>
                 <button :aria-pressed="dimension === 'Client'" @click="viewState.distribution = 'Client'">{{ t.clients }}</button>
