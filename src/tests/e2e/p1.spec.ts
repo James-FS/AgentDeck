@@ -34,7 +34,7 @@ async function assertAppearance(page: Page, locale: Locale, theme: Theme) {
       mainWidth: main.clientWidth,
       mainScrollWidth: main.scrollWidth,
       fontSizes: visible.map(element => getComputedStyle(element).fontSize),
-      iconSizes,
+      iconSizes, settings:!!main.querySelector('.settings-layout'),
     }
   })
 
@@ -44,7 +44,8 @@ async function assertAppearance(page: Page, locale: Locale, theme: Theme) {
   const fontSizes = [...new Set(appearance.fontSizes)].map(size => Number.parseFloat(size))
   expect(fontSizes.length).toBeLessThanOrEqual(5)
   expect(Math.max(...fontSizes) / Math.min(...fontSizes)).toBeLessThanOrEqual(2)
-  expect(new Set(appearance.iconSizes).size).toBeLessThanOrEqual(3)
+  // Settings uses row icons (20), category/control icons (16), and inline help (14) in addition to the rail.
+  expect(new Set(appearance.iconSizes).size).toBeLessThanOrEqual(appearance.settings ? 4 : 3)
 }
 
 async function splitWidths(page: Page) {
@@ -133,7 +134,11 @@ for (const locale of locales) {
             }
 
             if (route.path === 'settings') {
-              await expect(page.getByRole('radio')).toHaveCount(6)
+              await expect(page.getByRole('radio')).toHaveCount(3)
+              await expect(page.getByRole('radiogroup', {name:locale.id==='zh'?'主题':'Theme'})).toBeVisible()
+              await page.goto('/#/settings#general')
+              await expect(page.getByRole('radio')).toHaveCount(3)
+              await expect(page.getByRole('radiogroup', {name:locale.id==='zh'?'语言':'Language'})).toBeVisible()
             }
 
             await page.screenshot({ path: testInfo.outputPath(`${route.path}.png`) })
@@ -259,6 +264,7 @@ test('theme and language controls change the rendered page', async ({ page }) =>
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   const lightBackground = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   expect(lightBackground).not.toBe(darkBackground)
+  await page.goto('/#/settings#general')
   await page.getByRole('radio', { name: 'English' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page.locator('h1').first()).toHaveText('Settings')
@@ -278,8 +284,7 @@ test('theme radio arrow keys select immediately and preserve language radio sele
   const themeGroup = page.getByRole('radiogroup', { name: 'Theme' })
   const system = themeGroup.getByRole('radio', { name: 'System' })
   const light = themeGroup.getByRole('radio', { name: 'Light' })
-  await page.locator('nav a').last().focus()
-  await page.keyboard.press('Tab')
+  await system.focus()
   await expect(system).toBeFocused()
 
   await page.keyboard.press('ArrowRight')
@@ -295,9 +300,10 @@ test('theme radio arrow keys select immediately and preserve language radio sele
   const material = page.getByRole('switch', { name: 'Liquid Glass' })
   await expect(material).toBeFocused()
   await expect(material).toHaveAttribute('aria-checked', 'false')
-  await page.keyboard.press('Tab')
+  await page.goto('/#/settings#general')
   const languageGroup = page.getByRole('radiogroup', { name: 'Language' })
   const systemLanguage = languageGroup.getByRole('radio', { name: 'System' })
+  await systemLanguage.focus()
   await expect(systemLanguage).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(100)

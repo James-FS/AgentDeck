@@ -122,7 +122,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
 const pages = {
   overview: '.overview .share', skills: '.detail-hero', plugins: '.resource-detail', mcp: '.resource-detail',
   instructions: '.instruction-controls', clients: '.quota-block', projects: '.project-links',
-  analytics: '.metrics-head', sessions: '.session-heading', history: '.operation', settings: '.settings-nav',
+  analytics: '.metrics-head', sessions: '.session-heading', history: '.operation', settings: '.settings-page',
   'skills?library=': '.library-actions',
 }
 
@@ -299,8 +299,8 @@ test('command menu restores focus and the keyboard can move across resource rows
   await expect(page.getByRole('dialog').getByRole('option', { selected: true })).toHaveText('Settings')
   await page.keyboard.press('Enter')
   await expect(page.locator('.settings-nav')).toBeVisible()
-  await page.getByRole('button', { name: 'Version and updates' }).click()
-  await expect(page.locator('#version')).toBeFocused()
+  await page.getByRole('button', { name: 'About', exact:true }).click()
+  await expect(page.locator('.settings-category-heading')).toBeFocused()
   await expect(page.locator('.settings-nav button').first()).toBeInViewport({ ratio: 1 })
 })
 
@@ -814,7 +814,7 @@ test('reduced transparency disables glass blur without changing the preference',
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
   await expect(header).toHaveCSS('backdrop-filter', 'none')
-  await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('switch',{name:'Liquid Glass'})).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('#glass-description span')).toBeVisible()
 })
 
@@ -890,4 +890,27 @@ test('client quota and scoped navigation preserve the instance through analytics
   await expect(page.locator('body')).toHaveAttribute('data-copied-session','session-01')
   await page.locator('.origin').click()
   await expect(page.locator('.entity.located h2')).toBeFocused()
+})
+
+test('compact settings retain the category chooser and navigate existing anchors', async ({ page }) => {
+  await desktop(page,'en','dark')
+  await page.setViewportSize({width:640,height:600})
+  await page.goto('/#/settings#version')
+  const chooser=page.getByRole('combobox',{name:'Settings category'})
+  await expect(chooser).toBeInViewport({ratio:1})
+  await expect(page.getByRole('heading',{name:'About',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Check for updates'})).toBeVisible()
+  await expect(page.getByRole('switch',{name:'Liquid Glass'})).toHaveCount(0)
+  await chooser.press('Enter')
+  await page.getByRole('option',{name:'General',exact:true}).click()
+  await expect(page).toHaveURL(/#\/settings#general$/)
+  await expect(chooser).toBeInViewport({ratio:1})
+  await expect(page.getByRole('radiogroup',{name:'Language'})).toBeVisible()
+  await page.goto('/#/settings#extensions')
+  await expect(page.locator('#extensions').getByRole('link',{name:'Extension Center'})).toBeInViewport()
+  await expect(chooser).toBeInViewport({ratio:1})
+  await page.goto('/#/settings#paths')
+  await expect(page.locator('#paths')).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Collection and data'})).toBeVisible()
+  expect(await page.locator('main').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0)
 })
