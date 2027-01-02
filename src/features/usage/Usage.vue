@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { isTauri } from '@tauri-apps/api/core'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Copy, Check, ListFilter, MessagesSquare, RefreshCw, ChevronLeft, ChevronRight, X } from 'lucide-vue-next'
-import { antigravity, antigravityClients, clientOf, instanceLabel, localTime, manualSources, usageSourceNames, workbuddy, workbuddyClients, zcode } from '../../shared/display'
+import { antigravity, antigravityClients, clientOf, instanceLabel, localTime, manualSources, projectLabel as distinguishProject, recordedSessionId, shortSessionId, usageSourceNames, workbuddy, workbuddyClients, zcode } from '../../shared/display'
 import { summaryTokens, tokenParts } from '../overview/useSummary'
 import { dismissMenu } from '../../shared/menu'
 import ChooseDirectory from '../../shared/ChooseDirectory.vue'
@@ -141,6 +141,21 @@ const rowsReady = computed(() => rows.value.length > 0 && loadedDimension.value 
 const session = ref<Group>()
 const sessionId = ref('')
 const detailFull = ref(false)
+const detailLoading = ref(false)
+const compactSessionDetail = ref(false)
+let restoreFiltersOnBack=false
+const detailBack = ref<HTMLButtonElement>()
+const sessionPane = ref<HTMLElement>()
+async function returnToSessionList(){
+  compactSessionDetail.value=false
+  if(restoreFiltersOnBack)filtersOpen.value=true
+  restoreFiltersOnBack=false
+  await nextTick()
+  const pane=sessionPane.value
+  const selected=pane?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')??pane?.querySelector<HTMLButtonElement>('.session-list button')
+  if(selected){selected.focus({preventScroll:true});selected.scrollIntoView({block:'nearest'})}
+  else pane?.focus({preventScroll:true})
+}
 const copiedId = ref('')
 const copyError = ref(false)
 const heatCell = savedText(key + '.heatCell')
@@ -201,14 +216,20 @@ const filterToggle = ref<HTMLButtonElement>()
 const firstDate = ref<HTMLInputElement>()
 const filtersVisible = computed(() => filtersOpen.value || !validRange.value)
 async function showDates() {
+  restoreFiltersOnBack=false
   filtersOpen.value = true
   await nextTick()
   firstDate.value?.focus()
 }
 function closeFilters() {
   if (!validRange.value) return
+  restoreFiltersOnBack=false
   filtersOpen.value = false
   filterToggle.value?.focus()
+}
+function toggleFilters(){
+  restoreFiltersOnBack=false
+  filtersOpen.value=!filtersOpen.value
 }
 const timezoneLabel = computed(() => localTimezoneLabel())
 const rangeLabel = computed(() => {
@@ -259,10 +280,29 @@ const rowsByBucket = computed(() => new Map(rows.value.map(row => [row.bucket, r
 const scopedSession = computed(() => rows.value.find(row => row.bucket === sessionId.value))
 const fullSession = computed(() => detailFull.value || !scopedSession.value)
 const sessionDetails = computed(() => session.value ? (fullSession.value ? session.value : scopedSession.value) : undefined)
+const scopeTimeDiffers=computed(()=>!!scopedSession.value&&!!session.value
+  &&(scopedSession.value.start_ms!==session.value.start_ms||scopedSession.value.end_ms!==session.value.end_ms))
+const scopeCompareKeys=['requests','input_uncached','output_total','cache_read','cache_write','reasoning','cache_samples','cache_hits','cache_input',
+  'complete_tokens','measured_samples','estimated_samples','ttft_samples','duration_samples','turn_samples','avg_ttft_ms','avg_request_ms','measured_tps','estimated_tps','avg_turn_ms','avg_turn_ttft_ms','turn_tps'] as const
+const scopeDiffers=computed(()=>!!scopedSession.value&&!!session.value&&(scopeTimeDiffers.value
+  ||scopeCompareKeys.some(key=>scopedSession.value![key]!==session.value![key])))
+function recordRange(row:Group){
+  const stamp=(ms:number|null)=>ms===null?t.value.unavailable:new Date(ms).toISOString().replace('T',' ').replace(/(?:\.000)?Z$/,'')
+  const first=stamp(row.start_ms),last=stamp(row.end_ms)
+  return first+' → '+(row.start_ms!==null&&row.end_ms!==null&&first.slice(0,10)===last.slice(0,10)?last.slice(11):last)+' UTC'
+}
+function recordSpan(row:Group){
+  if(row.start_ms===null||row.end_ms===null||row.end_ms<row.start_ms)return t.value.unavailable
+  const seconds=(row.end_ms-row.start_ms)/1000
+  const unit=seconds>=3600?'hour':seconds>=60?'minute':'second'
+  const scale={hour:3600,minute:60,second:1}[unit]
+  return new Intl.NumberFormat(ui.locale,{style:'unit',unit,unitDisplay:'short',maximumFractionDigits:1}).format(seconds/scale)
+}
 const kpiRows = computed(() => page === 'sessions'
   ? (sessionDetails.value ? [sessionDetails.value] : [])
   : rows.value)
-const detailRows = computed(() => heatCell.value ? rows.value.filter(row => row.bucket === heatCell.value) : rows.value)
+const detailRows = computed(() => dimension.value==='Heatmap'&&heatCell.value ? rows.value.filter(row => row.bucket === heatCell.value) : rows.value)
+const detailMetric = computed({get:()=>scene.value==='Heatmap'?'tokens' as const:metricView.value,set:(value:typeof metricView.value)=>{if(scene.value!=='Heatmap')metricView.value=value}})
 const selectedHeatRow = computed(() => dimension.value === 'Heatmap' && heatCell.value ? rowsByBucket.value.get(heatCell.value) : undefined)
 const rangeTokens = computed(() => sumKnown(kpiRows.value.map(summaryTokens)))
 const cache = computed(() => cacheStats(kpiRows.value))
@@ -367,6 +407,10 @@ function resetDetail() {
   session.value = undefined
   sessionId.value = ''
   detailFull.value = false
+  detailLoading.value = false
+  compactSessionDetail.value = false
+  if(restoreFiltersOnBack)filtersOpen.value=true
+  restoreFiltersOnBack=false
   copiedId.value = ''
   copyError.value = false
   heatCell.value = ''
@@ -387,7 +431,8 @@ async function restoreScroll() {
 }
 type ReadRequest = { pageOffset: number; keepSelection: boolean; background: boolean }
 const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background }: ReadRequest, isCurrent) => {
-  let preferredSession = keepSelection ? sessionId.value || restoreSession : null
+  let preferredSession = keepSelection ? restoreSession || sessionId.value : null
+  const explicitSession=page==='sessions'&&!!restoreSession&&queryValue('session')===restoreSession
   let preferredHeatCell = keepSelection ? heatCell.value || restoreHeatCell : ''
   const request = ++revision
   if (!background) {
@@ -423,7 +468,7 @@ const readQueue = useRefreshQueue(async ({ pageOffset, keepSelection, background
     }
     if (page === 'sessions' && preferredSession) {
       const match = rows.value.find(row => row.bucket === preferredSession)
-      const target = match?.bucket ?? (origin.value === 'monitor' ? preferredSession : rows.value[0]?.bucket)
+      const target = match?.bucket ?? (origin.value === 'monitor'||explicitSession ? preferredSession : rows.value[0]?.bucket)
       localStorage.removeItem(key + '.session')
       if (target) void openSession(target, background && target === sessionId.value)
       else if (background) resetDetail()
@@ -453,52 +498,50 @@ async function openSession(id: string, background = false) {
   const request = ++detailRevision
   if (sessionId.value !== id) { detailFull.value = false; copiedId.value = ''; copyError.value = false }
   sessionId.value = id
-  if (!background) session.value = undefined
+  if (!background) {
+    session.value=undefined
+    detailLoading.value=true
+    compactSessionDetail.value=true
+    void nextTick(()=>{
+      if(request===detailRevision&&detailBack.value?.offsetParent){
+        if(filtersOpen.value&&validRange.value){restoreFiltersOnBack=true;filtersOpen.value=false}
+        detailBack.value.focus({preventScroll:true})
+      }
+    })
+  }
   error.value = undefined
   missing.value = false
-  const result = await commands.getSession(id)
-  if (request !== detailRevision) return
-  if (result.status === 'error') error.value = result.error
-  else if (result.data === null) { session.value = undefined; missing.value = true }
-  else {
-    session.value = result.data
-    localStorage.setItem(key + '.session', id)
+  try{
+    const result = await commands.getSession(id)
+    if (request !== detailRevision || !active) return
+    if (result.status === 'error') error.value = result.error
+    else if (result.data === null) { session.value = undefined; missing.value = true; localStorage.removeItem(key+'.session') }
+    else {
+      session.value = result.data
+      localStorage.setItem(key + '.session', id)
+    }
+  }catch(failure){
+    console.error(failure)
+    if(request===detailRevision&&active)error.value='ReadFailed'
+  }finally{
+    if(request===detailRevision&&active)detailLoading.value=false
   }
 }
 function uid(bucket: string | null) {
-  if (bucket === null) return t.value.unassigned
-  const [, id]: [string, string] = JSON.parse(bucket)
-  return id
+  return recordedSessionId(bucket)??t.value.unassigned
 }
 function agentName(id: string | null) {
   if (id && usageSourceNames.has(id)) return instanceLabel(id)
   return id === null ? t.value.unassigned : (agents.value.find(entry => entry.id === id)?.name ?? id)
 }
-function projectLabel(entry: Project) {
-  const peers = projects.value.filter(other => other.root !== entry.root && other.name === entry.name)
-  if (!peers.length) return entry.name
-  // Choose the shortest distinguishing path suffix; a full path remains in the
-  // selector title and in the backing query, never used as an identity by label.
-  const parts = (item: Project) => {
-    const segments = item.root.split(/[\\/]+/).filter(Boolean)
-    if (segments.at(-1)?.toLowerCase() === item.name.toLowerCase()) segments.pop()
-    return segments
-  }
-  const own = parts(entry)
-  const others = peers.map(parts)
-  for (let depth = 1; depth <= own.length; depth++) {
-    const tail = own.slice(-depth).join('/')
-    if (others.every(other => other.slice(-depth).join('/').toLowerCase() !== tail.toLowerCase())) return entry.name + ' · ' + tail
-  }
-  return entry.name + ' · ' + entry.root
-}
+function projectLabel(entry:Project){ return distinguishProject(entry,projects.value) }
 function projectName(root: string | null) {
   if (root === null) return t.value.unassigned
   const project = projects.value.find(entry => entry.root === root)
   return project ? projectLabel(project) : root
 }
 function sessionName(row: Group) {
-  return row.project_id === null ? agentName(row.instance_id) : projectName(row.project_id)
+  return row.bucket===null?t.value.session:shortSessionId(uid(row.bucket))
 }
 async function copySessionId() {
   if (!session.value) return
@@ -534,7 +577,7 @@ function heatLevel(row: Group | undefined) {
 function drill(row: Group) {
   const next: Record<string, string> = {
     start: start.value, end: end.value, agent: agent.value,
-    project: project.value, model: model.value, unknown: unknown.value, from: 'analytics', sort: 'tokens', metric:metricView.value,
+    project: project.value, model: model.value, unknown: unknown.value, from: 'analytics', sort: 'tokens', metric:scene.value==='Heatmap'?'tokens':metricView.value,
   }
   if (origin.value === 'projects' && workspace.value) {
     next.workspace = workspace.value
@@ -615,11 +658,15 @@ async function revealSection() {
 onMounted(revealSection)
 watch(() => route.hash, revealSection, { flush: 'post' })
 if (desktop) {
-  watch(query, () => {
+  watch([query,()=>page==='sessions'?route.query:undefined], ([criteria,location],[previousCriteria,previousLocation]) => {
+    if(route.name!==page)return
+    const target=location!==previousLocation&&typeof location?.session==='string'&&location.session?location.session:undefined
+    if(criteria===previousCriteria&&!target)return
+    if(target)restoreSession=target
     if (page === 'analytics') chartPage.value = 0
     action.value = undefined
     cleared.value = false
-    void read()
+    void read(0,!!target)
   })
   void read(Object.keys(route.query).length ? 0 : offset.value, true)
   watch(() => state.usageChange, change => {
@@ -655,14 +702,14 @@ if (desktop) {
     </template>
   </header>
   <article v-if="!desktop"><p>{{ t.desktop }}</p></article>
-  <article v-else ref="rootEl" class="usage" :class="{ sessions: page === 'sessions' }" @click="saveScroll">
+  <article v-else ref="rootEl" class="usage" :class="{ sessions: page === 'sessions', 'show-session-detail':page==='sessions'&&compactSessionDetail }" @click="saveScroll">
     <div class="periods">
       <button v-for="[presetKey, days] in presets" :key="presetKey" :aria-pressed="matchesPeriod(days)" :disabled="busy" @click="choosePeriod(days)">{{ ui.t.layout[presetKey] }}</button>
       <button class="date-range"
         :title="words.rangeUtc + ': ' + utcRangeSummary" :disabled="busy" @click="showDates">
         <CalendarDays :size="14" aria-hidden="true"/>{{ page === 'analytics' ? rangeLabel + ' · ' + timezoneLabel : (start || end ? utcRangeSummary : ui.t.layout.all + ' · UTC') }}
       </button>
-      <button ref="filterToggle" class="filter-toggle control" :aria-expanded="filtersVisible" :disabled="!validRange" aria-controls="usage-controls" @click="filtersOpen = !filtersOpen">
+      <button ref="filterToggle" class="filter-toggle control" :aria-expanded="filtersVisible" :disabled="!validRange" aria-controls="usage-controls" @click="toggleFilters">
         <ListFilter :size="14" aria-hidden="true"/>{{ filtersVisible ? ui.t.layout.hideFilters : ui.t.layout.filters }}<template v-if="activeFilterCount"> ({{ activeFilterCount }})</template>
       </button>
       <template v-if="narrowed && !filtersVisible">
@@ -763,40 +810,42 @@ if (desktop) {
 
     <p v-if="loading" role="status">{{ t.read }}</p>
     <p v-if="error" role="alert">{{ t.errors[error] }}</p>
-    <div v-if="!loading && !error && !rows.length" class="empty-state">
-      <p role="status">{{ t.noData }}</p>
-      <button v-if="start || end || narrowed" class="ghost" @click="choosePeriod(0); clearFilters()">{{ ui.t.layout.resetRange }}</button>
-      <RouterLink v-else :to="{ name: 'settings', hash: '#background' }">{{ ui.t.desktop.background }}</RouterLink>
-    </div>
 
-    <template v-if="page === 'analytics' && rowsReady">
-      <!-- Range KPIs: fixed left-aligned layout across all scenes to prevent layout shift -->
-      <div class="metrics-head" :class="metricView">
-        <template v-if="metricView === 'tokens'">
-          <div class="total-tokens">
-            <small>{{ ui.t.layout.tokens }}</small>
-            <strong>{{ display(rangeTokens) }}</strong>
-          </div>
-          <div :title="words.requestHelp"><small>{{ t.requests }}</small><strong>{{ display(requests) }}</strong></div>
-          <div><small>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
-        </template>
-        <template v-else-if="metricView === 'cache'">
-          <div class="total-tokens" :title="words.cacheHelp">
-            <small>{{ words.hitRate }}</small>
-            <strong>{{ percent(cache.rate) }}</strong>
-          </div>
-          <div><small>{{ words.hits }}</small><strong>{{ display(cache.hits) }}</strong></div>
-          <div><small>{{ words.eligible }}</small><strong>{{ display(cache.input) }}</strong></div>
-          <div><small>{{ words.coverage }}</small><strong>{{ display(cache.samples) }} / {{ display(requests) }}</strong></div>
-        </template>
-        <template v-else>
-          <div class="total-tokens"><small>{{ perf.records }}</small><strong>{{ display(requests) }}</strong></div>
-          <div v-if="turnTotal"><small>{{ perf.turnCount }}</small><strong>{{ display(turnTotal) }}</strong></div>
-          <div><small>{{ perf.coverage }}</small><strong>{{ requests ? percent(measuredTotal / requests) : t.unavailable }}</strong></div>
-          <div><small>{{ perf.unavailable }}</small><strong>{{ display(unavailableTotal) }}</strong></div>
-        </template>
+    <template v-if="page === 'analytics'">
+      <div class="analytics-metrics">
+        <div v-if="scene!=='Heatmap'" class="metric-control"><MetricSwitch v-model="metricView"/></div>
+        <div v-if="rowsReady" class="metrics-head" :class="scene==='Heatmap'?'activity':metricView">
+          <template v-if="scene==='Heatmap'">
+            <div class="total-tokens" :title="words.requestHelp"><small>{{t.requests}}</small><strong>{{display(requests)}}</strong></div>
+            <div><small>{{words.heatmapSlots}}</small><strong>{{display(rows.filter(row=>row.requests>0).length)}}</strong></div>
+            <div><small>{{words.heatmapPeak}}</small><strong>{{display(requestPeak)}}</strong></div>
+          </template>
+          <template v-else-if="metricView === 'tokens'">
+            <div class="total-tokens">
+              <small>{{ ui.t.layout.tokens }}</small>
+              <strong>{{ display(rangeTokens) }}</strong>
+            </div>
+            <div :title="words.requestHelp"><small>{{ t.requests }}</small><strong>{{ display(requests) }}</strong></div>
+            <div><small>{{ t.tokens.output_total }}</small><strong>{{ display(total('output_total')) }}</strong></div>
+          </template>
+          <template v-else-if="metricView === 'cache'">
+            <div class="total-tokens" :title="words.cacheHelp">
+              <small>{{ words.hitRate }}</small>
+              <strong>{{ percent(cache.rate) }}</strong>
+            </div>
+            <div><small>{{ words.hits }}</small><strong>{{ display(cache.hits) }}</strong></div>
+            <div><small>{{ words.eligible }}</small><strong>{{ display(cache.input) }}</strong></div>
+            <div><small>{{ words.coverage }}</small><strong>{{ display(cache.samples) }} / {{ display(requests) }}</strong></div>
+          </template>
+          <template v-else>
+            <div class="total-tokens"><small>{{ perf.records }}</small><strong>{{ display(requests) }}</strong></div>
+            <div v-if="turnTotal"><small>{{ perf.turnCount }}</small><strong>{{ display(turnTotal) }}</strong></div>
+            <div><small>{{ perf.coverage }}</small><strong>{{ requests ? percent(measuredTotal / requests) : t.unavailable }}</strong></div>
+            <div><small>{{ perf.unavailable }}</small><strong>{{ display(unavailableTotal) }}</strong></div>
+          </template>
+        </div>
       </div>
-      <div v-if="metricView === 'tokens'" class="breakdown-strip" :class="{ 'with-legend': scene === 'Trend' && viewState.analytics === 'parts' }">
+      <div v-if="rowsReady && scene!=='Heatmap' && metricView === 'tokens'" class="breakdown-strip" :class="{ 'with-legend': scene === 'Trend' && viewState.analytics === 'parts' }">
         <span v-for="part in breakdownParts" :key="part" :data-kind="part">{{ t.tokens[part] }} <strong>{{ display(total(part)) }}</strong></span>
         <span v-if="reasoningTotal !== null">{{ t.tokens.reasoning }} <strong>{{ display(reasoningTotal) }}</strong></span>
         <small>{{ t.reasoningNote }}</small>
@@ -817,12 +866,9 @@ if (desktop) {
           <button v-for="(word, unit) in grainLabels" :key="unit" :disabled="busy || (unit === 'Hour' && !hourAllowed)"
             :title="unit === 'Hour' && !hourAllowed ? words.hourHint : undefined" :aria-pressed="interval === unit" @click="grain = unit">{{ words[word] }}</button>
         </div>
-        <div class="metric-control">
-          <MetricSwitch v-model="metricView"/>
-        </div>
       </div>
 
-      <div v-if="scene === 'Trend'" class="trend-layout" :class="{ 'with-calendar': query.dimension === 'Trend' && viewState.calendarOpen }">
+      <div v-if="scene === 'Trend' && rowsReady" class="trend-layout" :class="{ 'with-calendar': query.dimension === 'Trend' && viewState.calendarOpen }">
         <section ref="trendPanel" tabindex="-1" class="trend-panel" :aria-label="chartTitle">
           <TrendChart v-model:selected="selectedBucket" :rows="rows" :dates="timeline.keys" :query="chartQuery" :title="chartTitle"
             :available-modes="chartSubModes" :performance-metric="metricView === 'performance' ? performanceMetric : undefined">
@@ -874,6 +920,12 @@ if (desktop) {
       </div>
     </template>
 
+    <div v-if="!loading && !error && !rows.length" class="empty-state">
+      <p role="status">{{ t.noData }}</p>
+      <button v-if="start || end || narrowed" class="ghost" @click="choosePeriod(0); clearFilters()">{{ ui.t.layout.resetRange }}</button>
+      <RouterLink v-else :to="{ name: 'settings', hash: '#background' }">{{ ui.t.desktop.background }}</RouterLink>
+    </div>
+
     <div v-if="page === 'analytics' && query.dimension === 'Heatmap' && rowsReady" class="scroll" role="region" :aria-label="t.heatmapLabel" tabindex="0">
       <table class="heatmap" :aria-label="t.heatmapLabel">
         <caption>{{ t.heatmapLabel }}</caption>
@@ -908,16 +960,16 @@ if (desktop) {
       </div>
     </div>
 
-    <div :class="{ 'session-workspace': page === 'sessions' && rows.length }">
-      <div v-if="page === 'sessions'" class="session-pane">
+    <div :class="{ 'session-workspace': page === 'sessions' && (rows.length || sessionId || missing), 'detail-open':page==='sessions'&&compactSessionDetail }">
+      <div v-if="page === 'sessions'" ref="sessionPane" class="session-pane" tabindex="-1">
         <small v-if="rows.length" class="scope-label">{{ words.listScope }}</small>
         <ul v-if="rows.length" class="session-list">
           <li v-for="row in rows" :key="row.bucket!">
-            <button :title="uid(row.bucket)" :aria-label="sessionName(row) + ' · ' + agentName(row.instance_id) + ' · ' + uid(row.bucket)"
+            <button :title="uid(row.bucket)" :aria-label="uid(row.bucket) + ' · ' + projectName(row.project_id) + ' · ' + agentName(row.instance_id)"
               :aria-pressed="sessionId === row.bucket" @keydown.down.prevent="stepSession($event, 1)" @keydown.up.prevent="stepSession($event, -1)" @click="openSession(row.bucket!)">{{ sessionName(row) }}</button>
             <strong>{{ display(summaryTokens(row)) }} <small v-if="summaryTokens(row) !== null">Token</small></strong>
-            <span :title="agentName(row.instance_id) + ' · ' + projectName(row.project_id) + ' · ' + time(row.end_ms)" class="agent-mark" :data-client="row.instance_id ? clientOf(row.instance_id) : undefined">{{ agentName(row.instance_id) }} · {{ row.end_ms === null ? t.unavailable : localTime(row.end_ms, ui.locale) }}</span>
-            <span class="session-models" :title="row.models.join(', ')">{{ row.models.join(' · ') || words.unknown }} <small class="short-id">· {{ uid(row.bucket).slice(-8) }}</small></span>
+            <span class="session-project agent-mark" :title="(row.project_id??t.unassigned)+' · '+agentName(row.instance_id)" :data-client="row.instance_id ? clientOf(row.instance_id) : undefined">{{ projectName(row.project_id) }} · {{ agentName(row.instance_id) }}</span>
+            <span class="session-models" :title="time(row.end_ms)+' · '+row.models.join(', ')">{{ row.end_ms===null?t.unavailable:localTime(row.end_ms,ui.locale) }} · {{ row.models.join(' · ')||words.unknown }}</span>
           </li>
         </ul>
         <div v-if="offset || more" class="controls">
@@ -927,7 +979,9 @@ if (desktop) {
       </div>
       <div ref="detailPanel" class="inspector" :key="sessionId" :tabindex="page === 'analytics' ? -1 : undefined">
         <template v-if="page === 'sessions'">
-          <p v-if="rows.length && !session && !missing && !error" class="empty-state session-empty"><MessagesSquare :size="20" aria-hidden="true"/>{{ ui.t.layout.choose }}</p>
+          <button ref="detailBack" type="button" class="session-back ghost" @click="returnToSessionList"><ArrowLeft :size="16" aria-hidden="true"/>{{ words.sessionListBack }}</button>
+          <p v-if="detailLoading" role="status">{{ t.read }}</p>
+          <p v-else-if="rows.length && !session && !missing && !error" class="empty-state session-empty"><MessagesSquare :size="20" aria-hidden="true"/>{{ ui.t.layout.choose }}</p>
           <p v-if="missing">{{ t.noSession }}</p>
           <section v-if="session && sessionDetails" :aria-label="t.sessionDetail">
             <div class="session-heading">
@@ -935,8 +989,11 @@ if (desktop) {
                 <small><MessagesSquare :size="14" aria-hidden="true"/>{{ t.sessionDetail }}</small>
                 <h2>{{ sessionName(sessionDetails) }}</h2>
                 <div class="session-context">
+                  <span :title="sessionDetails.project_id??undefined">{{projectName(sessionDetails.project_id)}}</span>
                   <span>{{ agentName(sessionDetails.instance_id) }}</span>
                   <span>{{ sessionDetails.models.join(' · ') || words.unknown }}</span>
+                  <span v-if="sessionDetails.account_id">{{ t.account }} · {{sessionDetails.account_id}}</span>
+                  <span :title="recordRange(sessionDetails)">{{ words.recordSpan }} · {{recordSpan(sessionDetails)}}</span>
                   <span>{{ sessionDetails.end_ms === null ? t.unavailable : localTime(sessionDetails.end_ms, ui.locale) + ' · ' + timezoneLabel }}</span>
                 </div>
                 <div class="session-id">
@@ -956,13 +1013,17 @@ if (desktop) {
                 <button :aria-pressed="!fullSession" @click="detailFull = false">{{ words.scoped }}</button>
                 <button :aria-pressed="fullSession" @click="detailFull = true">{{ words.full }}</button>
               </div>
-              <small v-else>{{ ui.t.layout.whole }}</small>
+              <small v-else>{{ words.outsideList }}</small>
               <div class="metrics-switch"><MetricSwitch v-model="metricView"/></div>
             </div>
-            <div v-if="scopedSession && scopedSession.requests !== session.requests" class="scope-compare">
-              <span>{{ words.scoped }} <strong>{{ display(summaryTokens(scopedSession)) }}</strong> Token · {{ t.requests }} {{ display(scopedSession.requests) }}</span>
+            <div v-if="scopedSession && scopeDiffers" class="scope-compare">
+              <div><span>{{ words.scoped }} <strong>{{ display(summaryTokens(scopedSession)) }}</strong> Token · {{ t.requests }} {{ display(scopedSession.requests) }}</span>
+                <small v-if="scopeTimeDiffers">{{recordRange(scopedSession)}}</small>
+              </div>
               <ArrowUpRight :size="14" aria-hidden="true"/>
-              <span>{{ words.full }} <strong>{{ display(summaryTokens(session)) }}</strong> Token · {{ t.requests }} {{ display(session.requests) }}</span>
+              <div><span>{{ words.full }} <strong>{{ display(summaryTokens(session)) }}</strong> Token · {{ t.requests }} {{ display(session.requests) }}</span>
+                <small v-if="scopeTimeDiffers">{{recordRange(session)}}</small>
+              </div>
             </div>
             <template v-if="metricView === 'tokens'">
               <div class="composition">
@@ -997,15 +1058,16 @@ if (desktop) {
               <dl>
                 <dt>{{ t.firstRecord }}</dt><dd :title="sessionDetails.start_ms === null ? undefined : localTime(sessionDetails.start_ms, ui.locale)">{{ time(sessionDetails.start_ms) }}</dd>
                 <dt>{{ t.lastRecord }}</dt><dd :title="sessionDetails.end_ms === null ? undefined : localTime(sessionDetails.end_ms, ui.locale)">{{ time(sessionDetails.end_ms) }}</dd>
-                <dt>{{ t.agent }}</dt><dd>{{ agentName(sessionDetails.instance_id) }}</dd>
-                <dt>{{ t.project }}</dt><dd :title="sessionDetails.project_id ?? undefined">{{ projectName(sessionDetails.project_id) }}</dd>
+                <dt>{{ t.agent }}</dt><dd><code v-if="sessionDetails.instance_id">{{sessionDetails.instance_id}}</code><span v-else>{{t.unassigned}}</span></dd>
+                <dt>{{ t.project }}</dt><dd><code v-if="sessionDetails.project_id">{{sessionDetails.project_id}}</code><span v-else>{{t.unassigned}}</span></dd>
                 <dt>{{ t.account }}</dt><dd>{{ sessionDetails.account_id ?? t.unassigned }}</dd>
                 <dt>{{ t.models }}</dt><dd>{{ sessionDetails.models.join(', ') || t.unavailable }}</dd>
               </dl>
             </details>
           </section>
         </template>
-        <UsageTable v-if="page === 'analytics' && detailRows.length && rowsReady" v-model="metricView"
+        <h2 v-if="page==='analytics'&&scene==='Heatmap'&&detailRows.length&&rowsReady" class="heatmap-detail-title">{{words.heatmapDetails}}</h2>
+        <UsageTable v-if="page === 'analytics' && detailRows.length && rowsReady" v-model="detailMetric"
           :ranking="ranking" :hide-switch="page === 'analytics'" @trend="groupTrend"
           :rows="detailRows" :label="label" :drill="drill"
           :selected="page === 'analytics' && dimension === 'Trend' ? selectedBucket : undefined"
@@ -1037,7 +1099,7 @@ if (desktop) {
 .days a { background:color-mix(in srgb,var(--plot) var(--level),var(--surface)) }
 .days a:hover { outline:2px solid var(--ink) }
 .toolbar-button { display:inline-flex; align-items:center; gap:6px }
-.usage { max-width: 1560px; padding: 12px var(--gutter) 24px; overflow-wrap: anywhere; container-type: inline-size; font-variant-numeric: tabular-nums }
+.usage { max-width: 1560px; padding: 12px var(--gutter) 24px; overflow-wrap: anywhere; container-type: inline-size; container-name:usage; font-variant-numeric: tabular-nums }
 .controls, .counters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-block: 12px; }
 .controls label { display:grid; gap:4px; font-size:var(--meta); color:var(--quiet); min-width:0 }
 input { padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm) }
@@ -1104,10 +1166,12 @@ table { border-collapse: collapse; width: 100%; }
 .scene-switch > button[aria-pressed=true] { color:var(--accent); background:transparent; border-bottom-color:var(--solid); font-weight:600 }
 .context-control, .metric-control { display:flex; align-items:center; gap:8px }
 .context-control small, .metric-control small { font-size:var(--small); color:var(--quiet); white-space:nowrap }
-.metric-control { margin-left:auto }
+.analytics-metrics { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2) var(--s-4); margin-top:var(--s-2) }
+.analytics-metrics .metric-control { flex:none }
+.analytics-metrics .metrics-head { flex:1 1 420px }
 .grain { margin:0 }
 
-.metrics-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 44px; padding: 14px 0 4px }
+.metrics-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-5); padding: var(--s-2) 0 var(--s-1) }
 .metrics-head > div { min-width:0 }
 .metrics-head small { display: flex; align-items: center; gap: 5px; font-size: var(--small); color: var(--quiet) }
 .metrics-head strong { display: block; margin-top: 2px; line-height: 1.25; font-size: var(--kpi); font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; color: var(--ink) }
@@ -1155,7 +1219,7 @@ table { border-collapse: collapse; width: 100%; }
 .session-list li span { display:block; font-weight:400; grid-column:1/-1; font-size:var(--small); color:var(--quiet) }
 .session-list li .session-models { color:var(--quiet); font-size:var(--small) }
 .session-list li span::before { display:inline-block; margin-right:6px }
-.session-list .short-id { color: var(--quiet); font-weight: 400 }
+
 .session-list li strong { font-weight:600; font-size:var(--meta); font-variant-numeric:tabular-nums }
 .session-list li strong small { color:var(--quiet); font-weight:400; font-size:var(--small) }
 .session-list button:focus-visible::after { outline:2px solid var(--accent); outline-offset:-2px }
@@ -1178,6 +1242,7 @@ table { border-collapse: collapse; width: 100%; }
 .session-view-controls .metrics-switch { margin-left:auto }
 .session-evidence { margin-block:var(--s-3); border-top:1px solid var(--line); padding-top:var(--s-2); font-size:var(--meta); color:var(--quiet) }
 .session-evidence dl { color:var(--ink) }
+.session-evidence code { user-select:all; overflow-wrap:anywhere }
 .session-summary { padding-block:var(--s-2); border-top:1px solid var(--line) }
 .session-summary dd { text-align:end; font-weight:600 }
 .cache-meter { height:8px; overflow:hidden; background:var(--track); border-radius:var(--r-bar); margin-block:var(--s-3) }
@@ -1186,7 +1251,19 @@ table { border-collapse: collapse; width: 100%; }
 .missing-trend { color:var(--quiet); display:block; margin-block:var(--s-1) }
 .session-total { display:grid; justify-items:end; align-content:start; gap:var(--s-1); text-align:right; flex:none }
 .session-total strong { font-size:var(--kpi); color:var(--accent) }
-.scope-compare { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; margin-bottom:var(--s-2); background:var(--panel); border-radius:var(--r-sm); font-size:var(--small) }
+.scope-compare { display:flex; flex-wrap:wrap; align-items:flex-start; gap:var(--s-2); padding:var(--s-2) var(--s-3); margin-bottom:var(--s-2); background:var(--panel); border-radius:var(--r-sm); font-size:var(--small) }
+.scope-compare > div { flex:1 1 190px; min-width:0; overflow-wrap:anywhere }
+.scope-compare small { display:block; margin-top:var(--s-1); color:var(--quiet); font-size:var(--small) }
+.session-back { display:none; align-items:center; gap:var(--s-1); margin-bottom:var(--s-2); padding-inline:0 }
+.heatmap-detail-title { font-size:var(--body); font-weight:600; color:var(--ink); margin:var(--s-3) 0 var(--s-2) }
+@container usage (max-width:740px) {
+  .sessions.show-session-detail .session-order { display:none }
+  .sessions .session-workspace { grid-template-columns:minmax(0,1fr) }
+  .session-workspace.detail-open .session-pane,.session-workspace:not(.detail-open) .inspector { display:none }
+  .session-workspace.detail-open .session-back { display:inline-flex }
+  .session-pane { border-right:0 }
+}
+
 .composition { margin:10px 0 }
 .segments { display:flex; height:8px; border-radius:4px; overflow:hidden; gap:1px; margin-bottom:6px }
 .segments i { background:var(--part) }
@@ -1202,7 +1279,7 @@ table { border-collapse: collapse; width: 100%; }
   #usage-controls { grid-template-columns:repeat(6,minmax(0,1fr)) }
   #usage-controls label { grid-column:span 2 }
   #usage-controls label:nth-child(-n+2) { grid-column:span 3 }
-  .metric-control { margin-left:0 }
+  .analytics-metrics .metrics-head { flex-basis:100% }
 }
 @container (max-width: 440px) {
   .session-workspace .inspector > section > dl { grid-template-columns:1fr; gap:2px }

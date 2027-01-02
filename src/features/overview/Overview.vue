@@ -341,7 +341,7 @@ async function open(target: DesktopTarget) {
           <section class="quota-panel">
             <p v-if="quotaError" role="alert">{{ ui.t.desktop.errors[quotaError] }}</p>
             <p v-for="message in planMessages" :key="message" role="alert">{{ message }}</p>
-            <QuotaSummary :quotas="visibleQuotas" preserve-order :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText">
+            <QuotaSummary :quotas="visibleQuotas" preserve-order :group-accounts="quotaDisplay.mode === 'auto'" :offline-keys="offlineQuotaKeys" :empty-text="quotaEmptyText">
               <RouterLink class="panel-head-link" :to="{ name: 'settings', hash: '#quota' }">{{ ui.t.layout.quotaSourcesLink }} <ChevronRight :size="14" aria-hidden="true"/></RouterLink>
             </QuotaSummary>
           </section>
