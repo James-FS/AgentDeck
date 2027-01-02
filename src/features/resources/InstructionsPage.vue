@@ -14,14 +14,15 @@ const view = ref<'instructions' | 'templates'>('instructions')
   <header data-tauri-drag-region="deep">
     <h1>{{ ui.t.instructions }}</h1>
     <div v-if="native" class="segmented main-switch">
-      <button :aria-pressed="view === 'instructions'" @click="view = 'instructions'">{{ ui.t.instructions }}</button>
-      <button :aria-pressed="view === 'templates'" @click="view = 'templates'">{{ ui.t.instructionTemplates.title }}</button>
+      <button :aria-pressed="view === 'instructions'" @click="view = 'instructions'">{{ ui.t.instructionView.tab }}</button>
+      <button :aria-pressed="view === 'templates'" @click="view = 'templates'">{{ ui.t.instructionTemplates.tab }}</button>
     </div>
   </header>
   <article class="instructions-page">
     <template v-if="native">
-      <InstructionsView v-if="view === 'instructions'"/>
-      <InstructionTemplates v-else/>
+      <KeepAlive>
+        <component :is="view === 'instructions' ? InstructionsView : InstructionTemplates"/>
+      </KeepAlive>
     </template>
     <p v-else>{{ ui.t.desktop.desktopOnly }}</p>
   </article>

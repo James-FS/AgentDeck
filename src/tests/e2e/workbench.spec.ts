@@ -83,6 +83,7 @@ async function desktop(page: Page, language: 'zh' | 'en', theme: 'light' | 'dark
               scan_failure: scanFault ? {kind:'InvalidRoot', context:'Codex · sample'} : null,
             }
             case 'list_agents': return [instance,...(denseResources ? profiles : [])]
+            case 'inspect_instructions': return { client:'Codex', directory:null, resolved_project_root:null, scanned_at_ms:null, byte_limit:null, limit_source:null, notes:['CodexRuntime'], references:[], candidates:[{id:'rule:demo',path:instance.root+'\\AGENTS.md',scope:'Global',state:'Selected',bytes:48,included_bytes:48,duplicate_of:null}] }
             case 'list_projects': return [project,...(denseResources ? targets : [])]
             case 'count_project_documents': return 2
             case 'read_mcp_config_meta': return { format:'Json', token:'sample' }
