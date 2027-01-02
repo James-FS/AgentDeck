@@ -2,7 +2,9 @@ name: P0 checks
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,6 +17,9 @@ jobs:
   p0-checks:
     name: Windows · fmt / test / clippy / bindings / build
     runs-on: windows-latest
+    env:
+      # Stable between hosted runs; TEMP/TMP below stay unique and are never cached.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/work/p0-target
     defaults:
       run:
         shell: pwsh
@@ -30,13 +35,34 @@ jobs:
         working-directory: src-tauri
         run: |
           rustup toolchain install
-          rustup show active-toolchain
+          $toolchain = rustup show active-toolchain
+          Write-Output $toolchain
+          # The cache action runs from the repo root, outside the toolchain file.
+          "RUSTUP_TOOLCHAIN=$(($toolchain -split ' ')[0])" >> $env:GITHUB_ENV
           $v = rustc --version
           Write-Output $v
           if ($v -notmatch '^rustc 1\.100\.1 ') { throw "unexpected rustc: $v" }
           cargo --version
           cargo fmt --version
           cargo clippy --version
+
+      # Only successful main runs publish shared Rust caches. An opt-in CI
+      # experiment (ci/rust-cache-* in this repo) may warm only its own PR merge ref.
+      # Other PRs restore only. No temp data, installed tools or workspace crates.
+      - name: Restore Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> ../work/p0-target
+          # Includes the actual profile/feature flags, without a duplicate feature list.
+          key: p0-${{ hashFiles('src-tauri/check.ps1') }}
+          env-vars: ImageOS
+          cache-bin: "false"
+          cache-workspace-crates: "false"
+          save-if: >-
+            ${{ github.ref == 'refs/heads/main' ||
+            (github.event_name == 'pull_request' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             startsWith(github.head_ref, 'ci/rust-cache-')) }}
 
       # Node 固定到本机验证过的 24.22.3（runner 预装的 Node 是 22.x）。
       # 缓存只缓存 npm 下载目录，键为 src/package-lock.json —— src/ 是独立 npm 工程。
@@ -57,5 +83,4 @@ jobs:
           $tempDir = New-Item -ItemType Directory -Path (Join-Path $checkRoot 'tmp')
           $env:TEMP = $tempDir.FullName
           $env:TMP = $tempDir.FullName
-          $env:CARGO_TARGET_DIR = Join-Path $checkRoot 'target'
           pwsh -NoProfile -File src-tauri/check.ps1
